@@ -163,7 +163,7 @@ fn has_filter_command(runner: &dyn CommandRunner, repo: &str) -> Result<bool, St
     Ok(saida.lines().any(|nome| {
         let nome = nome.trim().to_ascii_lowercase();
         nome.starts_with("filter.")
-            && ["clean", "smudge", "process"]
+            && ["clean"]
                 .iter()
                 .any(|var| nome.ends_with(&format!(".{var}")))
     }))
