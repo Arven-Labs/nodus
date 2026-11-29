@@ -157,7 +157,7 @@ fn has_filter_command(runner: &dyn CommandRunner, repo: &str) -> Result<bool, St
     let saida = run_git(
         runner,
         repo,
-        &["config", "--list", "--includes", "--name-only"],
+        &["config", "--list", "--no-includes", "--name-only"],
     )
     .map_err(|e| git_error(&e))?;
     Ok(saida.lines().any(|nome| {
