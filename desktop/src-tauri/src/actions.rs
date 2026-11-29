@@ -107,7 +107,7 @@ impl Action {
             Self::DotfilesLinkAll => vec!["dotfiles".into(), "link".into(), "--all".into()],
             Self::Snapshot => vec!["snapshot".into()],
             Self::PresetUnignore(name) => vec!["preset".into(), "unignore".into(), "--".into(), name.clone()],
-            Self::ReposSync => vec!["repos".into(), "sync".into()],
+            Self::ReposSync => vec!["repos".into()],
         }
     }
 }
