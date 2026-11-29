@@ -2,6 +2,14 @@
 
 Mais recente no topo.
 
+### 2026-11-29 — Sessão 64, mutação nos testes do `repos sync` contra o git real (P-20, #286)
+
+- **Sessão individual**, plan mode. Nenhum código de produção nem teste mudou: só registro. Cinco mutações em PRs rascunho (#295 a #299, fechados), uma por branch, CI pelo SHA de cada commit; todas caíram no passo **Tests**.
+- **Resultado (nomes dos testes que falharam):** M1 (sem o gate de filtro): `filtro_lfs_na_config_pula_com_o_motivo_e_nao_executa_nada`, mais `repos_sync::git_real::filtro_na_config_do_repositorio_nao_executa_e_nao_avanca` e 4 unitários. M3 (`.git` arquivo aceito): `git_como_arquivo_worktree_nao_e_descoberto_nem_avancado` e 2 unitários de `discovery`. M4 (fetch sem `--no-recurse-submodules`): `submodulo_o_pai_avanca_e_o_submodulo_fica_no_commit_antigo` pela premissa (linha 451) e 1 unitário. M6 (`pull` recursivo no lugar do `merge`): o mesmo teste de submódulo, pela causa certa (submódulo saiu do commit antigo, linha 467), e 6 unitários. **M5 (sem `-c submodule.recurse=false`) sobreviveu**, como previsto: o `merge --ff-only` neste Git não move submódulo.
+- **Previsões:** o teste de `repos_sync_git_real.rs` previsto caiu em M1, M3, M4 e M6, e M5 sobreviveu. Além dele, caíram testes em `repos_sync.rs`, `sync.rs`, `discovery.rs` e `repos.rs` que eu não tinha listado (a tabela só olhava o arquivo novo); eles só mostram que o código tem cobertura em dois níveis.
+- **Não verificado:** M2 (`has_filter_command` só com `clean`) e a de `is_clean` não foram rodadas (há unitários que as cobrem, vistos só por `grep`); o caminho de estouro do terminal; só Git 2.56.1; **não houve revisão adversarial**.
+- **Registro:** ADR 0034 (seção Atualização) e P-20, neste PR.
+
 ### 2026-11-29 — Sessão 63, a nota do Histórico na GUI só com pacote (P-22, PR #288)
 
 - **Sessão individual** (1 tarefa, 1 escopo: pela regra nova da skill `equipe`, equipe só custaria revisão). Regra da CLI (#284) portada: `hasPackageEntry(entries)` (`manager` pacman ou flatpak, em qualquer posição) em `desktop/src/lib/history.ts`, e `App.tsx` só renderiza `history-nota` se ela for verdadeira.
