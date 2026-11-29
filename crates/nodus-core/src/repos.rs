@@ -219,7 +219,6 @@ pub fn inspect_repo(runner: &dyn CommandRunner, name: &str, path: &str, fetch: b
             path,
             &[
                 "fetch",
-                "--no-recurse-submodules",
                 "--no-auto-maintenance",
                 "--upload-pack=git-upload-pack",
                 "origin",
