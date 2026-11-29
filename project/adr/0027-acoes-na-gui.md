@@ -48,6 +48,9 @@ Primeira escrita **sem root** na lista (`Action::PresetAdopt`, `nodusctl preset 
 ## Emenda (2026-11-19): caminho vindo da tela
 A regra "texto e caminho vindos da tela continuam fora" (emenda do PR #100) foi relaxada pelo **ADR 0028**: um caminho entra se for idêntico a um item que a CLI lista na hora; primeira ação, `workspace set` (PR #103).
 
+## Emenda (2026-11-29): `repos sync` (PR 3b, #269)
+`Action::ReposSync` (`nodusctl repos sync`): escrita sem root, **sem argumento vindo da tela** (qualquer `n` ou caminho é `invalid_argument`; `--only` ficou de fora, exigiria a validação do ADR 0028) e **sem preset nem máquina** no argv. A CLI faz o `fetch`, mostra o plano, pula o que não dá e pergunta `[s/N]` quando há o que avançar (ADR 0034). O botão "Sincronizar no terminal" aparece na aba Repositórios com a lista não vazia, e **não** depende do `behind`: a GUI nunca pede `--fetch`, então esse número é o da última busca. Com tudo em dia, a CLI só mostra o plano e não pergunta, e o texto "Confirme a sincronização lá" fica levemente impreciso nesse caso. CI do desktop verde e 10 de 11 mutações pegas por testes (a R11, a trava de clique duplo do hook compartilhado, sobreviveu: ver Sessão 59). Ainda não visto na janela real.
+
 ## Não verificado
 - Como escolher o terminal em outras máquinas (`xdg-terminal-exec`, `$TERMINAL` vem de ambiente externo, lista curta): decidir no PR de implementação, depois de medir. As flags de `-e` diferem entre emuladores.
 - Se `konsole -e nodusctl preset apply /caminho com espaço/p.toml` passa o espaço como um argumento só; se uma janela aberta a partir de um app Tauri herda `HOME`, `PATH` e `SUDO_*` do jeito esperado; e como manter a janela aberta ao fim (`--hold` é do `konsole`; o invólucro com `sh` constante é a alternativa).

@@ -126,7 +126,7 @@ function trackingText(repo: Repo): string {
   return `${repo.ahead} à frente, ${repo.behind} atrás`;
 }
 
-function ReposScreen() {
+function ReposScreen({ onRefresh }: { onRefresh: () => void }) {
   const state = useLoad("repos", parseRepos);
 
   if (state.status === "loading") return <p>Lendo os repositórios…</p>;
@@ -139,6 +139,17 @@ function ReposScreen() {
       {repos.length === 0 ? (
         <p data-testid="repos-vazio">Nenhum repositório encontrado no workspace.</p>
       ) : (
+        <>
+        {/* Sem argumento da tela: quem decide o que avança é a CLI, que faz `fetch`, mostra o plano e pergunta `[s/N]` no terminal. O
+            `behind` daqui é o da última busca (a GUI nunca pede `--fetch`), então o botão não depende dele. */}
+        <TerminalAction
+          prefix="repos-sincronizar"
+          buttonId="repos-sincronizar"
+          label="Sincronizar no terminal"
+          confirmWhat="a sincronização"
+          run={() => runAction("repos_sync")}
+          onRefresh={onRefresh}
+        />
         <ul data-testid="repos-list" className="repos">
           {repos.map((repo, i) => (
             <li key={i} data-testid="repo">
@@ -155,6 +166,7 @@ function ReposScreen() {
             </li>
           ))}
         </ul>
+        </>
       )}
     </section>
   );
@@ -932,6 +944,8 @@ export default function App() {
   const [workspaceKey, setWorkspaceKey] = useState(0);
   // E para os Dotfiles (depois de a CLI adotar um arquivo no terminal).
   const [dotfilesKey, setDotfilesKey] = useState(0);
+  // E para os Repositórios (depois de a CLI sincronizar no terminal).
+  const [reposKey, setReposKey] = useState(0);
   // E para o Compare (depois de a CLI gravar o snapshot no terminal).
   const [compareKey, setCompareKey] = useState(0);
   return (
@@ -944,7 +958,7 @@ export default function App() {
         ))}
       </nav>
       {tab === "inventory" && <InventoryScreen />}
-      {tab === "repos" && <ReposScreen />}
+      {tab === "repos" && <ReposScreen key={reposKey} onRefresh={() => setReposKey((k) => k + 1)} />}
       {tab === "dotfiles" && <DotfilesScreen key={dotfilesKey} onRefresh={() => setDotfilesKey((k) => k + 1)} />}
       {tab === "updates" && <UpdatesScreen />}
       {tab === "workspace" && <WorkspaceScreen key={workspaceKey} onRefresh={() => setWorkspaceKey((k) => k + 1)} />}

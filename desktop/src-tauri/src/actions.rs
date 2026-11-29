@@ -52,6 +52,10 @@ pub enum Action {
     /// tela e só chega aqui depois de `run` conferir que é um item de `ignored` de `nodusctl preset suggest --json`, relido agora
     /// (ADR 0028). Usa `NODUS_PRESET` só para essa leitura. A CLI **não pergunta** nada; é reversível (`preset adopt` com `i`).
     PresetUnignore(String),
+    /// `nodusctl repos sync`: faz `fetch` e avança com `merge --ff-only` os repositórios do workspace que dá (ADR 0034). Sem argumento
+    /// vindo da tela (nada de `--only`): quem decide o que entra é a CLI, que mostra o plano, pula o que não dá e **pergunta** `[s/N]`
+    /// no terminal. Escrita sem root, sem preset, sem máquina.
+    ReposSync,
 }
 
 impl Action {
@@ -63,7 +67,7 @@ impl Action {
             "dotfiles_adopt" => Ok(Self::DotfilesAdopt(path)),
             "dotfiles_link" => Ok(Self::DotfilesLink(path)),
             "preset_unignore" => Ok(Self::PresetUnignore(path)),
-            "preset_apply" | "preset_adopt" | "workspace_unset" | "history_undo" | "dotfiles_link_all" | "snapshot" => {
+            "preset_apply" | "preset_adopt" | "workspace_unset" | "history_undo" | "dotfiles_link_all" | "snapshot" | "repos_sync" => {
                 Err(CmdError::new("invalid_argument", format!("a ação {name:?} não recebe caminho")))
             }
             _ => Err(CmdError::new("not_allowed", format!("ação não permitida: {name:?}"))),
@@ -79,9 +83,10 @@ impl Action {
             ("workspace_unset", None) => Ok(Self::WorkspaceUnset),
             ("dotfiles_link_all", None) => Ok(Self::DotfilesLinkAll),
             ("snapshot", None) => Ok(Self::Snapshot),
+            ("repos_sync", None) => Ok(Self::ReposSync),
             ("history_undo", Some(n)) if n >= 1 => Ok(Self::HistoryUndo(n)),
             // `workspace_set` sem caminho (ou com `n`): a ação não existe sem o caminho, que entra por `parse_path`.
-            ("preset_apply" | "preset_adopt" | "workspace_unset" | "workspace_set" | "dotfiles_adopt" | "dotfiles_link" | "dotfiles_link_all" | "snapshot" | "preset_unignore" | "history_undo", _) => {
+            ("preset_apply" | "preset_adopt" | "workspace_unset" | "workspace_set" | "dotfiles_adopt" | "dotfiles_link" | "dotfiles_link_all" | "snapshot" | "repos_sync" | "preset_unignore" | "history_undo", _) => {
                 Err(CmdError::new("invalid_argument", format!("argumento inválido para a ação {name:?}: {n:?}")))
             }
             _ => Err(CmdError::new("not_allowed", format!("ação não permitida: {name:?}"))),
@@ -102,6 +107,7 @@ impl Action {
             Self::DotfilesLinkAll => vec!["dotfiles".into(), "link".into(), "--all".into()],
             Self::Snapshot => vec!["snapshot".into()],
             Self::PresetUnignore(name) => vec!["preset".into(), "unignore".into(), "--".into(), name.clone()],
+            Self::ReposSync => vec!["repos".into(), "sync".into()],
         }
     }
 }
@@ -286,6 +292,7 @@ pub fn run(name: &str, n: Option<u32>, path: Option<String>, env: Env, gui_versi
         | Action::DotfilesAdopt(_)
         | Action::DotfilesLink(_)
         | Action::DotfilesLinkAll
+        | Action::ReposSync
         | Action::Snapshot
         | Action::PresetUnignore(_) => {}
     }
@@ -1414,6 +1421,83 @@ mod tests {
         let saida = chamar("dotfiles_link_all", env(&bin, None, None, Some(&vazio))).unwrap();
         assert!(!saida.launched);
         assert_eq!(saida.command, format!("{} dotfiles link --all", bin.display()));
+        nada_lancado(&dir);
+    }
+
+    // --- repos sync: `fetch` e `merge --ff-only` no workspace (ADR 0034). Sem argumento vindo da tela (nada de `--only`), sem preset ---
+
+    #[test]
+    fn repos_sync_e_uma_acao_da_lista_sem_argumento_nenhum() {
+        assert_eq!(Action::parse("repos_sync", None), Ok(Action::ReposSync));
+        assert_eq!(Action::ReposSync.args(), vec!["repos", "sync"]);
+        // Argumento que a ação não definiu é recusado, não ignorado: nem número, nem caminho (`--only` seria um argumento livre).
+        assert_eq!(Action::parse("repos_sync", Some(1)).unwrap_err().kind, "invalid_argument");
+        assert_eq!(Action::parse_path("repos_sync", "alfa".into()).unwrap_err().kind, "invalid_argument");
+        // Só o nome exato entra; e o nome da ação não abre a porta da leitura (`repos` é leitura, `repos_sync` não).
+        for nome in ["repos sync", "Repos_sync", "repos_sync ", "repossync", "repos_syncs", "repos-sync", "repos_sync --only x", "sync"] {
+            assert_eq!(Action::parse(nome, None).unwrap_err().kind, "not_allowed", "{nome:?}");
+        }
+        assert_eq!(crate::nodusctl::Allowed::parse("repos_sync"), None, "ação não pode entrar pela porta da leitura");
+    }
+
+    #[test]
+    fn repos_sync_lanca_o_terminal_com_o_argv_exato() {
+        let dir = pasta();
+        let bin = nodusctl_falso(&dir, "0.1.4");
+        let term = terminal_que_grava(&dir);
+        let saida = chamar("repos_sync", env(&bin, None, Some(&term), None)).unwrap();
+        assert!(saida.launched);
+        assert_eq!(argumentos_do_terminal(&dir), ["-e", "sh", "-c", WRAPPER, "sh", bin.to_str().unwrap(), "repos", "sync"]);
+        assert_eq!(saida.command, format!("{} repos sync", bin.display()));
+        assert_eq!(chamadas(&dir), ["--version"], "a GUI só confere a versão; o plano e o `[s/N]` são da CLI, no terminal");
+    }
+
+    #[test]
+    fn repos_sync_com_n_ou_caminho_soltos_nada_executa() {
+        let dir = pasta();
+        let bin = nodusctl_falso(&dir, "0.1.4");
+        let term = terminal_que_grava(&dir);
+        let _guard = EXEC.lock().unwrap_or_else(|e| e.into_inner());
+        let erro = run("repos_sync", Some(1), None, env(&bin, None, Some(&term), None), GUI).unwrap_err();
+        assert_eq!(erro.kind, "invalid_argument");
+        let erro = run("repos_sync", None, Some("alfa".into()), env(&bin, None, Some(&term), None), GUI).unwrap_err();
+        assert_eq!(erro.kind, "invalid_argument");
+        drop(_guard);
+        assert!(chamadas(&dir).is_empty());
+        nada_lancado(&dir);
+    }
+
+    #[test]
+    fn repos_sync_nao_precisa_nem_le_preset_nem_maquina() {
+        for (preset, machine) in [(None, None), (Some("relativo.toml"), None), (Some(""), Some("pc-a")), (Some("/tmp/p.toml"), Some("pc-a"))] {
+            let dir = pasta();
+            let bin = nodusctl_falso(&dir, "0.1.4");
+            let term = terminal_que_grava(&dir);
+            let saida = chamar("repos_sync",env_maquina(&bin, preset, machine, Some(&term), None)).unwrap();
+            assert!(saida.launched, "{preset:?} {machine:?}");
+            assert_eq!(argumentos_do_terminal(&dir)[5..], [bin.to_str().unwrap(), "repos", "sync"], "nenhum preset nem `--machine` no argv");
+        }
+    }
+
+    #[test]
+    fn repos_sync_segue_as_mesmas_regras_de_terminal_versao_e_fallback() {
+        let dir = pasta();
+        let bin = nodusctl_falso(&dir, "0.2.0");
+        let term = terminal_que_grava(&dir);
+        let erro = chamar("repos_sync", env(&bin, None, Some(&term), None)).unwrap_err();
+        assert_eq!(erro.kind, "version_mismatch");
+        nada_lancado(&dir);
+
+        let dir = pasta();
+        let bin = nodusctl_falso(&dir, "0.1.4");
+        let erro = chamar("repos_sync", env(&bin, None, Some(Path::new("/bin/sh")), None)).unwrap_err();
+        assert_eq!(erro.kind, "invalid_terminal");
+        assert!(chamadas(&dir).is_empty());
+
+        let vazio = pasta();
+        let saida = chamar("repos_sync", env(&bin, None, None, Some(&vazio))).unwrap();
+        assert!(!saida.launched);
+        assert_eq!(saida.command, format!("{} repos sync", bin.display()));
         nada_lancado(&dir);
     }
 
