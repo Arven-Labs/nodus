@@ -154,12 +154,8 @@ fn decide(runner: &dyn CommandRunner, status: &RepoStatus) -> SyncDecision {
 /// Só os nomes das chaves são lidos, e a comparação não diferencia maiúsculas (seção e variável do
 /// Git não diferenciam). Falha ao ler a config é erro: o chamador recusa o repositório.
 fn has_filter_command(runner: &dyn CommandRunner, repo: &str) -> Result<bool, String> {
-    let saida = run_git(
-        runner,
-        repo,
-        &["config", "--list", "--includes", "--name-only"],
-    )
-    .map_err(|e| git_error(&e))?;
+    let saida =
+        run_git(runner, repo, &["config", "--list", "--name-only"]).map_err(|e| git_error(&e))?;
     Ok(saida.lines().any(|nome| {
         let nome = nome.trim().to_ascii_lowercase();
         nome.starts_with("filter.")
