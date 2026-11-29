@@ -3,7 +3,7 @@ import { parseActionOutcome } from "./lib/action";
 import { BackendError, readNodusctl, runAction, type Command } from "./lib/backend";
 import { type Comparison, type DotfileState, type DotfilesComparison, type ListComparison, type OsInfo, parseCompare } from "./lib/compare";
 import { type Dotfile, parseDotfiles } from "./lib/dotfiles";
-import { canUndo, formatUtc, type HistoryEntry, parseHistory } from "./lib/history";
+import { canUndo, formatUtc, type HistoryEntry, hasPackageEntry, parseHistory } from "./lib/history";
 import { parseInventory } from "./lib/inventory";
 import { ParseError } from "./lib/parse";
 import { parsePresetPlan } from "./lib/preset";
@@ -467,9 +467,11 @@ function HistoryScreen({ onRefresh }: { onRefresh: () => void }) {
               <HistoryItem key={n} entry={entry} n={n} canUndo={canUndo(entries, n)} onRefresh={onRefresh} />
             ))}
           </ul>
-          <p data-testid="history-nota">
-            Nota: só os pacotes pedidos são registrados; dependências instaladas ou removidas junto não aparecem aqui.
-          </p>
+          {hasPackageEntry(entries) && (
+            <p data-testid="history-nota">
+              Nota: só os pacotes pedidos são registrados; dependências instaladas ou removidas junto não aparecem aqui.
+            </p>
+          )}
         </>
       )}
     </section>
