@@ -260,7 +260,14 @@ pub fn render_history(entries: &[HistoryEntry]) -> String {
             }
         }
     }
-    out.push_str(HISTORY_NOTE);
+    // A nota fala de pacotes: só faz sentido se alguma entrada é de pacote. O desfazer de pacote
+    // também conta, pelo `manager` dele.
+    if entries
+        .iter()
+        .any(|entry| matches!(entry.manager, Manager::Pacman | Manager::Flatpak))
+    {
+        out.push_str(HISTORY_NOTE);
+    }
     out
 }
 
@@ -1389,7 +1396,7 @@ Informe a pasta: `nodusctl workspace <pasta>` ou a variável NODUS_WORKSPACE.\n"
             saida.contains("[1] 2023-11-14T22:13:20Z  ok  dotfile adotado: .bashrc  (pasta-fonte /home/u/dotfiles)\n"),
             "{saida}"
         );
-        // A linha da entrada não usa o formato de pacotes (a nota de rodapé fala de "pedidos").
+        // A linha da entrada não usa o formato de pacotes ("pedidos N, instalados N, ...").
         let linha = saida.lines().nth(1).unwrap_or_default();
         assert!(!linha.contains("pedidos"), "{saida}");
     }
@@ -1452,6 +1459,137 @@ Informe a pasta: `nodusctl workspace <pasta>` ou a variável NODUS_WORKSPACE.\n"
     fn historico_de_remocao_tambem_termina_com_a_nota() {
         let e = remocao(0, 1, &["sl"], &[], &["sl"], ExecResult::Ok);
         assert!(render_history(&[e]).ends_with(NOTA));
+    }
+
+    /// Avanço de repositório (`Manager::Repos`) de 2023-11-14T22:13:20Z.
+    fn avanco_de_repositorio() -> HistoryEntry {
+        nodus_core::history::entry_from_sync(
+            "/home/u/ws/repo",
+            "1a2b3c4",
+            "def5678",
+            &["git".to_string()],
+            1_700_000_000,
+        )
+    }
+
+    /// Adoção de dotfile (`Manager::Dotfiles`) de 2023-11-14T22:13:20Z.
+    fn adocao_de_dotfile() -> HistoryEntry {
+        nodus_core::history::entry_from_adopt(
+            ".bashrc",
+            "/home/u/dotfiles",
+            &["nodusctl".to_string()],
+            1_700_000_000,
+        )
+    }
+
+    #[test]
+    fn historico_so_de_repositorio_nao_tem_a_nota_de_pacotes() {
+        let texto = render_history(&[avanco_de_repositorio()]);
+        assert_eq!(
+            texto,
+            "Histórico (1 execução):\n\
+             [1] 2023-11-14T22:13:20Z  ok  repositório avançado: /home/u/ws/repo  1a2b3c4 -> def5678  (sem desfazer)\n"
+        );
+        assert!(!texto.contains("Nota:"), "{texto}");
+    }
+
+    #[test]
+    fn historico_so_de_dotfile_nao_tem_a_nota_de_pacotes() {
+        let texto = render_history(&[adocao_de_dotfile()]);
+        assert_eq!(
+            texto,
+            "Histórico (1 execução):\n\
+             [1] 2023-11-14T22:13:20Z  ok  dotfile adotado: .bashrc  (pasta-fonte /home/u/dotfiles)\n"
+        );
+        assert!(!texto.contains("Nota:"), "{texto}");
+    }
+
+    #[test]
+    fn historico_so_de_dotfile_com_desfazer_nao_tem_a_nota_de_pacotes() {
+        // O desfazer de dotfile cai no braço de reversão, mas o `manager` dele é `Dotfiles`.
+        let desfez = nodus_core::history::entry_for_dotfile_undo(
+            1,
+            ".bashrc",
+            "/home/u/dotfiles",
+            &["nodusctl".to_string()],
+            1_700_000_400,
+        );
+        let texto = render_history(&[adocao_de_dotfile(), desfez]);
+        assert!(
+            texto.ends_with(
+                "[2] 2023-11-14T22:20:00Z  ok  desfez [1]  dotfile restaurado: .bashrc  (pasta-fonte /home/u/dotfiles)\n"
+            ),
+            "{texto}"
+        );
+        assert!(!texto.contains("Nota:"), "{texto}");
+    }
+
+    #[test]
+    fn historico_com_repositorio_e_pacman_termina_com_a_nota() {
+        let pacman = execucao(1_700_000_100, &["sl"], &["sl"], &[], ExecResult::Ok);
+        let texto = render_history(&[avanco_de_repositorio(), pacman]);
+        assert_eq!(
+            texto,
+            format!(
+                "Histórico (2 execuções):\n\
+                 [1] 2023-11-14T22:13:20Z  ok  repositório avançado: /home/u/ws/repo  1a2b3c4 -> def5678  (sem desfazer)\n\
+                 [2] 2023-11-14T22:15:00Z  ok  pedidos 1, instalados 1, faltando 0\n  instalados: sl\n{NOTA}"
+            )
+        );
+    }
+
+    #[test]
+    fn historico_so_de_flatpak_termina_com_a_nota() {
+        let mut flatpak = execucao(
+            1_700_000_000,
+            &["org.gnome.Gedit"],
+            &["org.gnome.Gedit"],
+            &[],
+            ExecResult::Ok,
+        );
+        flatpak.manager = Manager::Flatpak;
+        let texto = render_history(&[flatpak]);
+        assert!(texto.ends_with(NOTA), "{texto}");
+        assert_eq!(texto.matches("Nota:").count(), 1, "{texto}");
+    }
+
+    #[test]
+    fn historico_com_dotfile_e_desfazer_de_flatpak_termina_com_a_nota() {
+        // O desfazer de pacote conta pelo `manager` dele (Flatpak), não pelo braço do `match`.
+        // Histórico incoerente de propósito: `undoes` aponta para a adoção [1], e o `manager` é
+        // forçado para Flatpak sobre uma `remocao()` cujo `command` é de pacman. Em dado lido do
+        // disco, `manager` e ação concordam; o teste fixa a regra por `manager`.
+        let mut desfez = remocao(
+            1_700_000_400,
+            1,
+            &["org.gnome.Gedit"],
+            &[],
+            &["org.gnome.Gedit"],
+            ExecResult::Ok,
+        );
+        desfez.manager = Manager::Flatpak;
+        let texto = render_history(&[adocao_de_dotfile(), desfez]);
+        assert!(
+            texto.ends_with(&format!("  removidos: org.gnome.Gedit\n{NOTA}")),
+            "{texto}"
+        );
+        assert_eq!(texto.matches("Nota:").count(), 1, "{texto}");
+    }
+
+    #[test]
+    fn historico_com_pacote_na_frente_termina_com_a_nota() {
+        let pacman = execucao(1_700_000_000, &["sl"], &["sl"], &[], ExecResult::Ok);
+        let texto = render_history(&[pacman, avanco_de_repositorio()]);
+        assert!(texto.ends_with(NOTA), "{texto}");
+        assert_eq!(texto.matches("Nota:").count(), 1, "{texto}");
+    }
+
+    #[test]
+    fn historico_com_pacote_no_meio_termina_com_a_nota() {
+        let pacman = execucao(1_700_000_050, &["sl"], &["sl"], &[], ExecResult::Ok);
+        let texto = render_history(&[avanco_de_repositorio(), pacman, adocao_de_dotfile()]);
+        assert!(texto.ends_with(NOTA), "{texto}");
+        assert_eq!(texto.matches("Nota:").count(), 1, "{texto}");
     }
 
     #[test]
