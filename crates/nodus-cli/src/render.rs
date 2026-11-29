@@ -1556,10 +1556,12 @@ Informe a pasta: `nodusctl workspace <pasta>` ou a variável NODUS_WORKSPACE.\n"
     #[test]
     fn historico_com_dotfile_e_desfazer_de_flatpak_termina_com_a_nota() {
         // O desfazer de pacote conta pelo `manager` dele (Flatpak), não pelo braço do `match`.
-        // Histórico incoerente de propósito (`undoes` aponta para a adoção): só ele é pacote.
+        // Histórico incoerente de propósito: `undoes` aponta para a adoção [1], e o `manager` é
+        // forçado para Flatpak sobre uma `remocao()` cujo `command` é de pacman. Em dado lido do
+        // disco, `manager` e ação concordam; o teste fixa a regra por `manager`.
         let mut desfez = remocao(
             1_700_000_400,
-            2,
+            1,
             &["org.gnome.Gedit"],
             &[],
             &["org.gnome.Gedit"],
@@ -1575,10 +1577,19 @@ Informe a pasta: `nodusctl workspace <pasta>` ou a variável NODUS_WORKSPACE.\n"
     }
 
     #[test]
-    fn historico_vazio_nao_tem_a_nota_de_pacotes() {
-        let texto = render_history(&[]);
-        assert_eq!(texto, "Nenhuma execução registrada.\n");
-        assert!(!texto.contains("Nota:"), "{texto}");
+    fn historico_com_pacote_na_frente_termina_com_a_nota() {
+        let pacman = execucao(1_700_000_000, &["sl"], &["sl"], &[], ExecResult::Ok);
+        let texto = render_history(&[pacman, avanco_de_repositorio()]);
+        assert!(texto.ends_with(NOTA), "{texto}");
+        assert_eq!(texto.matches("Nota:").count(), 1, "{texto}");
+    }
+
+    #[test]
+    fn historico_com_pacote_no_meio_termina_com_a_nota() {
+        let pacman = execucao(1_700_000_050, &["sl"], &["sl"], &[], ExecResult::Ok);
+        let texto = render_history(&[avanco_de_repositorio(), pacman, adocao_de_dotfile()]);
+        assert!(texto.ends_with(NOTA), "{texto}");
+        assert_eq!(texto.matches("Nota:").count(), 1, "{texto}");
     }
 
     #[test]
