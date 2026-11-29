@@ -303,6 +303,7 @@ pub fn run(name: &str, n: Option<u32>, path: Option<String>, env: Env, gui_versi
         Action::DotfilesAdopt(path) => require_dotfile(&env.binary, gui_version, path, "file")?,
         Action::DotfilesLink(path) => require_dotfile(&env.binary, gui_version, path, "missing")?,
         Action::PresetUnignore(name) => require_ignored_item(&env.binary, gui_version, env.preset, env.machine, name)?,
+        Action::ReposSync => {}
         _ => check_version(&env.binary, gui_version, DEFAULT_TIMEOUT)?,
     }
 
