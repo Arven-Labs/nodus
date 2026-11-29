@@ -1454,6 +1454,126 @@ Informe a pasta: `nodusctl workspace <pasta>` ou a variável NODUS_WORKSPACE.\n"
         assert!(render_history(&[e]).ends_with(NOTA));
     }
 
+    /// Avanço de repositório (`Manager::Repos`) de 2023-11-14T22:13:20Z.
+    fn avanco_de_repositorio() -> HistoryEntry {
+        nodus_core::history::entry_from_sync(
+            "/home/u/ws/repo",
+            "1a2b3c4",
+            "def5678",
+            &["git".to_string()],
+            1_700_000_000,
+        )
+    }
+
+    /// Adoção de dotfile (`Manager::Dotfiles`) de 2023-11-14T22:13:20Z.
+    fn adocao_de_dotfile() -> HistoryEntry {
+        nodus_core::history::entry_from_adopt(
+            ".bashrc",
+            "/home/u/dotfiles",
+            &["nodusctl".to_string()],
+            1_700_000_000,
+        )
+    }
+
+    #[test]
+    fn historico_so_de_repositorio_nao_tem_a_nota_de_pacotes() {
+        let texto = render_history(&[avanco_de_repositorio()]);
+        assert_eq!(
+            texto,
+            "Histórico (1 execução):\n\
+             [1] 2023-11-14T22:13:20Z  ok  repositório avançado: /home/u/ws/repo  1a2b3c4 -> def5678  (sem desfazer)\n"
+        );
+        assert!(!texto.contains("Nota:"), "{texto}");
+    }
+
+    #[test]
+    fn historico_so_de_dotfile_nao_tem_a_nota_de_pacotes() {
+        let texto = render_history(&[adocao_de_dotfile()]);
+        assert_eq!(
+            texto,
+            "Histórico (1 execução):\n\
+             [1] 2023-11-14T22:13:20Z  ok  dotfile adotado: .bashrc  (pasta-fonte /home/u/dotfiles)\n"
+        );
+        assert!(!texto.contains("Nota:"), "{texto}");
+    }
+
+    #[test]
+    fn historico_so_de_dotfile_com_desfazer_nao_tem_a_nota_de_pacotes() {
+        // O desfazer de dotfile cai no braço de reversão, mas o `manager` dele é `Dotfiles`.
+        let desfez = nodus_core::history::entry_for_dotfile_undo(
+            1,
+            ".bashrc",
+            "/home/u/dotfiles",
+            &["nodusctl".to_string()],
+            1_700_000_400,
+        );
+        let texto = render_history(&[adocao_de_dotfile(), desfez]);
+        assert!(
+            texto.ends_with(
+                "[2] 2023-11-14T22:20:00Z  ok  desfez [1]  dotfile restaurado: .bashrc  (pasta-fonte /home/u/dotfiles)\n"
+            ),
+            "{texto}"
+        );
+        assert!(!texto.contains("Nota:"), "{texto}");
+    }
+
+    #[test]
+    fn historico_com_repositorio_e_pacman_termina_com_a_nota() {
+        let pacman = execucao(1_700_000_100, &["sl"], &["sl"], &[], ExecResult::Ok);
+        let texto = render_history(&[avanco_de_repositorio(), pacman]);
+        assert_eq!(
+            texto,
+            format!(
+                "Histórico (2 execuções):\n\
+                 [1] 2023-11-14T22:13:20Z  ok  repositório avançado: /home/u/ws/repo  1a2b3c4 -> def5678  (sem desfazer)\n\
+                 [2] 2023-11-14T22:15:00Z  ok  pedidos 1, instalados 1, faltando 0\n  instalados: sl\n{NOTA}"
+            )
+        );
+    }
+
+    #[test]
+    fn historico_so_de_flatpak_termina_com_a_nota() {
+        let mut flatpak = execucao(
+            1_700_000_000,
+            &["org.gnome.Gedit"],
+            &["org.gnome.Gedit"],
+            &[],
+            ExecResult::Ok,
+        );
+        flatpak.manager = Manager::Flatpak;
+        let texto = render_history(&[flatpak]);
+        assert!(texto.ends_with(NOTA), "{texto}");
+        assert_eq!(texto.matches("Nota:").count(), 1, "{texto}");
+    }
+
+    #[test]
+    fn historico_com_dotfile_e_desfazer_de_flatpak_termina_com_a_nota() {
+        // O desfazer de pacote conta pelo `manager` dele (Flatpak), não pelo braço do `match`.
+        // Histórico incoerente de propósito (`undoes` aponta para a adoção): só ele é pacote.
+        let mut desfez = remocao(
+            1_700_000_400,
+            2,
+            &["org.gnome.Gedit"],
+            &[],
+            &["org.gnome.Gedit"],
+            ExecResult::Ok,
+        );
+        desfez.manager = Manager::Flatpak;
+        let texto = render_history(&[adocao_de_dotfile(), desfez]);
+        assert!(
+            texto.ends_with(&format!("  removidos: org.gnome.Gedit\n{NOTA}")),
+            "{texto}"
+        );
+        assert_eq!(texto.matches("Nota:").count(), 1, "{texto}");
+    }
+
+    #[test]
+    fn historico_vazio_nao_tem_a_nota_de_pacotes() {
+        let texto = render_history(&[]);
+        assert_eq!(texto, "Nenhuma execução registrada.\n");
+        assert!(!texto.contains("Nota:"), "{texto}");
+    }
+
     #[test]
     fn historico_com_sucesso_lista_instalados() {
         let e = execucao(
