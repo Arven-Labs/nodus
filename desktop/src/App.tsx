@@ -147,7 +147,7 @@ function ReposScreen({ onRefresh }: { onRefresh: () => void }) {
           buttonId="repos-sincronizar"
           label="Sincronizar no terminal"
           confirmWhat="a sincronização"
-          run={() => runAction("repos_sync")}
+          run={() => runAction("repos_sync", 1)}
           onRefresh={onRefresh}
         />
         <ul data-testid="repos-list" className="repos">
