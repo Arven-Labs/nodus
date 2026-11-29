@@ -5,7 +5,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { canUndo, formatUtc, parseHistory } from "../src/lib/history.ts";
+import { canUndo, formatUtc, hasPackageEntry, parseHistory } from "../src/lib/history.ts";
 
 const fixture = () => JSON.parse(readFileSync(new URL("./fixtures/history.json", import.meta.url), "utf8"));
 const parse = (value) => parseHistory(typeof value === "string" ? value : JSON.stringify(value));
@@ -178,4 +178,29 @@ test("canUndo: reversão Flatpak nunca tem o botão; as outras regras seguem", (
   assert.equal(canUndo([entry({})], 2), false, "entrada inexistente");
   assert.equal(canUndo([entry({ action: "remove" })], 1), false, "remoção sem `undoes` não é instalação: sem botão");
   assert.equal(canUndo([entry({ manager: "pacman", action: "remove" })], 1), false);
+});
+
+// A nota "só os pacotes pedidos são registrados" só vale com ao menos uma entrada de pacote (pacman ou flatpak), como na CLI
+// (`render_history`, PR #284). Procura em qualquer posição: pacote só na primeira, só no meio ou só na última.
+const repos = (over) => entry({ manager: "repos", action: "sync", dir: "/home/exemplo/ws/repo", ...over });
+const dotfile = (over) => entry({ manager: "dotfiles", action: "adopt", dir: "/home/exemplo/dotfiles", ...over });
+
+test("hasPackageEntry: histórico só de repos sync ou só de dotfile não tem pacote", () => {
+  assert.equal(hasPackageEntry([repos({})]), false);
+  assert.equal(hasPackageEntry([dotfile({})]), false);
+  assert.equal(hasPackageEntry([dotfile({}), repos({}), dotfile({ action: "link" })]), false);
+  assert.equal(hasPackageEntry([dotfile({}), dotfile({ action: "remove", undoes: 1 })]), false, "desfazer de dotfile não é pacote");
+});
+
+test("hasPackageEntry: uma entrada pacman ou flatpak basta, em qualquer posição", () => {
+  assert.equal(hasPackageEntry([entry({ manager: "pacman" })]), true);
+  assert.equal(hasPackageEntry([entry({})]), true, "flatpak");
+  assert.equal(hasPackageEntry([entry({ manager: "pacman" }), repos({})]), true, "pacote na frente");
+  assert.equal(hasPackageEntry([repos({}), entry({ manager: "pacman" }), dotfile({})]), true, "pacote no meio");
+  assert.equal(hasPackageEntry([repos({}), dotfile({}), entry({})]), true, "pacote no fim");
+});
+
+test("hasPackageEntry: o desfazer de pacote conta pelo manager, e a lista vazia não tem pacote", () => {
+  assert.equal(hasPackageEntry([dotfile({}), flatpakRemove(1)]), true);
+  assert.equal(hasPackageEntry([]), false);
 });

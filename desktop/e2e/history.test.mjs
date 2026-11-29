@@ -139,6 +139,65 @@ test("a nota diz que o histórico registra só o pedido, não as dependências",
   await close();
 });
 
+// Entradas mínimas (snake_case, como o `nodusctl history --json`): um avanço de repositório, uma adoção de dotfile e um pacote.
+const entradaRepos = {
+  version: 5,
+  at_unix: 1700000200,
+  command: ["git", "-C", "/home/exemplo/ws/repo", "merge", "--ff-only", "@{u}"],
+  requested: ["1a2b3c4"],
+  installed: ["def5678"],
+  still_missing: [],
+  result: { status: "ok" },
+  action: "sync",
+  manager: "repos",
+  dir: "/home/exemplo/ws/repo",
+};
+const entradaDotfile = {
+  version: 4,
+  at_unix: 1700000100,
+  command: ["nodusctl", "dotfiles", "adopt", ".bashrc"],
+  requested: [".bashrc"],
+  installed: [".bashrc"],
+  still_missing: [],
+  result: { status: "ok" },
+  action: "adopt",
+  manager: "dotfiles",
+  dir: "/home/exemplo/dotfiles",
+};
+const entradaPacote = {
+  version: 3,
+  at_unix: 1700000000,
+  command: ["sudo", "pacman", "-S", "--needed", "--", "sl"],
+  requested: ["sl"],
+  installed: ["sl"],
+  still_missing: [],
+  result: { status: "ok" },
+  action: "install",
+  manager: "pacman",
+  undoes: null,
+  dir: null,
+};
+
+test("histórico só de repos sync e dotfile: a lista aparece e a nota de pacotes não", async () => {
+  const { page, errors, close } = await openApp(browser, app, { handlers: handlers(JSON.stringify([entradaDotfile, entradaRepos])) });
+  await abrirAba(page);
+  await page.getByTestId("history-list").waitFor();
+  assert.equal(await page.getByTestId("history-entry").count(), 2);
+  assert.equal(await page.getByTestId("history-nota").count(), 0, "a nota fala de pacotes e não se aplica a esse histórico");
+  assert.deepEqual(errors, []);
+  await close();
+});
+
+test("histórico com um pacote entre repos sync e dotfile: a nota aparece", async () => {
+  const dados = [entradaRepos, entradaPacote, entradaDotfile];
+  const { page, close } = await openApp(browser, app, { handlers: handlers(JSON.stringify(dados)) });
+  await abrirAba(page);
+  await page.getByTestId("history-list").waitFor();
+  assert.equal(await page.getByTestId("history-entry").count(), 3);
+  assert.match(await page.getByTestId("history-nota").innerText(), /só os pacotes pedidos/i);
+  await close();
+});
+
 test("histórico vazio: mensagem própria, sem lista", async () => {
   const { page, close } = await openApp(browser, app, { handlers: handlers("[]") });
   await abrirAba(page);
