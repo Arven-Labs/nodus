@@ -113,6 +113,11 @@ export function canUndo(entries: HistoryEntry[], n: number): boolean {
   return reversible && !entries.some((other) => other.undoes === n && other.result.status === "ok");
 }
 
+/** Esqueleto (comportamento antigo: a nota aparecia sempre). */
+export function hasPackageEntry(_entries: HistoryEntry[]): boolean {
+  return true;
+}
+
 /** `2023-11-14 22:13:20 UTC`: a mesma forma do `nodusctl history`, sem fuso local. */
 export function formatUtc(atUnix: number): string {
   return `${new Date(atUnix * 1000).toISOString().slice(0, 19).replace("T", " ")} UTC`;
