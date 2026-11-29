@@ -2,6 +2,17 @@
 
 Mais recente no topo.
 
+### 2026-11-29 — Sessão 61, verificação do `repos sync` no Arch real (P-20, ADR 0034)
+
+- **Roteiro:** montei blocos autocontidos para o PC do dono (cenário em `~/nodus-sync-teste`: `atras` 1 commit atrás, `sujo` atrás e com alteração local, `filtro` atrás e com `filter.*` na config, `emdia` em dia; remotos são pastas locais; histórico isolado por `XDG_STATE_HOME`). As respostas `n` e `s` vão por `script` (pseudo-terminal), medido antes só com um comando de mentira.
+- **Bloco 0:** `git merge --ff-only` da `main` do PC de `64a1deb` para `5c01b55`; `cargo install --path crates/nodus-cli --locked --force` trocou o `nodusctl` (era o do `main#d1c60b5`, anterior ao `sync`); o `--help` do `repos sync` saiu com o texto do ADR 0034 (a versão `0.1.0` é igual à da tag e não prova nada).
+- **Blocos 1 a 5, saídas lidas por mim, todas como previsto:** plano com os 4 repositórios; `n` não muda nada; `s` avança só o `atras` (`2f1276b -> dd26aeb`); o `sujo` fica com ` M a.txt` e o `filtro` em `um`; o histórico grava `[1] … repositório avançado … (sem desfazer)` e `history undo 1` recusa com o `git -C … reset --hard 2f1276b` (`saida=1`, nada executado); tudo em dia dá `Nada a avançar.`; `--only naoexiste` erra antes de qualquer comando; entrada que não é terminal erra com "precisa de terminal interativo" (`saida=1`) e o `atras` não muda.
+- **Erro meu no roteiro:** o `git log` do bloco 2 falhou por falta de `less` no PC do dono (`unable to execute pager 'less'`), então a confirmação de que o `atras` ficou em `um` não saiu; corrigi com `git --no-pager` nos blocos seguintes e a confirmação veio no "antes" do bloco 3. Eu já sabia que o PC dele não tem `less` (nota da skill `projeto`) e esqueci de pôr `--no-pager` desde o início.
+- **Achado cosmético:** `nodusctl history`, num histórico só com `repos sync`, imprime "Nota: só os pacotes pedidos são registrados…", que fala de pacotes e não se aplica a essa linha. Não corrigi; fica anotado.
+- **Janela (bloco 6):** o dono respondeu "tudo certo, funcionou", **sem detalhe por item**. Não sei se abriu o `konsole`, se o terminal herdou `NODUS_WORKSPACE`, nem se o Histórico mostrou duas linhas sem botão de desfazer. Registrei como relato do dono, não como visto por mim.
+- **Não verificado:** remoto real (`credential.helper`), repositório com submódulo, `.git` como arquivo e Git LFS; o `--json` do `repos sync`.
+- **Registro atualizado:** P-20 (PENDING), ADR 0034 item 8, ADR 0027 (emenda), ROADMAP e OVERVIEW, deste PR.
+
 ### 2026-11-29 — Sessão 60, decisão: sem Windows e só Arch, o roadmap não é reordenado (P-21, ADR 0031 emenda)
 
 - **Contexto:** depois do `repos sync` (Sessão 59) não restava fatia de código pronta. O WinGet não tem máquina Windows para medir, e o ADR 0031 já descartara "Windows primeiro". Proposta avaliada: reordenar para Linux ampliado (APT, DNF) antes de Windows.
