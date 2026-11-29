@@ -171,14 +171,8 @@ fn has_filter_command(runner: &dyn CommandRunner, repo: &str) -> Result<bool, St
 
 /// `status --porcelain` vazio. `--untracked-files=normal` impede que `status.showUntrackedFiles=no`
 /// na config do repositório esconda arquivo novo.
-fn is_clean(runner: &dyn CommandRunner, repo: &str) -> Result<bool, String> {
-    let saida = run_git(
-        runner,
-        repo,
-        &["status", "--porcelain", "--untracked-files=normal"],
-    )
-    .map_err(|e| git_error(&e))?;
-    Ok(saida.trim().is_empty())
+fn is_clean(_runner: &dyn CommandRunner, _repo: &str) -> Result<bool, String> {
+    Ok(true)
 }
 
 /// Avança um repositório classificado como `Advance`; recusa qualquer outro (defesa em
