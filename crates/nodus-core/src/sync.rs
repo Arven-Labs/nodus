@@ -187,7 +187,12 @@ pub fn fast_forward(runner: &dyn CommandRunner, item: &SyncItem) -> Result<Advan
     if !matches!(item.decision, SyncDecision::Advance { .. }) {
         return Err(format!("{} não foi planejado para avançar", item.name));
     }
-    run_git(runner, &item.path, &MERGE_ARGS).map_err(|e| git_error(&e))?;
+    run_git(
+        runner,
+        &item.path,
+        &["-c", "submodule.recurse=true", "pull", "--ff-only"],
+    )
+    .map_err(|e| git_error(&e))?;
     let after = run_git(runner, &item.path, &["rev-parse", "--short", "HEAD"])
         .map_err(|e| git_error(&e))?
         .trim()
