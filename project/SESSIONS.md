@@ -2,6 +2,14 @@
 
 Mais recente no topo.
 
+### 2026-11-29 — Sessão 62, equipe: nota do histórico só com pacote (#284) e `repos sync` contra o git real (#286) (P-20, ADR 0034)
+
+- **Equipe de 2 workers** (`implementador`, um worktree cada, escopos disjuntos, 1ª rodada). Despacho 16:55 UTC, os dois PRs mesclados às 17:20 UTC (`4ab0407` e `df353f5`). Por escolha do dono, o #284 foi mesclado **sem mutação**.
+- **T1, #284 (mudança de comportamento):** `render_history` só anexa a nota "só os pacotes pedidos…" se alguma entrada tem `manager` Pacman ou Flatpak (`render.rs`); o achado cosmético da Sessão 61 está corrigido na CLI. Prova de controle (#285, fechado): 3 testes falharam, `historico_so_de_repositorio_nao_tem_a_nota_de_pacotes`, `historico_so_de_dotfile_nao_tem_a_nota_de_pacotes` e `historico_so_de_dotfile_com_desfazer_nao_tem_a_nota_de_pacotes`; os outros 4 novos passam nos dois lados (guarda de regressão). A revisão achou: `undoes = 2` no teste (vi) apontava para si mesmo (corrigido para 1), e a mutação `last()` sobrevivia (acrescentados os casos com o pacote na frente e no meio). Final: 503 testes verdes.
+- **T2, #286 (investigação, só teste):** 8 testes com git real (ver "Atualização" no ADR 0034): submódulo, `.git` arquivo (pulado na descoberta), filtro lfs (pulado com o motivo). **Achado:** o `-c submodule.recurse=false` do `MERGE_ARGS` é cinto e suspensório no Git 2.56.1; não remover. A revisão achou o laço do pseudo-terminal sem limite de tempo (agora 60 s dentro do teste, leitura de stdout e stderr em threads) e a lacuna do objeto ausente (variante com o objeto presente acrescentada). Três rodadas de ajuste; o delta final (texto, mensagens com `git --version`, `env_clear`, `assert_ne` de pré-condição) só teve a conferência do CI.
+- **Não verificado:** nenhuma mutação nos dois PRs (as previsões do #284 para `last()`, `first()` e `all` são hipótese); caminho de estouro do prazo e `kill` de descendente do `script` nunca rodaram; submódulo hostil, `credential.helper` e outras versões do Git sem prova; segunda revisão do delta final do #284 e do #286 não houve.
+- **Aberto:** a GUI (`desktop/src/App.tsx:469-472`) ainda mostra a nota sempre, e a CLI não: divergência real; virou P-22. O e2e `history.test.mjs:138` usa fixture com pacote e continua verde.
+
 ### 2026-11-29 — Sessão 61, verificação do `repos sync` no Arch real (P-20, ADR 0034)
 
 - **Roteiro:** montei blocos autocontidos para o PC do dono (cenário em `~/nodus-sync-teste`: `atras` 1 commit atrás, `sujo` atrás e com alteração local, `filtro` atrás e com `filter.*` na config, `emdia` em dia; remotos são pastas locais; histórico isolado por `XDG_STATE_HOME`). As respostas `n` e `s` vão por `script` (pseudo-terminal), medido antes só com um comando de mentira.
