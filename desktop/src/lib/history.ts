@@ -118,7 +118,7 @@ export function canUndo(entries: HistoryEntry[], n: number): boolean {
  * regra da CLI (`render_history`, PR #284). Conta pelo `manager`, em qualquer posição (o desfazer de pacote também é de pacote).
  */
 export function hasPackageEntry(entries: HistoryEntry[]): boolean {
-  return entries.some((entry) => entry.manager === "pacman" || entry.manager === "flatpak");
+  return entries.some((entry) => entry.manager === "pacman" || entry.manager === "flatpak" || entry.manager === "repos");
 }
 
 /** `2023-11-14 22:13:20 UTC`: a mesma forma do `nodusctl history`, sem fuso local. */
