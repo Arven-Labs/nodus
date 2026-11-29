@@ -37,7 +37,7 @@ pub fn find_repos(root: &Path) -> io::Result<Vec<RepoDir>> {
                 .map(|m| m.file_type().is_dir())
                 .unwrap_or(false)
         };
-        if !is_real_dir(&path) || !is_real_dir(&path.join(".git")) {
+        if !is_real_dir(&path) || fs::symlink_metadata(path.join(".git")).is_err() {
             continue;
         }
         repos.push(RepoDir { name, path });
