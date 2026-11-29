@@ -2,6 +2,15 @@
 
 Mais recente no topo.
 
+### 2026-11-29 — Sessão 67, pai com submódulo fica `dirty_tree` no sync seguinte (P-20, #314)
+
+- **Equipe pedida pelo dono, rodada como "um PR + onda de mutação"** (os 3 itens abertos do P-20 tocam o mesmo arquivo; o dono escolheu só o item do pai `dirty_tree`). Plan mode antes; código meu, as 2 mutações por workers `implementador`, um worktree cada. Nenhum código de produção mudou.
+- **Hipótese medida (investigação):** depois que o `sync` avança um pai com submódulo, o próximo plano o pula como `dirty_tree`. `submodulo_depois_do_avanco_o_pai_fica_dirty_tree_no_proximo_plano` (`repos_sync_git_real.rs`) afirma a premissa (a única sujeira do `status` é ` M libs/sub`, lida crua porque o helper `git()` tira o espaço) e o plano seguinte (pai atrás de novo, `skip` com `dirty_tree`, `HEAD` inalterado). Passou no 1º CI (Git do runner).
+- **Estado do PR:** #314 (rascunho), aguardando merge, CI verde no commit `2d974cc` (`CI` e `CI Private Files`); o commit de registro é só docs.
+- **Mutação (PRs rascunho #315 e #316, fechados, ambos no passo Tests; nomes lidos por mim no log, `headSha` conferido):** **M1** (`is_clean` sempre `Ok(true)`, #316, `7bdffad`) derrubou 11 testes, entre eles o novo, `sync::tests::arvore_suja_pula_modificado_e_nao_rastreado`, `status_falho_pula_com_falha_fechada`, `limpo_e_atras_avanca_e_so_leu_config_e_status` (este eu não previra), `o_status_isolado_conta_arquivo_nao_rastreado_mesmo_se_a_config_esconder` (cai num índice fora do limite, `chamadas.borrow()[1]`, não na asserção `contains`), 4 de `repos_sync::tests` e 2 de `repos_sync::git_real` (caem no `unwrap` do `merge` recusado). **M2** (`--ignore-submodules=all` no `status` do `is_clean`, #315, `8503e0c`) derrubou **só** o teste novo, na asserção do plano (`advance` em vez de `skip`), com as premissas passando: os runners falsos de `sync.rs` e `repos_sync.rs` ignoram os argumentos extras do `status`. Previsões bateram, salvo o teste que eu não previra na M1.
+- **Achado de produto, sem decisão:** o pai fica pulado como "alterações locais na árvore" até o usuário rodar `git submodule update`, e a mensagem não diz isso. Fica no P-20 para o dono decidir se o texto sugere o comando; não mexi no código.
+- **Não verificado:** `--ignore-submodules=dirty` e `=untracked` (só por leitura da doc do Git); `is_clean` sempre `Ok(false)` e trocar `--untracked-files=normal` (inferência, não mutado); outras versões do Git; **não houve revisão adversarial** (o plano aprovado não a incluía); `required` sozinho e `.gitconfig` global com LFS seguem abertos. O `rustfmt --edition 2021` dos workers apontou a ordem de um `use` fora da mutação, enquanto o passo Format do CI passou: usei `rustfmt` em 2021 só como conferência parcial.
+
 ### 2026-11-29 — Sessão 66, gate do `repos sync` contra `include`, `includeIf` e config em maiúsculas (P-20, #309)
 
 - **Sessão individual**, sem plan mode (repete a receita das Sessões 64 e 65). Só teste e registro; nenhum código de produção mudou. Um dos pontos que a revisão adversarial da Sessão 65 deixou em aberto.
