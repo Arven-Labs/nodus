@@ -489,6 +489,52 @@ fn submodulo_o_pai_avanca_e_o_submodulo_fica_no_commit_antigo() {
     assert_eq!(historico(&c).len(), 1);
 }
 
+/// Investigação (P-20, ADR 0034): depois que o `sync` avança um pai com submódulo, o gitlink aponta
+/// o commit novo e o submódulo fica no antigo, então para o `status` o pai está modificado. No
+/// **próximo** plano, com o pai atrás de novo, `is_clean` vê isso e o pai é pulado como
+/// `dirty_tree`: o `sync` não avança mais esse pai até alguém rodar `git submodule update`. Este
+/// teste afirma a premissa (a única sujeira é ` M libs/sub`) e fixa o comportamento atual; se o
+/// plano passar a dizer `advance`, a premissa do P-20 caiu (ou o `status` mudou).
+#[test]
+fn submodulo_depois_do_avanco_o_pai_fica_dirty_tree_no_proximo_plano() {
+    let c = cenario("submodulo-dirty");
+    let pai = c.ws.join("pai");
+    let s = montar_submodulo(&c, &[&pai]);
+
+    let t = sync_no_terminal(&c, "s\n");
+    confere_que_avancou(&t, 1);
+    let avancou_para = head(&pai);
+    assert!(
+        git(&pai, &["ls-tree", "HEAD", "libs/sub"]).contains(&s.depois),
+        "premissa: o pai agora aponta para o commit novo do submódulo"
+    );
+    assert_eq!(
+        git(&pai.join("libs/sub"), &["rev-parse", "HEAD"]),
+        s.antes,
+        "premissa: o submódulo ficou no commit antigo"
+    );
+    // `git()` tira o espaço do começo, e o ` M` precisa dele: lê o `status` cru.
+    let status = git_saida(&pai, &["status", "--porcelain", "--untracked-files=normal"]);
+    assert!(status.status.success());
+    assert_eq!(
+        String::from_utf8_lossy(&status.stdout),
+        " M libs/sub\n",
+        "premissa: a única sujeira do pai é o submódulo fora do gitlink"
+    );
+
+    // O remoto do pai ganha mais um commit: sem isso o plano diz `up_to_date` e nem olha `is_clean`.
+    avancar(&c.raiz.join("pai-semente"), "a.txt", "tres\n");
+
+    let itens = plano(&c);
+    assert_eq!(
+        item(&itens, "pai")["decision"],
+        serde_json::json!({"kind": "skip", "reason": {"why": "dirty_tree"}}),
+        "o pai com o submódulo atrás do gitlink é pulado como dirty_tree: {itens:?}"
+    );
+    assert_eq!(atras(&pai), "1", "premissa: o pai está atrás de novo");
+    assert_eq!(head(&pai), avancou_para, "o plano não mexe no pai");
+}
+
 /// Controle do caso 1: o cenário enxerga um submódulo que se move. Um `pull --ff-only` com
 /// `submodule.recurse=true` (o `pull` recursa) leva o submódulo ao commit novo; se este teste não
 /// movesse nada, o teste acima passaria por qualquer motivo. Também caracteriza o `git` (2.56.1
