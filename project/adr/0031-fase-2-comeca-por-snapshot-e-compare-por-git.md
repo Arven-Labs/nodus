@@ -23,6 +23,13 @@ O `ROADMAP.md` descreve a Fase 2 como "Windows (WinGet), Core central, multi-dev
 - Custo de reverter: médio (um formato novo e um comando; remover é fácil enquanto ninguém depender dele).
 - O dono tem as máquinas para verificar à mão; sem uma segunda máquina real, a verificação cairia em HOMEs de mentira.
 
+## Emenda (2026-11-29): sem Windows e só Arch, o roadmap não é reordenado; gatilho para APT e DNF
+**Contexto.** O recorte desta decisão está feito (snapshot, compare, preset por máquina, `repos sync`). O que o ROADMAP lista a seguir (WinGet, Core central, tarefas remotas) depende de uma máquina Windows ou de decisões caras, e o dono não tem Windows nem Linux fora do Arch (resposta do dono, 2026-11-29). Lido no código: `pacman` aparece centenas de vezes no `nodus-core` (`preset.rs` 286, `status.rs` 64, `updates.rs` 60, só contagem; não li os arquivos) e o único `trait` é o `CommandRunner`; não há abstração de gerenciador de pacotes, e `Manager` (`history.rs`) é um `enum` com os valores atuais.
+**Decisão (escolha do dono).** Não reordenar. **APT e DNF não sobem de prioridade sem uso real**, e o WinGet segue descartado até haver Windows (o item "Windows primeiro" acima já dizia isso). Suportar **uma** distribuição nova por vez não contradiz o SPEC §15 ("não suportar todas de uma vez").
+**Gatilho para reabrir (P-21).** O dono passar a usar Debian, Ubuntu ou Fedora (PC, servidor, VPS) e querer o preset nele. Primeiro passo nesse caso: um spike descartável medindo a saída de `apt` ou `dnf` em contêiner (como o P-10 e o PKGBUILD; exige exceção do dono ao ADR 0017 do workspace), e só depois um ADR da abstração de gerenciador, com o corte medido.
+**Alternativas descartadas.** (B) Linux ampliado antes de Windows: sem dor concreta, e o corte toca `preset`, `status`, `snapshot`, `history` e `undo`, além do `Manager` no formato do histórico (v3 a v5) e no snapshot, que um nodus antigo recusa (`UnsupportedVersion`): custo de reverter médio a difícil. (C) Core central mínimo: custo de reverter difícil (contrato público e dado de outros dispositivos), toca autenticação e rede (AGENTS.md §4), e já foi adiado de propósito por este ADR.
+**Custo de reverter desta emenda:** fácil (só registro). Confiança média: a dor concreta depende do uso do dono, que pode mudar.
+
 ## Lacunas
 - Confiança média: não há protótipo nem medida do que um snapshot útil precisa conter nem de como o `compare` lida com capacidades diferentes entre máquinas (critério 2 do SPEC).
 - Este ADR foi escrito por IA e revisado só pelo dono.
