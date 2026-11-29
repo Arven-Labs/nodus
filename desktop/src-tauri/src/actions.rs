@@ -276,7 +276,7 @@ pub fn run(name: &str, n: Option<u32>, path: Option<String>, env: Env, gui_versi
     };
     let mut args: Vec<OsString> = action.args().into_iter().map(OsString::from).collect();
     match &action {
-        Action::PresetApply | Action::PresetAdopt => {
+        Action::PresetApply | Action::PresetAdopt | Action::ReposSync => {
             args.push(resolve_preset(env.preset.clone())?.into_os_string());
             // Depois do preset: um preset ruim vem primeiro. Argumentos separados, nunca `--machine=<valor>`.
             if let Some(label) = resolve_machine(env.machine.clone())? {
@@ -292,7 +292,6 @@ pub fn run(name: &str, n: Option<u32>, path: Option<String>, env: Env, gui_versi
         | Action::DotfilesAdopt(_)
         | Action::DotfilesLink(_)
         | Action::DotfilesLinkAll
-        | Action::ReposSync
         | Action::Snapshot
         | Action::PresetUnignore(_) => {}
     }
