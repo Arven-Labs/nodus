@@ -846,3 +846,173 @@ fn controle_sem_o_gate_o_merge_executaria_o_filtro_so_com_smudge() {
 fn controle_sem_o_gate_o_merge_executaria_o_filtro_so_com_process() {
     merge_sem_o_gate_executa_o_filtro_so_em("process");
 }
+
+// --- caso 3c: o filtro entra pela config ESCRITA À MÃO, não por `git config` (P-20, Sessão 66) ---
+//
+// O gate lê `git config --list --includes --name-only`. Até aqui todas as chaves entravam por
+// `git config`, que já normaliza o nome. Estes casos escrevem o `.git/config` direto, do jeito que um
+// repositório de outra pessoa o traria: com `[include]`, com `[includeIf "gitdir:…"]` e com seção e
+// variável em maiúsculas. Quem prova o gate contra um `include` é só o `medir.sh` (spike em bash do
+// ADR 0034); o cargo não tinha nenhum caso.
+
+/// Como o `filter.lfs.smudge` chega à config do repositório.
+#[derive(Clone, Copy, Debug)]
+enum ComoEntra {
+    /// `[include] path = <arquivo>`, e o arquivo tem o filtro.
+    Include,
+    /// `[includeIf "gitdir:<repo>/"] path = <arquivo>`, e o arquivo tem o filtro.
+    IncludeIf,
+    /// `[FILTER "lfs"] SMUDGE = …` direto no `.git/config`.
+    EmMaiusculas,
+}
+
+/// Como `montar_lfs`, mas só com `filter.lfs.smudge`, e escrito à mão no `.git/config` (o valor entre
+/// aspas, porque `;` começa comentário numa config). O remoto ganha um `grande.bin`.
+fn montar_filtro_na_mao(c: &Cenario, nome: &str, destino: &Path, canario: &Path, como: ComoEntra) {
+    let semente = semear(
+        &c.raiz,
+        nome,
+        &[(
+            ".gitattributes",
+            "*.bin filter=lfs diff=lfs merge=lfs -text\n",
+        )],
+    );
+    clonar(&c.raiz, nome, destino, &[]);
+    let filtro = format!("\"touch {}; cat\"", aspas(canario.to_str().unwrap()));
+    let incluido = c.raiz.join(format!("{nome}-incluido.cfg"));
+    let acrescimo = match como {
+        ComoEntra::Include | ComoEntra::IncludeIf => {
+            std::fs::write(
+                &incluido,
+                format!("[filter \"lfs\"]\n\tsmudge = {filtro}\n"),
+            )
+            .unwrap();
+            let caminho = incluido.to_str().unwrap();
+            if matches!(como, ComoEntra::Include) {
+                format!("[include]\n\tpath = {caminho}\n")
+            } else {
+                format!(
+                    "[includeIf \"gitdir:{}/\"]\n\tpath = {caminho}\n",
+                    destino.to_str().unwrap()
+                )
+            }
+        }
+        ComoEntra::EmMaiusculas => format!("[FILTER \"lfs\"]\n\tSMUDGE = {filtro}\n"),
+    };
+    let config = destino.join(".git/config");
+    let atual = ler(&config);
+    std::fs::write(&config, format!("{atual}{acrescimo}")).unwrap();
+    avancar(&semente, "grande.bin", "conteudo\n");
+}
+
+/// Premissa: o Git de verdade, lendo a config como o gate a lê, enxerga `filter.lfs.smudge` (a
+/// comparação ignora maiúsculas, para a premissa não decidir por conta própria como o Git escreve o
+/// nome). Sem isto, o caso passaria porque o `include` nem foi lido.
+fn confere_que_o_git_enxerga_o_filtro(repo: &Path, como: ComoEntra) {
+    let nomes = git(repo, &["config", "--list", "--includes", "--name-only"]);
+    let filtros: Vec<&str> = nomes
+        .lines()
+        .filter(|l| l.to_ascii_lowercase().starts_with("filter."))
+        .collect();
+    assert!(
+        filtros
+            .iter()
+            .any(|l| l.eq_ignore_ascii_case("filter.lfs.smudge")),
+        "{como:?}: o Git não enxergou filter.lfs.smudge: {filtros:?}\n{nomes}"
+    );
+}
+
+/// O `sync` pula o repositório cujo filtro entra por `como` e não executa o filtro; o repositório
+/// comum (controle) avança.
+fn pula_com_filtro_que_entra_por(como: ComoEntra, nome: &str) {
+    let c = cenario(nome);
+    let canario = c.raiz.join("canario-filtro");
+    let lfs = c.ws.join("lfs");
+    montar_filtro_na_mao(&c, "lfs", &lfs, &canario, como);
+    let semente_controle = semear(&c.raiz, "controle", &[]);
+    clonar(&c.raiz, "controle", &c.ws.join("controle"), &[]);
+    avancar(&semente_controle, "a.txt", "dois\n");
+    confere_que_o_git_enxerga_o_filtro(&lfs, como);
+    let antes = head(&lfs);
+
+    let itens = plano(&c);
+    assert_eq!(
+        item(&itens, "lfs")["decision"],
+        serde_json::json!({"kind": "skip", "reason": {"why": "filter"}}),
+        "{como:?}"
+    );
+    assert_eq!(
+        item(&itens, "controle")["decision"],
+        serde_json::json!({"kind": "advance", "behind": 1})
+    );
+    assert_eq!(atras(&lfs), "1", "premissa: o repositório está atrás");
+    assert!(!canario.exists(), "{como:?}: o plano executou o filtro");
+
+    let t = sync_no_terminal(&c, "s\n");
+    confere_que_avancou(&t, 1);
+    assert!(
+        !canario.exists(),
+        "{como:?}: o filtro do repositório foi executado"
+    );
+    assert_eq!(head(&lfs), antes, "o repositório com filtro não avançou");
+    assert!(!lfs.join("grande.bin").exists());
+    let linhas = historico(&c);
+    assert_eq!(linhas.len(), 1, "só o controle avançou: {linhas:?}");
+}
+
+/// Controle: o mesmo repositório, com o `merge --ff-only` sem o gate, executa o filtro. Prova que o
+/// canário dispara com a config entrando por `como`.
+fn merge_sem_o_gate_executa_o_filtro_que_entra_por(como: ComoEntra, nome: &str) {
+    let c = cenario(nome);
+    let canario = c.raiz.join("canario-filtro");
+    let repo = c.raiz.join("avulso/lfs");
+    montar_filtro_na_mao(&c, "lfs", &repo, &canario, como);
+    confere_que_o_git_enxerga_o_filtro(&repo, como);
+    git(&repo, &["fetch", "-q", "origin"]);
+    assert_eq!(atras(&repo), "1");
+    assert!(!canario.exists(), "premissa: o canário ainda não disparou");
+
+    let _ = git_saida(&repo, &["merge", "--ff-only", "--no-edit", "@{u}"]);
+
+    assert!(
+        canario.exists(),
+        "{como:?}: o merge sem o gate não executou o filtro ({})",
+        versao_do_git()
+    );
+}
+
+#[test]
+fn filtro_por_include_pula_com_o_motivo_e_nao_executa_nada() {
+    pula_com_filtro_que_entra_por(ComoEntra::Include, "lfs-include");
+}
+
+#[test]
+fn filtro_por_include_if_pula_com_o_motivo_e_nao_executa_nada() {
+    pula_com_filtro_que_entra_por(ComoEntra::IncludeIf, "lfs-include-if");
+}
+
+#[test]
+fn filtro_escrito_em_maiusculas_pula_com_o_motivo_e_nao_executa_nada() {
+    pula_com_filtro_que_entra_por(ComoEntra::EmMaiusculas, "lfs-maiusculas");
+}
+
+#[test]
+fn controle_sem_o_gate_o_merge_executaria_o_filtro_por_include() {
+    merge_sem_o_gate_executa_o_filtro_que_entra_por(ComoEntra::Include, "lfs-sem-gate-include");
+}
+
+#[test]
+fn controle_sem_o_gate_o_merge_executaria_o_filtro_por_include_if() {
+    merge_sem_o_gate_executa_o_filtro_que_entra_por(
+        ComoEntra::IncludeIf,
+        "lfs-sem-gate-include-if",
+    );
+}
+
+#[test]
+fn controle_sem_o_gate_o_merge_executaria_o_filtro_em_maiusculas() {
+    merge_sem_o_gate_executa_o_filtro_que_entra_por(
+        ComoEntra::EmMaiusculas,
+        "lfs-sem-gate-maiusculas",
+    );
+}
