@@ -137,7 +137,17 @@ function ReposScreen({ onRefresh }: { onRefresh: () => void }) {
     <section>
       <h1>Repositórios</h1>
       {repos.length === 0 ? (
-        <p data-testid="repos-vazio">Nenhum repositório encontrado no workspace.</p>
+        <>
+          <p data-testid="repos-vazio">Nenhum repositório encontrado no workspace.</p>
+          <TerminalAction
+            prefix="repos-sincronizar"
+            buttonId="repos-sincronizar"
+            label="Sincronizar no terminal"
+            confirmWhat="a sincronização"
+            run={() => runAction("repos_sync")}
+            onRefresh={onRefresh}
+          />
+        </>
       ) : (
         <>
         {/* Sem argumento da tela: quem decide o que avança é a CLI, que faz `fetch`, mostra o plano e pergunta `[s/N]` no terminal. O
