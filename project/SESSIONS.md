@@ -2,6 +2,14 @@
 
 Mais recente no topo.
 
+### 2026-11-29 — Sessão 63, a nota do Histórico na GUI só com pacote (P-22, PR #288)
+
+- **Sessão individual** (1 tarefa, 1 escopo: pela regra nova da skill `equipe`, equipe só custaria revisão). Regra da CLI (#284) portada: `hasPackageEntry(entries)` (`manager` pacman ou flatpak, em qualquer posição) em `desktop/src/lib/history.ts`, e `App.tsx` só renderiza `history-nota` se ela for verdadeira.
+- **Prova dos testes (3 commits):** `e9d0492` (testes + esqueleto que devolve `true`): CI Desktop vermelho com 2 de 114 unitários (`só de repos sync ou só de dotfile`, `desfazer de pacote… e lista vazia`); `580f2fe` (função pronta, tela não ligada): 1 de 247 e2e (`histórico só de repos sync e dotfile: a lista aparece e a nota de pacotes não`); `58a64e4` (tela ligada): 114 e 247 verdes. O e2e só pôde ser provado no 2º commit, porque o passo de unitários falha antes dele.
+- **Mutações (6, PRs #289 a #294, fechados; todas caíram no passo Tests):** M1 `some`→`every` (2 unitários: `uma entrada… basta`, `desfazer… e lista vazia`); M2 só a última (`uma entrada… basta`); M3 só a primeira (os mesmos 2 de M1); M4 sem `flatpak` (os mesmos 2); M5 conta `repos` (`só de repos sync ou só de dotfile`); M6 tela sempre mostra (e2e `só de repos sync e dotfile`, unit 114 verdes). Previsões erradas: M1 previ também o e2e `pacote entre repos e dotfile`, que não rodou (o passo de unitários falha antes); M1 e M3 omiti o teste `desfazer… e lista vazia`.
+- **Não verificado:** o caso "pacote no fim" não foi visto falhando individualmente (os casos de posição estão num teste só, que para na 1ª asserção); o e2e `pacote entre repos e dotfile` passa com e sem a correção (guarda de regressão); **não houve revisão adversarial**; a regra existe em dois lugares (Rust e TS), e um `manager` novo exige mudar os dois.
+- **Registro:** P-22 resolvida (PENDING), neste PR.
+
 ### 2026-11-29 — Sessão 62, equipe: nota do histórico só com pacote (#284) e `repos sync` contra o git real (#286) (P-20, ADR 0034)
 
 - **Equipe de 2 workers** (`implementador`, um worktree cada, escopos disjuntos, 1ª rodada). Despacho 16:55 UTC, os dois PRs mesclados às 17:20 UTC (`4ab0407` e `df353f5`). Por escolha do dono, o #284 foi mesclado **sem mutação**.
