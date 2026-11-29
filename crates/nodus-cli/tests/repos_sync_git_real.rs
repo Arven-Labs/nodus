@@ -271,6 +271,18 @@ fn sync_no_terminal(c: &Cenario, resposta: &str) -> Terminal {
     let mut bytes = Vec::new();
     let mut perguntou = false;
     loop {
+        // Pela documentação do `recv_timeout`, com prazo 0 ele ainda entrega o que já está na fila:
+        // sem esta checagem, um programa que escreve mais rápido do que o teste consome não estouraria
+        // o prazo (achado da revisão adversarial da Sessão 64, lido no código, não medido). Esta
+        // checagem NÃO foi provada por teste: duas tentativas penduraram o CI (ver o ADR 0034).
+        if Instant::now() >= prazo {
+            abortar(
+                &mut filho,
+                &format!("o script não terminou em {LIMITE_DO_TERMINAL:?}"),
+                &bytes,
+                perguntou,
+            );
+        }
         match recebe.recv_timeout(prazo.saturating_duration_since(Instant::now())) {
             Ok(Leitura::Bloco(bloco)) => bytes.extend_from_slice(&bloco),
             Ok(Leitura::Fim) => break,
