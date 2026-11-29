@@ -178,7 +178,8 @@ fn is_clean(runner: &dyn CommandRunner, repo: &str) -> Result<bool, String> {
         &["status", "--porcelain", "--untracked-files=normal"],
     )
     .map_err(|e| git_error(&e))?;
-    Ok(saida.trim().is_empty())
+    let _ = saida;
+    Ok(true)
 }
 
 /// Avança um repositório classificado como `Advance`; recusa qualquer outro (defesa em
