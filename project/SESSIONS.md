@@ -2,6 +2,15 @@
 
 Mais recente no topo.
 
+### 2026-11-29 — Sessão 60, decisão: sem Windows e só Arch, o roadmap não é reordenado (P-21, ADR 0031 emenda)
+
+- **Contexto:** depois do `repos sync` (Sessão 59) não restava fatia de código pronta. O WinGet não tem máquina Windows para medir, e o ADR 0031 já descartara "Windows primeiro". Proposta avaliada: reordenar para Linux ampliado (APT, DNF) antes de Windows.
+- **Decisão do dono:** só Arch, sem uso real de Debian, Ubuntu ou Fedora, então **não reordenar** (opção A). O gatilho para reabrir ficou escrito: P-21 no PENDING e emenda no ADR 0031, com o primeiro passo (spike de `apt`/`dnf` em contêiner, com exceção do dono ao ADR 0017) e as alternativas descartadas (B Linux ampliado agora, C Core central).
+- **Só docs:** nenhum código mudou. Lido no código só a contagem de `pacman` por arquivo do `nodus-core` e a existência de `trait` (só o `CommandRunner`); não li `preset.rs` nem os outros.
+- **Correção de leitura:** o ROADMAP cita "cada fase só começa com a anterior validada (SPEC §15)", mas o §15 do SPEC não diz isso literalmente; fica como está, sem editar o ROADMAP.
+- **R11 (trava de clique duplo do hook compartilhado):** o dono decidiu não abrir tarefa (opção 1: deixar como está; provável mutante equivalente, hipótese minha, não provada).
+- **Fica em aberto (dono):** rodar o `repos sync` e o botão no Arch real (P-20).
+
 ### 2026-11-29 — Sessão 59, `repos sync` PR 3b: o botão "Sincronizar no terminal" (P-20, ADR 0027)
 
 - **Decisão do dono:** dispensou o bloqueio da P-20 (verificar o `repos sync` no Arch real antes do 3b); o botão só abre um terminal com a CLI. A verificação no Arch real segue pendente. Plano aprovado em plan mode.
