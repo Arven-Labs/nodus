@@ -113,9 +113,12 @@ export function canUndo(entries: HistoryEntry[], n: number): boolean {
   return reversible && !entries.some((other) => other.undoes === n && other.result.status === "ok");
 }
 
-/** Esqueleto (comportamento antigo: a nota aparecia sempre). */
-export function hasPackageEntry(_entries: HistoryEntry[]): boolean {
-  return true;
+/**
+ * Há ao menos uma entrada de pacote (pacman ou flatpak)? A nota "só os pacotes pedidos são registrados" só vale então; a mesma
+ * regra da CLI (`render_history`, PR #284). Conta pelo `manager`, em qualquer posição (o desfazer de pacote também é de pacote).
+ */
+export function hasPackageEntry(entries: HistoryEntry[]): boolean {
+  return entries.some((entry) => entry.manager === "pacman" || entry.manager === "flatpak");
 }
 
 /** `2023-11-14 22:13:20 UTC`: a mesma forma do `nodusctl history`, sem fuso local. */
