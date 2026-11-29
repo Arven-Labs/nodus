@@ -958,7 +958,7 @@ export default function App() {
         ))}
       </nav>
       {tab === "inventory" && <InventoryScreen />}
-      {tab === "repos" && <ReposScreen key={reposKey} onRefresh={() => setReposKey((k) => k + 1)} />}
+      {tab === "repos" && <ReposScreen key={reposKey} onRefresh={() => setReposKey((k) => k)} />}
       {tab === "dotfiles" && <DotfilesScreen key={dotfilesKey} onRefresh={() => setDotfilesKey((k) => k + 1)} />}
       {tab === "updates" && <UpdatesScreen />}
       {tab === "workspace" && <WorkspaceScreen key={workspaceKey} onRefresh={() => setWorkspaceKey((k) => k + 1)} />}
