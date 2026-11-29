@@ -2,6 +2,15 @@
 
 Mais recente no topo.
 
+### 2026-11-29 — Sessão 66, gate do `repos sync` contra `include`, `includeIf` e config em maiúsculas (P-20, #309)
+
+- **Sessão individual**, sem plan mode (repete a receita das Sessões 64 e 65). Só teste e registro; nenhum código de produção mudou. Um dos pontos que a revisão adversarial da Sessão 65 deixou em aberto.
+- **O que entrou (PR #309, `repos_sync_git_real.rs`):** 6 testes (3 de skip, 3 controles) em que o `filter.lfs.smudge` chega por `[include]`, `[includeIf "gitdir:<repo>/"]` e `[FILTER "lfs"] SMUDGE`, escritos à mão no `.git/config` (o valor entre aspas, porque `;` abre comentário numa config).
+- **Prova:** os testes passam no código atual (não falham antes: o gate já estava certo), então a prova é por mutação. 1ª rodada verde, controles incluídos: o Git de verdade enxerga o filtro pelos três caminhos e o canário dispara sem o gate. Mutações (PRs #310 a #313, fechados, todas no passo **Tests**; a B teve a 1ª tentativa barrada pelo `rustfmt`, sem commit, e não contou): **A** (sem o gate) derrubou os 3 novos, `filtro_so_com_smudge_…`, `filtro_so_com_process_…`, `filtro_lfs_na_config_…` e 5 unitários; **B** (sem `--includes`) derrubou só o unitário `o_gate_le_a_config_inteira_com_includes_e_so_nomes` e **sobreviveu aos e2e**; **B'** (`--no-includes`) derrubou `filtro_por_include_…`, `filtro_por_include_if_…` e o unitário (não o de maiúsculas); **C** (sem `to_ascii_lowercase`) derrubou só `sync::tests::filtro_na_config_pula_e_nao_roda_status_nem_merge` e **sobreviveu aos e2e**.
+- **Previsões:** todas bateram (A, B, B' e C), inclusive os dois sobreviventes (o Git segue includes por padrão e já normaliza o nome para minúsculas). A coluna "quem mais pega isto" da regra nova (Sessão 65) apontou os dois unitários antes de rodar.
+- **Não verificado:** `filter.*.required` sozinho (previsão do revisor, de que o `merge` falha e o `sync` para no primeiro erro, não foi medida); `include` relativo ou com `~`; `onbranch` e `hasconfig`; outras versões do Git; o travamento do CI nos testes de prazo (Sessão 65) segue sem diagnóstico; **não houve revisão adversarial**.
+- **Registro:** ADR 0034 (Atualização) e P-20, neste PR.
+
 ### 2026-11-29 — Sessão 65, revisão adversarial dos testes do `repos sync` e laço do prazo do terminal (P-20, #308)
 
 - **Sessão individual.** Revisão adversarial (agente `adversarial-reviewer`, só leitura, sem rodar nada) sobre `repos_sync_git_real.rs`: nenhum achado crítico. Conferi no código 4 afirmações do relatório: o defeito do laço do prazo (`recv_timeout(0)`), a linha 4 do ADR 0034 desatualizada, o gate sem o `.gitconfig` global (`GIT_CONFIG_GLOBAL=/dev/null` em `repos.rs:13`) e a variante de mutação "gate sem `clean`", que só o unitário de `sync.rs` pega (a "lacuna do M2 fechada" da Sessão 64 vale para só-`clean`, sem-`process` e sem-`smudge`).
