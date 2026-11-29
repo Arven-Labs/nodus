@@ -12,9 +12,7 @@ use serde::Serialize;
 /// Os argumentos do `merge` depois do `-C <repo>` (ADR 0034, item 2). `submodule.recurse` e
 /// `merge.verifySignatures` são anulados porque o `merge` pode tocá-los; `@{u}` é o upstream da branch
 /// atual.
-pub const MERGE_ARGS: [&str; 9] = [
-    "-c",
-    "submodule.recurse=false",
+pub const MERGE_ARGS: [&str; 7] = [
     "-c",
     "merge.verifySignatures=false",
     "merge",
