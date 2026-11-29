@@ -467,7 +467,7 @@ function HistoryScreen({ onRefresh }: { onRefresh: () => void }) {
               <HistoryItem key={n} entry={entry} n={n} canUndo={canUndo(entries, n)} onRefresh={onRefresh} />
             ))}
           </ul>
-          {hasPackageEntry(entries) && (
+          {(hasPackageEntry(entries) || entries.length > 0) && (
             <p data-testid="history-nota">
               Nota: só os pacotes pedidos são registrados; dependências instaladas ou removidas junto não aparecem aqui.
             </p>
