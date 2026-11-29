@@ -15,17 +15,39 @@
 //! caso: o repositório comum que avança (isola o pseudo-terminal e o cenário), o `pull` recursivo que
 //! move o submódulo (prova que o cenário enxerga um submódulo movido) e o `merge` sem o gate que
 //! executa o filtro (prova que o canário dispara onde o `sync` roda o `merge`).
-#![cfg(unix)]
+//!
+//! Só Linux: o `script -qec` é do util-linux.
+#![cfg(target_os = "linux")]
 
 use serde_json::Value;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::{Child, Command, Stdio};
+use std::sync::mpsc::{self, RecvTimeoutError};
+use std::time::{Duration, Instant};
+
+/// Variáveis que redirecionam o `git` para outro repositório ou mudam quem assina o commit: se o
+/// ambiente de quem roda o teste as tiver (um hook, por exemplo), os cenários não podem herdá-las.
+const GIT_AMBIENTE_PROIBIDO: [&str; 9] = [
+    "GIT_DIR",
+    "GIT_WORK_TREE",
+    "GIT_INDEX_FILE",
+    "GIT_AUTHOR_NAME",
+    "GIT_AUTHOR_EMAIL",
+    "GIT_AUTHOR_DATE",
+    "GIT_COMMITTER_NAME",
+    "GIT_COMMITTER_EMAIL",
+    "GIT_COMMITTER_DATE",
+];
 
 /// Roda `git` isolado do `$HOME` e da config do sistema. `protocol.file.allow=always` é só deste
 /// teste: o submódulo local (`file://`) exige, e o `-c` passa para os `git` filhos.
 fn git_saida(dir: &Path, args: &[&str]) -> std::process::Output {
-    Command::new("git")
+    let mut comando = Command::new("git");
+    for variavel in GIT_AMBIENTE_PROIBIDO {
+        comando.env_remove(variavel);
+    }
+    comando
         .env("GIT_CONFIG_NOSYSTEM", "1")
         .env("GIT_CONFIG_GLOBAL", "/dev/null")
         .env("GIT_TERMINAL_PROMPT", "0")
@@ -36,6 +58,12 @@ fn git_saida(dir: &Path, args: &[&str]) -> std::process::Output {
         .args(args)
         .output()
         .unwrap()
+}
+
+/// A versão do `git` que rodou o teste, para a mensagem de falha das caracterizações.
+fn versao_do_git() -> String {
+    let saida = Command::new("git").arg("--version").output().unwrap();
+    String::from_utf8_lossy(&saida.stdout).trim().to_string()
 }
 
 /// A saída (sem o `\n` final) de um `git` que tem de dar certo.
@@ -178,8 +206,30 @@ fn aspas(texto: &str) -> String {
     format!("'{}'", texto.replace('\'', "'\\''"))
 }
 
+/// Quanto o teste espera o `nodusctl` (sob o `script`) terminar antes de matá-lo e falhar.
+const LIMITE_DO_TERMINAL: Duration = Duration::from_secs(60);
+
+/// O que a thread que lê o stdout do `script` manda para o teste.
+enum Leitura {
+    Bloco(Vec<u8>),
+    Fim,
+    Erro(String),
+}
+
+/// Mata o filho (e espera, para não deixar zumbi) e falha com a saída que já havia.
+fn abortar(filho: &mut Child, motivo: &str, bytes: &[u8]) -> ! {
+    let _ = filho.kill();
+    let _ = filho.wait();
+    panic!(
+        "{motivo}\nSaída até aqui:\n{}",
+        String::from_utf8_lossy(bytes).replace("\r\n", "\n")
+    );
+}
+
 /// `nodusctl repos sync <ws>` com um pseudo-terminal (`script -qec`): `stdin.is_terminal()` fica
-/// verdadeiro. A resposta só é enviada depois de o `[s/N]` aparecer na saída.
+/// verdadeiro. A resposta só é enviada depois de o `[s/N]` aparecer na saída. O stdout e o stderr do
+/// `script` são lidos em threads: se o `script` não terminar em `LIMITE_DO_TERMINAL`, ou a leitura
+/// der erro, o filho é morto e o teste falha com a saída que havia (não trava o job).
 fn sync_no_terminal(c: &Cenario, resposta: &str) -> Terminal {
     let linha = format!(
         "{} repos sync {}",
@@ -195,30 +245,65 @@ fn sync_no_terminal(c: &Cenario, resposta: &str) -> Terminal {
         .expect("o `script` (util-linux) é preciso para dar um terminal ao nodusctl");
     let mut entrada = filho.stdin.take().unwrap();
     let mut saida = filho.stdout.take().unwrap();
+    let mut stderr = filho.stderr.take().unwrap();
+    let (envia, recebe) = mpsc::channel();
+    let leitor = std::thread::spawn(move || {
+        let mut bloco = [0u8; 1024];
+        loop {
+            let leitura = match saida.read(&mut bloco) {
+                Ok(0) => Leitura::Fim,
+                Ok(lidos) => Leitura::Bloco(bloco[..lidos].to_vec()),
+                Err(e) => Leitura::Erro(e.to_string()),
+            };
+            let ultima = !matches!(leitura, Leitura::Bloco(_));
+            if envia.send(leitura).is_err() || ultima {
+                break;
+            }
+        }
+    });
+    let leitor_stderr = std::thread::spawn(move || {
+        let mut texto = String::new();
+        stderr.read_to_string(&mut texto).map(|_| texto)
+    });
+
+    let prazo = Instant::now() + LIMITE_DO_TERMINAL;
     let mut bytes = Vec::new();
-    let mut bloco = [0u8; 1024];
     let mut perguntou = false;
     loop {
-        let lidos = saida.read(&mut bloco).unwrap_or(0);
-        if lidos == 0 {
-            break;
+        match recebe.recv_timeout(prazo.saturating_duration_since(Instant::now())) {
+            Ok(Leitura::Bloco(bloco)) => bytes.extend_from_slice(&bloco),
+            Ok(Leitura::Fim) => break,
+            Ok(Leitura::Erro(e)) => abortar(
+                &mut filho,
+                &format!("erro lendo a saída do script: {e}"),
+                &bytes,
+            ),
+            Err(RecvTimeoutError::Timeout) => abortar(
+                &mut filho,
+                &format!("o script não terminou em {LIMITE_DO_TERMINAL:?}"),
+                &bytes,
+            ),
+            Err(RecvTimeoutError::Disconnected) => {
+                abortar(&mut filho, "a thread de leitura morreu sem avisar", &bytes)
+            }
         }
-        bytes.extend_from_slice(&bloco[..lidos]);
         if !perguntou && String::from_utf8_lossy(&bytes).contains("[s/N]") {
-            let _ = entrada.write_all(resposta.as_bytes());
-            let _ = entrada.flush();
+            if let Err(e) = entrada
+                .write_all(resposta.as_bytes())
+                .and_then(|()| entrada.flush())
+            {
+                abortar(&mut filho, &format!("não consegui responder: {e}"), &bytes);
+            }
             perguntou = true;
         }
     }
-    let status = filho.wait().unwrap();
     drop(entrada);
-    let mut erro = String::new();
-    filho
-        .stderr
-        .take()
+    let status = filho.wait().unwrap();
+    leitor.join().unwrap();
+    let erro = leitor_stderr
+        .join()
         .unwrap()
-        .read_to_string(&mut erro)
-        .unwrap();
+        .unwrap_or_else(|e| panic!("erro lendo o stderr do script: {e}"));
     Terminal {
         codigo: status.code(),
         texto: String::from_utf8_lossy(&bytes).replace("\r\n", "\n"),
@@ -383,7 +468,8 @@ fn submodulo_o_pai_avanca_e_o_submodulo_fica_no_commit_antigo() {
 
 /// Controle do caso 1: o cenário enxerga um submódulo que se move. Um `pull --ff-only` com
 /// `submodule.recurse=true` (o `pull` recursa) leva o submódulo ao commit novo; se este teste não
-/// movesse nada, o teste acima passaria por qualquer motivo.
+/// movesse nada, o teste acima passaria por qualquer motivo. Também caracteriza o `git` (2.56.1
+/// medido): se quebrar, é deriva do git, não bug do nodus; a mensagem traz a versão.
 #[test]
 fn controle_pull_com_submodule_recurse_move_o_submodulo() {
     let c = cenario("submodulo-pull");
@@ -397,24 +483,22 @@ fn controle_pull_com_submodule_recurse_move_o_submodulo() {
     );
 
     let sub = pai.join("libs/sub");
-    assert_eq!(git(&sub, &["rev-parse", "HEAD"]), s.depois);
-    assert_eq!(ler(&sub.join("a.txt")), "dois\n");
+    let versao = versao_do_git();
+    assert_eq!(
+        git(&sub, &["rev-parse", "HEAD"]),
+        s.depois,
+        "o pull recursivo não moveu o submódulo ({versao})"
+    );
+    assert_eq!(ler(&sub.join("a.txt")), "dois\n", "{versao}");
 }
 
-/// Caracterização (git do sistema; confira a versão no log do CI): o `merge --ff-only` não recursa
-/// em submódulo nem com `submodule.recurse=true`. Se isso for verdade, o `-c submodule.recurse=false`
-/// de `MERGE_ARGS` é cinto e suspensório (não é ele que segura o submódulo), e o teste do `sync`
-/// acima passaria mesmo sem esse `-c`.
-#[test]
-fn caracterizacao_merge_ff_only_nao_move_o_submodulo_nem_com_recurse_true() {
-    let c = cenario("submodulo-merge");
-    let pai = c.raiz.join("avulso/pai");
-    let s = montar_submodulo(&c, &[&pai]);
-    confere_submodulo_no_commit_antigo(&pai, &s);
-
-    git(&pai, &["fetch", "-q", "--no-recurse-submodules", "origin"]);
+/// `fetch` do pai (sem recursão) e `merge --ff-only` com `submodule.recurse=true`; confere que o pai
+/// foi até o upstream e que o submódulo continua em `s.antes`. A mensagem de falha traz a versão do
+/// `git`: estes dois testes caracterizam o `git`, não o nodus.
+fn merge_com_recurse_nao_move_o_submodulo(pai: &Path, s: &Submodulo) {
+    git(pai, &["fetch", "-q", "--no-recurse-submodules", "origin"]);
     git(
-        &pai,
+        pai,
         &[
             "-c",
             "submodule.recurse=true",
@@ -424,13 +508,59 @@ fn caracterizacao_merge_ff_only_nao_move_o_submodulo_nem_com_recurse_true() {
             "@{u}",
         ],
     );
-
-    assert_eq!(head(&pai), git(&pai, &["rev-parse", "origin/main"]));
+    let versao = versao_do_git();
+    assert_eq!(
+        head(pai),
+        git(pai, &["rev-parse", "origin/main"]),
+        "o pai não avançou ({versao})"
+    );
     assert_eq!(
         git(&pai.join("libs/sub"), &["rev-parse", "HEAD"]),
         s.antes,
-        "o merge moveu o submódulo"
+        "o merge moveu o submódulo ({versao}): deriva do git em relação ao 2.56.1 medido, não bug do nodus"
     );
+}
+
+/// Caracterização do `git`, não do nodus. Vale para o git medido (2.56.1): o `merge --ff-only` não
+/// recursa em submódulo nem com `submodule.recurse=true` (aqui o objeto novo do submódulo **não** está
+/// no clone: é o caso que o `sync` produz, porque o fetch dele usa `--no-recurse-submodules`). Se
+/// quebrar numa versão nova do git, é deriva do git, não bug do nodus; a mensagem traz a versão.
+#[test]
+fn caracterizacao_merge_ff_only_nao_move_o_submodulo_nem_com_recurse_true() {
+    let c = cenario("submodulo-merge");
+    let pai = c.raiz.join("avulso/pai");
+    let s = montar_submodulo(&c, &[&pai]);
+    confere_submodulo_no_commit_antigo(&pai, &s);
+    assert!(
+        !git_deu_certo(&pai.join("libs/sub"), &["cat-file", "-e", &s.depois]),
+        "premissa: o objeto novo não está no submódulo"
+    );
+
+    merge_com_recurse_nao_move_o_submodulo(&pai, &s);
+}
+
+/// Variante da caracterização acima, com o objeto novo do submódulo **já presente** no clone
+/// (`fetch` dentro do submódulo antes do merge): só assim "o merge não move o submódulo" deixa de
+/// valer apenas para o objeto ausente. Mesma validade: git 2.56.1; se quebrar, é deriva do git.
+#[test]
+fn caracterizacao_merge_ff_only_nao_move_o_submodulo_com_o_objeto_novo_ja_presente() {
+    let c = cenario("submodulo-merge-objeto");
+    let pai = c.raiz.join("avulso/pai");
+    let s = montar_submodulo(&c, &[&pai]);
+    confere_submodulo_no_commit_antigo(&pai, &s);
+    let sub = pai.join("libs/sub");
+    git(&sub, &["fetch", "-q", "origin"]);
+    assert!(
+        git_deu_certo(&sub, &["cat-file", "-e", &s.depois]),
+        "premissa: o objeto novo já está no submódulo"
+    );
+    assert_eq!(
+        git(&sub, &["rev-parse", "HEAD"]),
+        s.antes,
+        "premissa: o fetch não moveu o HEAD do submódulo"
+    );
+
+    merge_com_recurse_nao_move_o_submodulo(&pai, &s);
 }
 
 // --- caso 2: `.git` que é arquivo ---
