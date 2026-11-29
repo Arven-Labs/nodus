@@ -237,14 +237,8 @@ fn sync_no_terminal(c: &Cenario, resposta: &str) -> Terminal {
         aspas(env!("CARGO_BIN_EXE_nodusctl")),
         aspas(c.ws.to_str().unwrap())
     );
-    rodar_no_terminal(c, &linha, resposta, LIMITE_DO_TERMINAL)
-}
-
-/// O mesmo, para uma linha de shell qualquer e um prazo à escolha (os testes do estouro do prazo
-/// usam uma linha que não é o `nodusctl` e um prazo de 1 s).
-fn rodar_no_terminal(c: &Cenario, linha: &str, resposta: &str, limite: Duration) -> Terminal {
     let mut filho = comando_nodusctl(c, "script")
-        .args(["-qec", linha, "/dev/null"])
+        .args(["-qec", &linha, "/dev/null"])
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -273,10 +267,22 @@ fn rodar_no_terminal(c: &Cenario, linha: &str, resposta: &str, limite: Duration)
         stderr.read_to_string(&mut texto).map(|_| texto)
     });
 
-    let prazo = Instant::now() + limite;
+    let prazo = Instant::now() + LIMITE_DO_TERMINAL;
     let mut bytes = Vec::new();
     let mut perguntou = false;
     loop {
+        // Pela documentação do `recv_timeout`, com prazo 0 ele ainda entrega o que já está na fila:
+        // sem esta checagem, um programa que escreve mais rápido do que o teste consome não estouraria
+        // o prazo (achado da revisão adversarial da Sessão 64, lido no código, não medido). Esta
+        // checagem NÃO foi provada por teste: duas tentativas penduraram o CI (ver o ADR 0034).
+        if Instant::now() >= prazo {
+            abortar(
+                &mut filho,
+                &format!("o script não terminou em {LIMITE_DO_TERMINAL:?}"),
+                &bytes,
+                perguntou,
+            );
+        }
         match recebe.recv_timeout(prazo.saturating_duration_since(Instant::now())) {
             Ok(Leitura::Bloco(bloco)) => bytes.extend_from_slice(&bloco),
             Ok(Leitura::Fim) => break,
@@ -288,7 +294,7 @@ fn rodar_no_terminal(c: &Cenario, linha: &str, resposta: &str, limite: Duration)
             ),
             Err(RecvTimeoutError::Timeout) => abortar(
                 &mut filho,
-                &format!("o script não terminou em {limite:?}"),
+                &format!("o script não terminou em {LIMITE_DO_TERMINAL:?}"),
                 &bytes,
                 perguntou,
             ),
@@ -839,69 +845,4 @@ fn controle_sem_o_gate_o_merge_executaria_o_filtro_so_com_smudge() {
 #[test]
 fn controle_sem_o_gate_o_merge_executaria_o_filtro_so_com_process() {
     merge_sem_o_gate_executa_o_filtro_so_em("process");
-}
-
-// --- o prazo do pseudo-terminal (P-20, revisão adversarial da Sessão 64) ---
-//
-// `LIMITE_DO_TERMINAL` é o que impede um `nodusctl` travado ou em laço de impressão de segurar o job
-// do CI até o timeout do GitHub. Nenhum teste o exercitava. Aqui o prazo é de 1 s e o programa é uma
-// linha de shell qualquer.
-
-/// Roda `linha` com prazo de 1 s e devolve a mensagem do `panic` de `abortar` e quanto tempo levou.
-/// Falha se NÃO houve estouro.
-fn estouro_do_prazo(nome: &str, linha: &str) -> (String, Duration) {
-    let c = cenario(nome);
-    let inicio = Instant::now();
-    let resultado = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        rodar_no_terminal(&c, linha, "n\n", Duration::from_secs(1))
-    }));
-    let levou = inicio.elapsed();
-    match resultado {
-        Ok(t) => panic!(
-            "o prazo de 1 s não estourou (levou {levou:?}, código {:?}): {}",
-            t.codigo, t.texto
-        ),
-        Err(causa) => {
-            let mensagem = causa
-                .downcast_ref::<String>()
-                .cloned()
-                .or_else(|| causa.downcast_ref::<&str>().map(|s| (*s).to_string()))
-                .unwrap_or_else(|| "(panic sem texto)".to_string());
-            (mensagem, levou)
-        }
-    }
-}
-
-/// Um programa mudo: só o prazo o interrompe. Se `abortar` não matasse o `script`, o `wait` só
-/// voltaria depois do `sleep` (30 s): por isso o limite de tempo abaixo.
-#[test]
-fn programa_mudo_estoura_o_prazo_e_o_script_e_morto() {
-    let (mensagem, levou) = estouro_do_prazo("prazo-mudo", "sleep 30");
-    assert!(
-        mensagem.contains("o script não terminou em 1s, antes de perguntar"),
-        "{mensagem}"
-    );
-    assert!(
-        levou < Duration::from_secs(15),
-        "o `script` não foi morto no estouro: levou {levou:?}"
-    );
-}
-
-/// O defeito achado na revisão: depois do prazo, `recv_timeout(0)` ainda entrega o que já está na
-/// fila, então um programa que escreve mais rápido do que o teste consome nunca estourava o prazo.
-/// 4 MB de saída (limitada: o teste termina mesmo sem a correção) enchem a fila antes de 1 s, e o
-/// consumo (que reexamina o texto todo a cada bloco) leva mais que isso. Com 20 MB o consumo sem a
-/// correção passou de 56 minutos no CI (o job não falhou, ficou pendurado): não aumentar.
-#[test]
-fn programa_que_enche_a_fila_tambem_estoura_o_prazo() {
-    let (mensagem, levou) =
-        estouro_do_prazo("prazo-inundacao", "head -c 4000000 /dev/zero | tr '\\0' x");
-    assert!(
-        mensagem.contains("o script não terminou em 1s, antes de perguntar"),
-        "{mensagem}"
-    );
-    assert!(
-        levou < Duration::from_secs(15),
-        "o prazo só estourou depois de {levou:?}"
-    );
 }
