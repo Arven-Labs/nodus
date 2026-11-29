@@ -9,7 +9,7 @@ Mais recente no topo.
 - **Testes primeiro:** esqueleto com `todo!()` nos argumentos. CI vermelho (`a47fea5`) sem erro de compilador nem de lint: Rust 5 falhas (151 passaram), e2e 10 falhas (235 passaram, 8 por espera do botão). Verde em `af42212`: Rust 156, e2e 245, unitários 111.
 - **Mutações:** 11 PRs descartáveis (#270 a #280, fechados, branches apagadas). 10 pegas, todas no passo Tests ou e2e, com os nomes previstos (R1 e R2 argv, R3 e R4 `n` e caminho, R5 versão, R6 preset no argv, R7 `n=1` no clique, R8 sem `confirmWhat`, R9 Atualizar sem remontar, R10 botão com lista vazia). **R11 sobreviveu** (sem a trava `inFlight` do `useTerminalAction`, os 111, 245 e 156 testes passaram, inclusive os de clique duplo das outras abas): o React aplica o `disabled` antes do segundo clique, então a trava do `ref` não é provada por teste nenhum. Lacuna que já existia no hook compartilhado; fica fora do PR.
 - **Não verificado:** o botão na janela real e o `repos sync` no Arch real (build é do dono); a trava de clique duplo (R11); a mensagem "Confirme a sincronização" quando tudo está em dia (a CLI não pergunta).
-- **Não feito:** ROADMAP e OVERVIEW não mencionam o `repos sync` desde a Sessão 58; não atualizei.
+- **ROADMAP e OVERVIEW:** não mencionavam o `repos sync` (nem a fatia 9, no ROADMAP) e foram atualizados depois do merge, em PR de docs próprio (ver `git log`).
 
 ### 2026-11-24 — Sessão 58, `repos sync`, PRs 1 e 2 de 3: o core e a CLI com histórico v5 (P-20, ADR 0034)
 
