@@ -26,28 +26,19 @@ use std::process::{Child, Command, Stdio};
 use std::sync::mpsc::{self, RecvTimeoutError};
 use std::time::{Duration, Instant};
 
-/// Variáveis que redirecionam o `git` para outro repositório ou mudam quem assina o commit: se o
-/// ambiente de quem roda o teste as tiver (um hook, por exemplo), os cenários não podem herdá-las.
-const GIT_AMBIENTE_PROIBIDO: [&str; 9] = [
-    "GIT_DIR",
-    "GIT_WORK_TREE",
-    "GIT_INDEX_FILE",
-    "GIT_AUTHOR_NAME",
-    "GIT_AUTHOR_EMAIL",
-    "GIT_AUTHOR_DATE",
-    "GIT_COMMITTER_NAME",
-    "GIT_COMMITTER_EMAIL",
-    "GIT_COMMITTER_DATE",
-];
-
-/// Roda `git` isolado do `$HOME` e da config do sistema. `protocol.file.allow=always` é só deste
-/// teste: o submódulo local (`file://`) exige, e o `-c` passa para os `git` filhos.
+/// Roda `git` com o ambiente limpo (`env_clear`): só o `PATH` real, um `HOME`/`XDG_CONFIG_HOME` de
+/// mentira (uma pasta que existe, sem config) e as variáveis `GIT_*` abaixo. Assim nada do ambiente de
+/// quem roda o teste (`GIT_DIR`, `GIT_CONFIG_COUNT`, `GIT_OBJECT_DIRECTORY`, `GIT_AUTHOR_*`...) chega
+/// ao cenário. `protocol.file.allow=always` é só deste teste: o submódulo local (`file://`) exige, e o
+/// `-c` passa para os `git` filhos.
 fn git_saida(dir: &Path, args: &[&str]) -> std::process::Output {
+    let casa_de_mentira = env!("CARGO_TARGET_TMPDIR");
     let mut comando = Command::new("git");
-    for variavel in GIT_AMBIENTE_PROIBIDO {
-        comando.env_remove(variavel);
-    }
     comando
+        .env_clear()
+        .env("PATH", std::env::var_os("PATH").unwrap())
+        .env("HOME", casa_de_mentira)
+        .env("XDG_CONFIG_HOME", casa_de_mentira)
         .env("GIT_CONFIG_NOSYSTEM", "1")
         .env("GIT_CONFIG_GLOBAL", "/dev/null")
         .env("GIT_TERMINAL_PROMPT", "0")
@@ -60,19 +51,21 @@ fn git_saida(dir: &Path, args: &[&str]) -> std::process::Output {
         .unwrap()
 }
 
-/// A versão do `git` que rodou o teste, para a mensagem de falha das caracterizações.
+/// A versão do `git` que rodou o teste, para a mensagem de falha.
 fn versao_do_git() -> String {
     let saida = Command::new("git").arg("--version").output().unwrap();
     String::from_utf8_lossy(&saida.stdout).trim().to_string()
 }
 
-/// A saída (sem o `\n` final) de um `git` que tem de dar certo.
+/// A saída (sem o `\n` final) de um `git` que tem de dar certo. O panic traz a versão do `git`
+/// (calculada só se falhar).
 fn git(dir: &Path, args: &[&str]) -> String {
     let saida = git_saida(dir, args);
     assert!(
         saida.status.success(),
-        "git {args:?} em {}: {}",
+        "git {args:?} em {} ({}): {}",
         dir.display(),
+        versao_do_git(),
         String::from_utf8_lossy(&saida.stderr)
     );
     String::from_utf8_lossy(&saida.stdout).trim().to_string()
@@ -216,12 +209,19 @@ enum Leitura {
     Erro(String),
 }
 
-/// Mata o filho (e espera, para não deixar zumbi) e falha com a saída que já havia.
-fn abortar(filho: &mut Child, motivo: &str, bytes: &[u8]) -> ! {
+/// Mata o `script` (e espera, para não deixar zumbi) e falha com a saída que já havia e dizendo se
+/// o `[s/N]` já tinha aparecido e sido respondido. O `nodusctl` sai pelo SIGHUP do pty; um descendente
+/// que ignore SIGHUP poderia ficar órfão (não medido).
+fn abortar(filho: &mut Child, motivo: &str, bytes: &[u8], perguntou: bool) -> ! {
     let _ = filho.kill();
     let _ = filho.wait();
+    let fase = if perguntou {
+        "depois de responder ao [s/N]"
+    } else {
+        "antes de perguntar (o [s/N] não apareceu)"
+    };
     panic!(
-        "{motivo}\nSaída até aqui:\n{}",
+        "{motivo}, {fase}\nSaída até aqui:\n{}",
         String::from_utf8_lossy(bytes).replace("\r\n", "\n")
     );
 }
@@ -229,7 +229,8 @@ fn abortar(filho: &mut Child, motivo: &str, bytes: &[u8]) -> ! {
 /// `nodusctl repos sync <ws>` com um pseudo-terminal (`script -qec`): `stdin.is_terminal()` fica
 /// verdadeiro. A resposta só é enviada depois de o `[s/N]` aparecer na saída. O stdout e o stderr do
 /// `script` são lidos em threads: se o `script` não terminar em `LIMITE_DO_TERMINAL`, ou a leitura
-/// der erro, o filho é morto e o teste falha com a saída que havia (não trava o job).
+/// der erro, o `script` é morto e o teste falha com a saída que havia (não trava o job). O `join` das
+/// threads e o `wait` finais não têm prazo (baixo risco: só rodam depois do EOF do stdout).
 fn sync_no_terminal(c: &Cenario, resposta: &str) -> Terminal {
     let linha = format!(
         "{} repos sync {}",
@@ -277,22 +278,32 @@ fn sync_no_terminal(c: &Cenario, resposta: &str) -> Terminal {
                 &mut filho,
                 &format!("erro lendo a saída do script: {e}"),
                 &bytes,
+                perguntou,
             ),
             Err(RecvTimeoutError::Timeout) => abortar(
                 &mut filho,
                 &format!("o script não terminou em {LIMITE_DO_TERMINAL:?}"),
                 &bytes,
+                perguntou,
             ),
-            Err(RecvTimeoutError::Disconnected) => {
-                abortar(&mut filho, "a thread de leitura morreu sem avisar", &bytes)
-            }
+            Err(RecvTimeoutError::Disconnected) => abortar(
+                &mut filho,
+                "a thread de leitura morreu sem avisar",
+                &bytes,
+                perguntou,
+            ),
         }
         if !perguntou && String::from_utf8_lossy(&bytes).contains("[s/N]") {
             if let Err(e) = entrada
                 .write_all(resposta.as_bytes())
                 .and_then(|()| entrada.flush())
             {
-                abortar(&mut filho, &format!("não consegui responder: {e}"), &bytes);
+                abortar(
+                    &mut filho,
+                    &format!("não consegui responder: {e}"),
+                    &bytes,
+                    false,
+                );
             }
             perguntou = true;
         }
@@ -469,7 +480,8 @@ fn submodulo_o_pai_avanca_e_o_submodulo_fica_no_commit_antigo() {
 /// Controle do caso 1: o cenário enxerga um submódulo que se move. Um `pull --ff-only` com
 /// `submodule.recurse=true` (o `pull` recursa) leva o submódulo ao commit novo; se este teste não
 /// movesse nada, o teste acima passaria por qualquer motivo. Também caracteriza o `git` (2.56.1
-/// medido): se quebrar, é deriva do git, não bug do nodus; a mensagem traz a versão.
+/// medido): se quebrar, o cenário deixou de enxergar um submódulo movido e os testes de submódulo
+/// deixam de provar algo (é mudança do git, não do nodus); a mensagem traz a versão.
 #[test]
 fn controle_pull_com_submodule_recurse_move_o_submodulo() {
     let c = cenario("submodulo-pull");
@@ -494,9 +506,17 @@ fn controle_pull_com_submodule_recurse_move_o_submodulo() {
 
 /// `fetch` do pai (sem recursão) e `merge --ff-only` com `submodule.recurse=true`; confere que o pai
 /// foi até o upstream e que o submódulo continua em `s.antes`. A mensagem de falha traz a versão do
-/// `git`: estes dois testes caracterizam o `git`, não o nodus.
+/// `git`. Estes dois testes caracterizam o `git`, mas a falha é do nodus: se o submódulo se mover, o
+/// `-c submodule.recurse=false` de `MERGE_ARGS` passa a ser a ÚNICA proteção do sync contra o
+/// submódulo.
 fn merge_com_recurse_nao_move_o_submodulo(pai: &Path, s: &Submodulo) {
     git(pai, &["fetch", "-q", "--no-recurse-submodules", "origin"]);
+    assert_ne!(
+        head(pai),
+        git(pai, &["rev-parse", "origin/main"]),
+        "premissa: o pai está atrás do upstream (o merge não pode ser no-op) ({})",
+        versao_do_git()
+    );
     git(
         pai,
         &[
@@ -517,14 +537,15 @@ fn merge_com_recurse_nao_move_o_submodulo(pai: &Path, s: &Submodulo) {
     assert_eq!(
         git(&pai.join("libs/sub"), &["rev-parse", "HEAD"]),
         s.antes,
-        "o merge moveu o submódulo ({versao}): deriva do git em relação ao 2.56.1 medido, não bug do nodus"
+        "o merge moveu o submódulo ({versao}; medido no 2.56.1): se quebrar, o `-c submodule.recurse=false` de `MERGE_ARGS` passa a ser a ÚNICA proteção do sync contra o submódulo: NÃO remova esse `-c`; revise o ADR 0034"
     );
 }
 
-/// Caracterização do `git`, não do nodus. Vale para o git medido (2.56.1): o `merge --ff-only` não
-/// recursa em submódulo nem com `submodule.recurse=true` (aqui o objeto novo do submódulo **não** está
-/// no clone: é o caso que o `sync` produz, porque o fetch dele usa `--no-recurse-submodules`). Se
-/// quebrar numa versão nova do git, é deriva do git, não bug do nodus; a mensagem traz a versão.
+/// Caracterização do `git`. Vale para o git medido (2.56.1): o `merge --ff-only` não recursa em
+/// submódulo nem com `submodule.recurse=true` (aqui o objeto novo do submódulo **não** está no clone:
+/// é o caso que o `sync` produz, porque o fetch dele usa `--no-recurse-submodules`). Se quebrar numa
+/// versão nova do git, o `-c submodule.recurse=false` de `MERGE_ARGS` passa a ser a ÚNICA proteção do
+/// sync contra o submódulo: NÃO remova esse `-c`; revise o ADR 0034. A mensagem traz a versão.
 #[test]
 fn caracterizacao_merge_ff_only_nao_move_o_submodulo_nem_com_recurse_true() {
     let c = cenario("submodulo-merge");
@@ -541,7 +562,9 @@ fn caracterizacao_merge_ff_only_nao_move_o_submodulo_nem_com_recurse_true() {
 
 /// Variante da caracterização acima, com o objeto novo do submódulo **já presente** no clone
 /// (`fetch` dentro do submódulo antes do merge): só assim "o merge não move o submódulo" deixa de
-/// valer apenas para o objeto ausente. Mesma validade: git 2.56.1; se quebrar, é deriva do git.
+/// valer apenas para o objeto ausente. Mesma validade (git 2.56.1) e mesma consequência: se quebrar,
+/// o `-c submodule.recurse=false` de `MERGE_ARGS` passa a ser a ÚNICA proteção do sync contra o
+/// submódulo: NÃO remova esse `-c`; revise o ADR 0034.
 #[test]
 fn caracterizacao_merge_ff_only_nao_move_o_submodulo_com_o_objeto_novo_ja_presente() {
     let c = cenario("submodulo-merge-objeto");
@@ -717,5 +740,9 @@ fn controle_sem_o_gate_o_merge_executaria_o_filtro_lfs() {
 
     let _ = git_saida(&repo, &["merge", "--ff-only", "--no-edit", "@{u}"]);
 
-    assert!(canario.exists(), "o merge sem o gate não executou o filtro");
+    assert!(
+        canario.exists(),
+        "o merge sem o gate não executou o filtro ({})",
+        versao_do_git()
+    );
 }
