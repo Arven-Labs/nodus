@@ -889,12 +889,13 @@ fn programa_mudo_estoura_o_prazo_e_o_script_e_morto() {
 
 /// O defeito achado na revisão: depois do prazo, `recv_timeout(0)` ainda entrega o que já está na
 /// fila, então um programa que escreve mais rápido do que o teste consome nunca estourava o prazo.
-/// 20 MB de saída (limitada: o teste termina mesmo sem a correção) enchem a fila antes de 1 s, e o
-/// consumo (que reexamina o texto todo a cada bloco) leva bem mais que isso.
+/// 4 MB de saída (limitada: o teste termina mesmo sem a correção) enchem a fila antes de 1 s, e o
+/// consumo (que reexamina o texto todo a cada bloco) leva mais que isso. Com 20 MB o consumo sem a
+/// correção passou de 56 minutos no CI (o job não falhou, ficou pendurado): não aumentar.
 #[test]
 fn programa_que_enche_a_fila_tambem_estoura_o_prazo() {
     let (mensagem, levou) =
-        estouro_do_prazo("prazo-inundacao", "head -c 20000000 /dev/zero | tr '\\0' x");
+        estouro_do_prazo("prazo-inundacao", "head -c 4000000 /dev/zero | tr '\\0' x");
     assert!(
         mensagem.contains("o script não terminou em 1s, antes de perguntar"),
         "{mensagem}"
