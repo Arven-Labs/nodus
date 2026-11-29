@@ -649,7 +649,9 @@ fn git_como_arquivo_worktree_nao_e_descoberto_nem_avancado() {
 /// que importa é a chave na config e o programa que ela manda rodar), e o remoto ganha um
 /// `grande.bin`, que o checkout do avanço passaria pelo `smudge` (ou pelo `process`, que o Git
 /// prefere). O filtro é uma linha de shell, sem arquivo executável (evita `ETXTBSY`).
-fn montar_lfs(c: &Cenario, nome: &str, destino: &Path, canario: &Path) {
+const CHAVES_DO_FILTRO: [&str; 3] = ["clean", "smudge", "process"];
+
+fn montar_lfs(c: &Cenario, nome: &str, destino: &Path, canario: &Path, chaves: &[&str]) {
     let semente = semear(
         &c.raiz,
         nome,
@@ -660,7 +662,7 @@ fn montar_lfs(c: &Cenario, nome: &str, destino: &Path, canario: &Path) {
     );
     clonar(&c.raiz, nome, destino, &[]);
     let filtro = format!("touch {}; cat", aspas(canario.to_str().unwrap()));
-    for chave in ["clean", "smudge", "process"] {
+    for chave in chaves {
         git(
             destino,
             &["config", &format!("filter.lfs.{chave}"), &filtro],
@@ -670,16 +672,19 @@ fn montar_lfs(c: &Cenario, nome: &str, destino: &Path, canario: &Path) {
     avancar(&semente, "grande.bin", "conteudo\n");
 }
 
-fn confere_config_com_filtro(repo: &Path) {
+/// A config local tem exatamente as chaves `filter.lfs.<chave>` pedidas entre as três de comando
+/// (as que o gate procura): as outras não podem estar lá, senão o teste de "só uma chave" passaria
+/// por causa da chave que sobrou.
+fn confere_config_com_filtro(repo: &Path, chaves: &[&str]) {
     let config = git(repo, &["config", "--local", "--list", "--name-only"]);
-    for chave in [
-        "filter.lfs.clean",
-        "filter.lfs.smudge",
-        "filter.lfs.process",
-    ] {
-        assert!(
-            config.lines().any(|l| l == chave),
-            "falta {chave}:\n{config}"
+    for chave in CHAVES_DO_FILTRO {
+        let nome = format!("filter.lfs.{chave}");
+        let existe = config.lines().any(|l| l == nome);
+        assert_eq!(
+            existe,
+            chaves.contains(&chave),
+            "{nome}: esperado {} na config:\n{config}",
+            chaves.contains(&chave)
         );
     }
 }
@@ -689,11 +694,11 @@ fn filtro_lfs_na_config_pula_com_o_motivo_e_nao_executa_nada() {
     let c = cenario("lfs");
     let canario = c.raiz.join("canario-filtro");
     let lfs = c.ws.join("lfs");
-    montar_lfs(&c, "lfs", &lfs, &canario);
+    montar_lfs(&c, "lfs", &lfs, &canario, &CHAVES_DO_FILTRO);
     let semente_controle = semear(&c.raiz, "controle", &[]);
     clonar(&c.raiz, "controle", &c.ws.join("controle"), &[]);
     avancar(&semente_controle, "a.txt", "dois\n");
-    confere_config_com_filtro(&lfs);
+    confere_config_com_filtro(&lfs, &CHAVES_DO_FILTRO);
     let antes = head(&lfs);
 
     let itens = plano(&c);
@@ -732,8 +737,8 @@ fn controle_sem_o_gate_o_merge_executaria_o_filtro_lfs() {
     let c = cenario("lfs-sem-gate");
     let canario = c.raiz.join("canario-filtro");
     let repo = c.raiz.join("avulso/lfs");
-    montar_lfs(&c, "lfs", &repo, &canario);
-    confere_config_com_filtro(&repo);
+    montar_lfs(&c, "lfs", &repo, &canario, &CHAVES_DO_FILTRO);
+    confere_config_com_filtro(&repo, &CHAVES_DO_FILTRO);
     git(&repo, &["fetch", "-q", "origin"]);
     assert_eq!(atras(&repo), "1");
     assert!(!canario.exists(), "premissa: o canário ainda não disparou");
@@ -745,4 +750,87 @@ fn controle_sem_o_gate_o_merge_executaria_o_filtro_lfs() {
         "o merge sem o gate não executou o filtro ({})",
         versao_do_git()
     );
+}
+
+// --- caso 3b: a config tem só UMA das chaves de comando do filtro (P-20, mutação M2, Sessão 64) ---
+//
+// O gate (`has_filter_command`, `sync.rs`) procura `clean`, `smudge` e `process`. Com as três na
+// config (casos acima), reconhecer só `clean` já bastava para o teste passar: a mutação "só `clean`"
+// sobrevivia aqui e só um unitário a pegava. Estes casos deixam UMA chave por vez, de modo que cada
+// uma precisa ser reconhecida por si.
+
+/// O `sync` pula o repositório que só tem `filter.lfs.<chave>` e não executa o filtro; o controle
+/// (um repositório comum que avança) mantém a pergunta `[s/N]` e o histórico de pé.
+fn pula_com_filtro_so_em(chave: &str) {
+    let c = cenario(&format!("lfs-so-{chave}"));
+    let canario = c.raiz.join("canario-filtro");
+    let lfs = c.ws.join("lfs");
+    montar_lfs(&c, "lfs", &lfs, &canario, &[chave]);
+    let semente_controle = semear(&c.raiz, "controle", &[]);
+    clonar(&c.raiz, "controle", &c.ws.join("controle"), &[]);
+    avancar(&semente_controle, "a.txt", "dois\n");
+    confere_config_com_filtro(&lfs, &[chave]);
+    let antes = head(&lfs);
+
+    let itens = plano(&c);
+    assert_eq!(
+        item(&itens, "lfs")["decision"],
+        serde_json::json!({"kind": "skip", "reason": {"why": "filter"}}),
+        "só filter.lfs.{chave} na config"
+    );
+    assert_eq!(
+        item(&itens, "controle")["decision"],
+        serde_json::json!({"kind": "advance", "behind": 1})
+    );
+    assert_eq!(atras(&lfs), "1", "premissa: o repositório está atrás");
+    assert!(!canario.exists(), "o plano executou o filtro");
+
+    let t = sync_no_terminal(&c, "s\n");
+    confere_que_avancou(&t, 1);
+    assert!(!canario.exists(), "o filtro do repositório foi executado");
+    assert_eq!(head(&lfs), antes, "o repositório com filtro não avançou");
+    assert!(!lfs.join("grande.bin").exists());
+    let linhas = historico(&c);
+    assert_eq!(linhas.len(), 1, "só o controle avançou: {linhas:?}");
+}
+
+/// Controle de `pula_com_filtro_so_em`: com só essa chave, o `merge --ff-only` sem o gate executa o
+/// filtro. Sem isto, um canário que nunca dispara com a chave sozinha faria o teste passar à toa.
+fn merge_sem_o_gate_executa_o_filtro_so_em(chave: &str) {
+    let c = cenario(&format!("lfs-sem-gate-so-{chave}"));
+    let canario = c.raiz.join("canario-filtro");
+    let repo = c.raiz.join("avulso/lfs");
+    montar_lfs(&c, "lfs", &repo, &canario, &[chave]);
+    confere_config_com_filtro(&repo, &[chave]);
+    git(&repo, &["fetch", "-q", "origin"]);
+    assert_eq!(atras(&repo), "1");
+    assert!(!canario.exists(), "premissa: o canário ainda não disparou");
+
+    let _ = git_saida(&repo, &["merge", "--ff-only", "--no-edit", "@{u}"]);
+
+    assert!(
+        canario.exists(),
+        "o merge sem o gate não executou o filtro só com {chave} ({})",
+        versao_do_git()
+    );
+}
+
+#[test]
+fn filtro_so_com_smudge_pula_com_o_motivo_e_nao_executa_nada() {
+    pula_com_filtro_so_em("smudge");
+}
+
+#[test]
+fn filtro_so_com_process_pula_com_o_motivo_e_nao_executa_nada() {
+    pula_com_filtro_so_em("process");
+}
+
+#[test]
+fn controle_sem_o_gate_o_merge_executaria_o_filtro_so_com_smudge() {
+    merge_sem_o_gate_executa_o_filtro_so_em("smudge");
+}
+
+#[test]
+fn controle_sem_o_gate_o_merge_executaria_o_filtro_so_com_process() {
+    merge_sem_o_gate_executa_o_filtro_so_em("process");
 }
