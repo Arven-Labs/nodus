@@ -1265,25 +1265,34 @@ fn texto_da_saida(saida: &std::process::Output) -> String {
     )
 }
 
-/// MEDIÇÃO (P-20, Sessão 71): `git-lfs` de verdade instalado no `~/.gitconfig` (`git lfs install`),
-/// repositório sem filtro local, remoto com `*.bin filter=lfs` e um ponteiro LFS commitado à mão
-/// (o objeto não existe em servidor nenhum). Este teste sempre falha de propósito, com tudo o que
-/// foi observado na mensagem; as asserções entram depois de ler o resultado do CI.
+/// Caracterização com o `git-lfs` de verdade (P-20, Sessão 71, medido no CI com Git 2.56.1 e
+/// git-lfs 3.8.1): o LFS instalado só no `~/.gitconfig` (`git lfs install`, que escreve `clean`,
+/// `smudge`, `process` e `required = true`) fica fora do `sync` (ADR 0009). O repositório avança, o
+/// `grande.bin` entra como o ponteiro (texto de 3 linhas) e o `git status` do dono, com o LFS global
+/// ativo, continua limpo: o usuário não é avisado. O ponteiro é commitado à mão (o objeto não existe
+/// em servidor nenhum), então `git lfs pull` não foi medido.
 #[test]
-fn medicao_git_lfs_real_no_gitconfig_global() {
-    let c = cenario("lfs-real-medicao");
+fn git_lfs_real_so_no_gitconfig_global_entrega_o_ponteiro_e_o_status_do_dono_fica_limpo() {
+    let c = cenario("lfs-real-global");
     let versao_lfs = como_o_dono(&c, None, &["lfs", "version"]);
-    if !versao_lfs.status.success() {
-        panic!(
-            "MEDIÇÃO: git-lfs ausente no runner ({}): {}",
-            versao_do_git(),
-            texto_da_saida(&versao_lfs)
-        );
-    }
+    assert!(
+        versao_lfs.status.success(),
+        "premissa: o runner precisa ter git-lfs ({}): {}",
+        versao_do_git(),
+        texto_da_saida(&versao_lfs)
+    );
     let repo = c.ws.join("lfs");
     montar_repo_sem_filtro_local(&c, &repo);
     let instalar = como_o_dono(&c, None, &["lfs", "install"]);
     let global = ler(&c.raiz.join("home/.gitconfig"));
+    assert!(
+        instalar.status.success()
+            && ["clean = ", "smudge = ", "process = ", "required = true"]
+                .iter()
+                .all(|chave| global.contains(chave)),
+        "premissa: o `git lfs install` escreve o filtro no global: {}\n{global}",
+        texto_da_saida(&instalar)
+    );
     // O ponteiro que o `git lfs` escreveria no lugar de um arquivo grande (objeto inexistente).
     let ponteiro = "version https://git-lfs.github.com/spec/v1\n\
                     oid sha256:4d7a214614ab2935c943f9e0ff69d22eadbb8f32b1258daaa5e2ca24d17e2393\n\
@@ -1292,27 +1301,33 @@ fn medicao_git_lfs_real_no_gitconfig_global() {
     avancar(&semente, "grande.bin", ponteiro);
 
     let itens = plano(&c);
-    let t = sync_no_terminal(&c, "s\n");
-    let conteudo = std::fs::read_to_string(repo.join("grande.bin"));
-    let status_dono = como_o_dono(&c, Some(&repo), &["status", "--porcelain"]);
-    let diff_dono = como_o_dono(&c, Some(&repo), &["diff", "--stat"]);
-    let status_nodus = git_saida(&repo, &["status", "--porcelain"]);
-
-    panic!(
-        "MEDIÇÃO ({})\n--- git lfs version: {}\n--- git lfs install: {}\n--- ~/.gitconfig:\n{global}\n\
-         --- plano: {:?}\n--- sync: código {:?}, perguntou {}, terminal:\n{}\n--- grande.bin: {conteudo:?}\n\
-         HEAD == origin/main: {}\n--- status do dono (LFS global ativo): {}\n--- diff --stat do dono: {}\n\
-         --- status isolado (sem config): {}",
-        versao_do_git(),
-        texto_da_saida(&versao_lfs),
-        texto_da_saida(&instalar),
+    assert_eq!(
         item(&itens, "lfs")["decision"],
-        t.codigo,
-        t.perguntou,
-        t.texto,
-        head(&repo) == git(&repo, &["rev-parse", "origin/main"]),
-        texto_da_saida(&status_dono),
-        texto_da_saida(&diff_dono),
-        texto_da_saida(&status_nodus),
+        serde_json::json!({"kind": "advance", "behind": 2}),
+        "o gate não vê o filtro do global: {itens:?}"
     );
+    let t = sync_no_terminal(&c, "s\n");
+    confere_que_avancou(&t, 1);
+    assert_eq!(
+        head(&repo),
+        git(&repo, &["rev-parse", "origin/main"]),
+        "o repositório avançou"
+    );
+    assert_eq!(
+        ler(&repo.join("grande.bin")),
+        ponteiro,
+        "o arquivo LFS entra como o ponteiro, não como conteúdo"
+    );
+
+    // O dono, com o LFS global ativo, não vê nada de errado: o `clean` devolve o próprio ponteiro.
+    for args in [["status", "--porcelain"], ["diff", "--stat"]] {
+        let saida = como_o_dono(&c, Some(&repo), &args);
+        assert!(
+            saida.status.success() && saida.stdout.is_empty() && saida.stderr.is_empty(),
+            "git {args:?} do dono ({}): {}",
+            versao_do_git(),
+            texto_da_saida(&saida)
+        );
+    }
+    assert_eq!(historico(&c).len(), 1);
 }
