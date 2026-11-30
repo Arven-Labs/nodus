@@ -2,6 +2,14 @@
 
 Mais recente no topo.
 
+### 2026-11-30 — Sessão 68, o motivo `dirty_tree` dica o `git submodule update` (P-20, #317)
+
+- **Sessão individual** (o dono escolheu a ordem "mensagem, depois `required` e `.gitconfig`"). Decisão do dono, por pergunta: **dica genérica**, não distinguir a causa (distinguir mudaria o enum do core e o contrato do JSON, sem 2ª causa que o justifique).
+- **O que entrou (PR #317, `repos_sync.rs`):** o texto de `SkipReason::DirtyTree` passou a "alterações locais na árvore (inclusive submódulo fora do commit do pai: `git submodule update`)". O JSON `{"why":"dirty_tree"}` não mudou. Li antes o consumidor: só `describe_skip` (CLI de texto); `grep` em `desktop/src` e `desktop/e2e` não achou o motivo, **não li o desktop inteiro**. O teste antigo (`o_plano_diz_quem_avanca…`) só confere `contains("alterações locais")` e continua valendo.
+- **Prova de controle:** commit só-de-teste `8e978f5`, CI vermelho no passo Tests (compilou e passou o clippy): falhou **1** teste, `o_motivo_dirty_tree_dica_o_submodulo_so_na_linha_do_repositorio_sujo`, na asserção da linha do `beta` (`repos_sync.rs:439`, sem a dica). Com a mensagem (`5de2d62`) o CI ficou verde e o teste `ok`, zero `FAILED` (run `46331883051`, lido por mim).
+- **Estado do PR:** #317 (rascunho), aguardando merge, CI verde em `5de2d62`; o commit de registro é só docs.
+- **Não verificado:** **mutação** (a prova de que a dica some sem a mudança é o controle acima; a asserção "a dica não vaza para quem avança" não foi mutada); **não houve revisão adversarial**; `required` sozinho e `.gitconfig` global com LFS seguem abertos.
+
 ### 2026-11-29 — Sessão 67, pai com submódulo fica `dirty_tree` no sync seguinte (P-20, #314)
 
 - **Equipe pedida pelo dono, rodada como "um PR + onda de mutação"** (os 3 itens abertos do P-20 tocam o mesmo arquivo; o dono escolheu só o item do pai `dirty_tree`). Plan mode antes; código meu, as 2 mutações por workers `implementador`, um worktree cada. Nenhum código de produção mudou.
