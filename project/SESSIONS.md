@@ -2,6 +2,14 @@
 
 Mais recente no topo.
 
+### 2026-11-30 — Sessão 70, o `--help` do `repos sync` avisa do LFS global e do `required` (P-20)
+
+- **Sessão individual**, plan mode. O registro da Sessão 69 dizia o #318 "aguardando merge"; o GitHub mostrava `MERGED` (`120c7ec`).
+- **Decisão do dono (pergunta com 3 opções):** só documentar. Descartados: aviso por `.gitattributes` no plano (toca o core e o JSON, pede `git-lfs` real) e dica só no `unreadable`.
+- **O que entrou:** 4 linhas de doc em `ReposAction::Sync` (`cli.rs`, vira o `--help`), ADR 0034 e P-20. Nenhum código de produção mudou.
+- **Prova:** nenhum teste afirma o texto do help do `repos sync` (`grep` em `cli.rs` e `tests/`; o único teste de help confere só `contains("nodus")`), então não há teste novo: é texto de ajuda. O CI só mostra que compila.
+- **Não verificado:** a saída real do `--help` (VM sem build, ADR 0017); `git-lfs` real; outras versões do Git; **não houve revisão adversarial**.
+
 ### 2026-11-30 — Sessão 69, `required` sozinho e filtro só na config global (P-20, #318)
 
 - **Equipe pedida pelo dono, rodada como "um PR + onda de mutação"** (os dois itens tocam o mesmo arquivo de teste). Plan mode antes; testes meus, as 2 mutações por workers `implementador`. Nenhum código de produção mudou.
