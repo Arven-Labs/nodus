@@ -10,7 +10,7 @@ use serde::Serialize;
 /// Variáveis de ambiente do isolamento (ADR 0009).
 const ISOLATION_ENV: [&str; 4] = [
     "GIT_CONFIG_NOSYSTEM=1",
-    "GIT_CONFIG_GLOBAL=/dev/null",
+    "GIT_CONFIG_GLOBAL_X=/dev/null",
     "GIT_ALLOW_PROTOCOL=file:https:ssh",
     "GIT_TERMINAL_PROMPT=0",
 ];
