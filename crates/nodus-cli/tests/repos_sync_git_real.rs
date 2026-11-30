@@ -1062,3 +1062,178 @@ fn controle_sem_o_gate_o_merge_executaria_o_filtro_em_maiusculas() {
         "lfs-sem-gate-maiusculas",
     );
 }
+
+// --- caso 3d: `required` sozinho e filtro só na config GLOBAL (P-20, Sessão 69) ---
+//
+// O gate só conta `clean`, `smudge` e `process` (`sync.rs`, `has_filter_command`); o unitário
+// `filtro_sem_comando_nao_recusa` diz que `required` "não executa nada", sem medir o `git`. E o
+// nodus roda todo `git` com `GIT_CONFIG_GLOBAL=/dev/null` (ADR 0009), então o gate e o `merge` não
+// enxergam o `~/.gitconfig`: é isso que os dois testes abaixo medem contra o git de verdade.
+
+/// Investigação, medida no CI (git 2.56.1): com SÓ `filter.lfs.required=true` na config (nenhuma
+/// chave de comando) e um `grande.bin` novo no remoto, o gate libera o repositório e o
+/// `merge --ff-only` avança por inteiro (a hipótese do revisor, de que o `merge` abortaria e deixaria
+/// o repositório pela metade, era falsa). O que acontece é depois: o `git status` passa a morrer
+/// (`clean filter 'lfs' failed`) e o próximo plano deixa o repositório de fora como `unreadable`.
+/// A mensagem traz o estado observado (HEAD, `grande.bin`, `status`, terminal).
+#[test]
+fn required_sozinho_avanca_e_depois_o_status_morre_e_o_plano_seguinte_nao_le_o_estado() {
+    let c = cenario("lfs-so-required");
+    let canario = c.raiz.join("canario-filtro");
+    let lfs = c.ws.join("lfs");
+    montar_lfs(&c, "lfs", &lfs, &canario, &[]);
+    confere_config_com_filtro(&lfs, &[]);
+    assert_eq!(
+        git(&lfs, &["config", "--local", "filter.lfs.required"]),
+        "true",
+        "premissa: o `required` está na config"
+    );
+    let antes = head(&lfs);
+
+    let itens = plano(&c);
+    assert_eq!(
+        item(&itens, "lfs")["decision"],
+        serde_json::json!({"kind": "advance", "behind": 1}),
+        "o gate não conta `required`: {itens:?}"
+    );
+    assert_eq!(atras(&lfs), "1", "premissa: o repositório está atrás");
+
+    let t = sync_no_terminal(&c, "s\n");
+    // O `status` pode morrer aqui (é o que se quer ver): lê sem exigir sucesso.
+    let status = git_saida(&lfs, &["status", "--porcelain"]);
+    let observado = format!(
+        "código {:?}; HEAD {antes} -> {}; grande.bin existe: {}; status (saída {:?}):\n{}{}\nterminal:\n{}\n({})",
+        t.codigo,
+        head(&lfs),
+        lfs.join("grande.bin").exists(),
+        status.status.code(),
+        String::from_utf8_lossy(&status.stdout),
+        String::from_utf8_lossy(&status.stderr),
+        t.texto,
+        versao_do_git()
+    );
+    assert_eq!(
+        head(&lfs),
+        git(&lfs, &["rev-parse", "origin/main"]),
+        "o merge não avançou o repositório: {observado}"
+    );
+    confere_que_avancou(&t, 1);
+    assert_eq!(ler(&lfs.join("grande.bin")), "conteudo\n", "{observado}");
+    assert!(!canario.exists(), "nenhum filtro rodou: {observado}");
+    assert_eq!(historico(&c).len(), 1, "{observado}");
+
+    // O achado (git 2.56.1): o `merge` avançou, mas agora o `status` morre, porque o arquivo com
+    // `filter=lfs` precisa do filtro `clean` e o `required` proíbe ignorá-lo.
+    assert_eq!(status.status.code(), Some(128), "{observado}");
+    assert!(
+        String::from_utf8_lossy(&status.stderr).contains("clean filter 'lfs' failed"),
+        "o `status` morreu por outro motivo: {observado}"
+    );
+
+    // Consequência para o próximo sync: o `is_clean` não consegue ler o estado e o repositório
+    // sai do plano como `unreadable` (falha fechada), até alguém tirar o `required`. O remoto
+    // avança de novo para o plano chegar ao `is_clean` (sem isso diria `up_to_date`).
+    avancar(&c.raiz.join("lfs-semente"), "a.txt", "dois\n");
+    let itens = plano(&c);
+    assert_eq!(
+        item(&itens, "lfs")["decision"]["reason"]["why"],
+        "unreadable",
+        "o próximo plano não leu o estado: {itens:?}"
+    );
+    assert_eq!(head(&lfs), git(&lfs, &["rev-parse", "origin/main~1"]));
+}
+
+/// O `~/.gitconfig` do dono (o que `git lfs install` escreve) com um `filter.lfs.smudge` que toca o
+/// `canario`. O `HOME` do `nodusctl` é `<raiz>/home`, então é este arquivo que ele leria sem o
+/// isolamento do ADR 0009.
+fn escrever_global_com_filtro(c: &Cenario, canario: &Path) -> PathBuf {
+    let global = c.raiz.join("home/.gitconfig");
+    let filtro = format!("\"touch {}; cat\"", aspas(canario.to_str().unwrap()));
+    std::fs::write(&global, format!("[filter \"lfs\"]\n\tsmudge = {filtro}\n")).unwrap();
+    global
+}
+
+/// Um repositório sem nenhum filtro local, cujo remoto manda `*.bin` para o filtro `lfs` e ganha um
+/// `grande.bin`; o filtro só existe na config global (`escrever_global_com_filtro`).
+fn montar_repo_sem_filtro_local(c: &Cenario, destino: &Path) {
+    let semente = semear(
+        &c.raiz,
+        "lfs",
+        &[(
+            ".gitattributes",
+            "*.bin filter=lfs diff=lfs merge=lfs -text\n",
+        )],
+    );
+    clonar(&c.raiz, "lfs", destino, &[]);
+    avancar(&semente, "grande.bin", "conteudo\n");
+}
+
+/// Caracterização: o filtro só na config global NÃO é visto pelo gate nem aplicado pelo `merge` do
+/// `sync` (os dois rodam com `GIT_CONFIG_GLOBAL=/dev/null`): o repositório avança, o filtro não roda
+/// e o `grande.bin` entra como o blob do remoto. Se alguém tirar o isolamento da config global, o
+/// gate passa a ver o filtro e o plano vira `skip filter`.
+#[test]
+fn filtro_so_na_config_global_nao_e_visto_nem_executado_pelo_sync() {
+    let c = cenario("lfs-global");
+    let canario = c.raiz.join("canario-filtro");
+    let lfs = c.ws.join("lfs");
+    montar_repo_sem_filtro_local(&c, &lfs);
+    escrever_global_com_filtro(&c, &canario);
+    confere_config_com_filtro(&lfs, &[]);
+    assert_eq!(atras(&lfs), "0", "premissa: o fetch ainda não aconteceu");
+
+    let itens = plano(&c);
+    assert_eq!(
+        item(&itens, "lfs")["decision"],
+        serde_json::json!({"kind": "advance", "behind": 1}),
+        "o gate não lê a config global: {itens:?}"
+    );
+    assert!(!canario.exists(), "o plano executou o filtro global");
+
+    let t = sync_no_terminal(&c, "s\n");
+    confere_que_avancou(&t, 1);
+    assert!(
+        !canario.exists(),
+        "o merge do sync executou o filtro global"
+    );
+    assert_eq!(
+        head(&lfs),
+        git(&lfs, &["rev-parse", "origin/main"]),
+        "o repositório avançou"
+    );
+    assert_eq!(ler(&lfs.join("grande.bin")), "conteudo\n");
+}
+
+/// Controle do teste acima: o mesmo repositório, com o `merge --ff-only` rodado com
+/// `GIT_CONFIG_GLOBAL` apontando para o arquivo (sem o isolamento do nodus), executa o filtro. Sem
+/// isto, um canário que nunca dispara pela config global faria o teste acima passar à toa.
+#[test]
+fn controle_o_merge_com_a_config_global_executaria_o_filtro() {
+    let c = cenario("lfs-global-controle");
+    let canario = c.raiz.join("canario-filtro");
+    let repo = c.raiz.join("avulso/lfs");
+    montar_repo_sem_filtro_local(&c, &repo);
+    let global = escrever_global_com_filtro(&c, &canario);
+    git(&repo, &["fetch", "-q", "origin"]);
+    assert_eq!(atras(&repo), "1");
+    assert!(!canario.exists(), "premissa: o canário ainda não disparou");
+
+    let _ = Command::new("git")
+        .env_clear()
+        .env("PATH", std::env::var_os("PATH").unwrap())
+        .env("HOME", env!("CARGO_TARGET_TMPDIR"))
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .env("GIT_CONFIG_GLOBAL", &global)
+        .env("GIT_TERMINAL_PROMPT", "0")
+        .args(["-c", "user.name=t", "-c", "user.email=t@t", "-C"])
+        .arg(&repo)
+        .args(["merge", "--ff-only", "--no-edit", "@{u}"])
+        .output()
+        .unwrap();
+
+    assert!(
+        canario.exists(),
+        "o merge com a config global não executou o filtro ({})",
+        versao_do_git()
+    );
+}
