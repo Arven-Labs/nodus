@@ -1237,3 +1237,97 @@ fn controle_o_merge_com_a_config_global_executaria_o_filtro() {
         versao_do_git()
     );
 }
+
+/// Roda `git` como o dono: `HOME` e `XDG_CONFIG_HOME` do cenário, sem `GIT_CONFIG_GLOBAL` (lê o
+/// `~/.gitconfig` que o `git lfs install` escreveu) e sem o isolamento do nodus.
+fn como_o_dono(c: &Cenario, dir: Option<&Path>, args: &[&str]) -> std::process::Output {
+    let mut comando = Command::new("git");
+    comando
+        .env_clear()
+        .env("PATH", std::env::var_os("PATH").unwrap())
+        .env("HOME", c.raiz.join("home"))
+        .env("XDG_CONFIG_HOME", c.raiz.join("config"))
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .env("GIT_TERMINAL_PROMPT", "0")
+        .args(["-c", "user.name=t", "-c", "user.email=t@t"]);
+    if let Some(dir) = dir {
+        comando.arg("-C").arg(dir);
+    }
+    comando.args(args).output().unwrap()
+}
+
+fn texto_da_saida(saida: &std::process::Output) -> String {
+    format!(
+        "código {:?}\nstdout: {}\nstderr: {}",
+        saida.status.code(),
+        String::from_utf8_lossy(&saida.stdout),
+        String::from_utf8_lossy(&saida.stderr)
+    )
+}
+
+/// Caracterização com o `git-lfs` de verdade (P-20, Sessão 71, medido no CI com Git 2.56.1 e
+/// git-lfs 3.8.1): o LFS instalado só no `~/.gitconfig` (`git lfs install`, que escreve `clean`,
+/// `smudge`, `process` e `required = true`) fica fora do `sync` (ADR 0009). O repositório avança, o
+/// `grande.bin` entra como o ponteiro (texto de 3 linhas) e o `git status` do dono, com o LFS global
+/// ativo, continua limpo: o usuário não é avisado. O ponteiro é commitado à mão (o objeto não existe
+/// em servidor nenhum), então `git lfs pull` não foi medido.
+#[test]
+fn git_lfs_real_so_no_gitconfig_global_entrega_o_ponteiro_e_o_status_do_dono_fica_limpo() {
+    let c = cenario("lfs-real-global");
+    let versao_lfs = como_o_dono(&c, None, &["lfs", "version"]);
+    assert!(
+        versao_lfs.status.success(),
+        "premissa: o runner precisa ter git-lfs ({}): {}",
+        versao_do_git(),
+        texto_da_saida(&versao_lfs)
+    );
+    let repo = c.ws.join("lfs");
+    montar_repo_sem_filtro_local(&c, &repo);
+    let instalar = como_o_dono(&c, None, &["lfs", "install"]);
+    let global = ler(&c.raiz.join("home/.gitconfig"));
+    assert!(
+        instalar.status.success()
+            && ["clean = ", "smudge = ", "process = ", "required = true"]
+                .iter()
+                .all(|chave| global.contains(chave)),
+        "premissa: o `git lfs install` escreve o filtro no global: {}\n{global}",
+        texto_da_saida(&instalar)
+    );
+    // O ponteiro que o `git lfs` escreveria no lugar de um arquivo grande (objeto inexistente).
+    let ponteiro = "version https://git-lfs.github.com/spec/v1\n\
+                    oid sha256:4d7a214614ab2935c943f9e0ff69d22eadbb8f32b1258daaa5e2ca24d17e2393\n\
+                    size 12\n";
+    let semente = c.raiz.join("lfs-semente");
+    avancar(&semente, "grande.bin", ponteiro);
+
+    let itens = plano(&c);
+    assert_eq!(
+        item(&itens, "lfs")["decision"],
+        serde_json::json!({"kind": "advance", "behind": 2}),
+        "o gate não vê o filtro do global: {itens:?}"
+    );
+    let t = sync_no_terminal(&c, "s\n");
+    confere_que_avancou(&t, 1);
+    assert_eq!(
+        head(&repo),
+        git(&repo, &["rev-parse", "origin/main"]),
+        "o repositório avançou"
+    );
+    assert_eq!(
+        ler(&repo.join("grande.bin")),
+        ponteiro,
+        "o arquivo LFS entra como o ponteiro, não como conteúdo"
+    );
+
+    // O dono, com o LFS global ativo, não vê nada de errado: o `clean` devolve o próprio ponteiro.
+    for args in [["status", "--porcelain"], ["diff", "--stat"]] {
+        let saida = como_o_dono(&c, Some(&repo), &args);
+        assert!(
+            saida.status.success() && saida.stdout.is_empty() && saida.stderr.is_empty(),
+            "git {args:?} do dono ({}): {}",
+            versao_do_git(),
+            texto_da_saida(&saida)
+        );
+    }
+    assert_eq!(historico(&c).len(), 1);
+}

@@ -2,6 +2,14 @@
 
 Mais recente no topo.
 
+### 2026-11-30 — Sessão 71, `repos sync` medido com o `git-lfs` real (P-20, #322)
+
+- **Sessão individual**, plan mode (a medição pelo CI foi a etapa 0). Nenhum código de produção mudou; o `--help` não mudou (decisão do dono, por recomendação: a parte do `git lfs pull` só entra se for medida).
+- **Medição (PR rascunho com `panic!`, commit `0906106`, run `46434800928`):** o runner `ubuntu-24.04` tem `git-lfs 3.8.1` (Git 2.56.1). Com o LFS só no `~/.gitconfig`: plano `advance`, o `sync` avança, `grande.bin` fica como o ponteiro, e o `git status` e o `git diff --stat` do dono (LFS global ativo) saem vazios, código 0.
+- **O que entrou (#322, `repos_sync_git_real.rs`):** `git_lfs_real_so_no_gitconfig_global_entrega_o_ponteiro_e_o_status_do_dono_fica_limpo`, com as premissas afirmadas (git-lfs presente, filtro escrito no global). CI verde em `2fab024` (`CI` e `CI Private Files`, run `46439738710`; o teste `ok`, zero `FAILED`).
+- **Mutação (PR rascunho #323, fechado, passo Tests, `headSha` `da87f4f`, run `46440040608`):** **MA** (`GIT_CONFIG_GLOBAL=/dev/null` trocado por `GIT_CONFIG_GLOBAL_X=/dev/null` no `ISOLATION_ENV`) derrubou **5**: o teste novo (asserção do plano: `skip filter` no lugar de `advance`), `filtro_so_na_config_global_nao_e_visto_nem_executado_pelo_sync` e 3 unitários de `repos::tests` (`linha_isolada_tem_a_receita_do_adr_0009`, `linha_isolada_variaveis_antes_do_git_e_repo_depois_do_c_maiusculo`, `toda_chamada_vai_por_env_e_isolada`). Previsão batida (eu tinha listado o teste novo, o do filtro global e os unitários de `repos::tests`, sem os 3 nomes).
+- **Não verificado:** `git lfs pull` e objeto LFS real (o ponteiro foi commitado à mão, sem servidor); outro caminho vazio no lugar de `/dev/null` (só os unitários caem, não o teste novo); outras versões do Git e do git-lfs; **não houve revisão adversarial**.
+
 ### 2026-11-30 — Sessão 70, o `--help` do `repos sync` avisa do LFS global e do `required` (P-20)
 
 - **Sessão individual**, plan mode. O registro da Sessão 69 dizia o #318 "aguardando merge"; o GitHub mostrava `MERGED` (`120c7ec`).
