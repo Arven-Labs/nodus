@@ -89,7 +89,11 @@ fn describe_skip(reason: &SkipReason) -> String {
         SkipReason::Diverged { ahead, behind } => {
             format!("divergiu ({ahead} à frente, {behind} atrás): resolva à mão")
         }
-        SkipReason::DirtyTree => "alterações locais na árvore".to_string(),
+        SkipReason::DirtyTree => {
+            "alterações locais na árvore (inclusive submódulo fora do commit do pai: \
+             `git submodule update`)"
+                .to_string()
+        }
     }
 }
 
@@ -415,6 +419,38 @@ mod tests {
             );
         }
         assert_eq!(falso.chamou("fetch"), 5, "o sync sempre faz fetch");
+    }
+
+    /// P-20 (Sessão 67): depois de um avanço com submódulo o pai fica `dirty_tree` até o
+    /// `git submodule update`. O motivo não carrega a causa (vale para arquivo modificado ou novo
+    /// também), então a dica é só no texto, com "inclusive": o JSON não muda.
+    #[test]
+    fn o_motivo_dirty_tree_dica_o_submodulo_so_na_linha_do_repositorio_sujo() {
+        let falso = Falso::novo(vec![
+            ("alfa", Cfg::avanca()),
+            ("beta", Cfg::avanca().suja()),
+        ]);
+        let tmp = TmpDir::novo();
+        let h = tmp.path().join("history.jsonl");
+        let r = rodar(&falso, &["alfa", "beta"], true, false, "n\n", &h);
+        assert_eq!(r.resultado.unwrap(), Outcome::Declined);
+        let linha = |nome: &str| {
+            r.saida
+                .lines()
+                .find(|l| l.trim_start().starts_with(nome))
+                .unwrap_or_else(|| panic!("sem a linha de {nome}:\n{}", r.saida))
+        };
+        assert!(
+            linha("beta").contains("alterações locais na árvore")
+                && linha("beta").contains("`git submodule update`"),
+            "a linha do sujo traz o motivo e a dica: {}",
+            linha("beta")
+        );
+        assert!(
+            !linha("alfa").contains("git submodule"),
+            "a dica não vaza para quem avança: {}",
+            linha("alfa")
+        );
     }
 
     #[test]
