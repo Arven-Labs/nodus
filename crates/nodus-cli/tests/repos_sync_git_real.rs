@@ -1098,12 +1098,16 @@ fn required_sozinho_na_config_avanca_sem_deixar_o_repositorio_pela_metade() {
     assert_eq!(atras(&lfs), "1", "premissa: o repositório está atrás");
 
     let t = sync_no_terminal(&c, "s\n");
+    // O `status` pode morrer aqui (é o que se quer ver): lê sem exigir sucesso.
+    let status = git_saida(&lfs, &["status", "--porcelain"]);
     let observado = format!(
-        "código {:?}; HEAD {antes} -> {}; grande.bin existe: {}; status:\n{}\nterminal:\n{}\n({})",
+        "código {:?}; HEAD {antes} -> {}; grande.bin existe: {}; status (saída {:?}):\n{}{}\nterminal:\n{}\n({})",
         t.codigo,
         head(&lfs),
         lfs.join("grande.bin").exists(),
-        git(&lfs, &["status", "--porcelain"]),
+        status.status.code(),
+        String::from_utf8_lossy(&status.stdout),
+        String::from_utf8_lossy(&status.stderr),
         t.texto,
         versao_do_git()
     );
@@ -1114,9 +1118,8 @@ fn required_sozinho_na_config_avanca_sem_deixar_o_repositorio_pela_metade() {
     );
     confere_que_avancou(&t, 1);
     assert_eq!(ler(&lfs.join("grande.bin")), "conteudo\n", "{observado}");
-    assert_eq!(
-        git(&lfs, &["status", "--porcelain"]),
-        "",
+    assert!(
+        status.status.success() && status.stdout.is_empty(),
         "a árvore ficou limpa: {observado}"
     );
     assert!(!canario.exists(), "nenhum filtro rodou: {observado}");
