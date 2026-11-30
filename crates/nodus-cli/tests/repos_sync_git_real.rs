@@ -1070,13 +1070,14 @@ fn controle_sem_o_gate_o_merge_executaria_o_filtro_em_maiusculas() {
 // nodus roda todo `git` com `GIT_CONFIG_GLOBAL=/dev/null` (ADR 0009), então o gate e o `merge` não
 // enxergam o `~/.gitconfig`: é isso que os dois testes abaixo medem contra o git de verdade.
 
-/// Investigação: com SÓ `filter.lfs.required=true` na config (nenhuma chave de comando) e um
-/// `grande.bin` novo no remoto, o gate libera o repositório; o `merge --ff-only` depois dele tem de
-/// avançar por inteiro. Se o `git` abortar ("smudge filter lfs failed"), a hipótese de que o
-/// `required` sem comando é inofensivo cai, e o repositório pode ficar pela metade: a mensagem traz
-/// o estado observado (HEAD, `grande.bin`, `status`, terminal).
+/// Investigação, medida no CI (git 2.56.1): com SÓ `filter.lfs.required=true` na config (nenhuma
+/// chave de comando) e um `grande.bin` novo no remoto, o gate libera o repositório e o
+/// `merge --ff-only` avança por inteiro (a hipótese do revisor, de que o `merge` abortaria e deixaria
+/// o repositório pela metade, era falsa). O que acontece é depois: o `git status` passa a morrer
+/// (`clean filter 'lfs' failed`) e o próximo plano deixa o repositório de fora como `unreadable`.
+/// A mensagem traz o estado observado (HEAD, `grande.bin`, `status`, terminal).
 #[test]
-fn required_sozinho_na_config_avanca_sem_deixar_o_repositorio_pela_metade() {
+fn required_sozinho_avanca_e_depois_o_status_morre_e_o_plano_seguinte_nao_le_o_estado() {
     let c = cenario("lfs-so-required");
     let canario = c.raiz.join("canario-filtro");
     let lfs = c.ws.join("lfs");
@@ -1118,12 +1119,28 @@ fn required_sozinho_na_config_avanca_sem_deixar_o_repositorio_pela_metade() {
     );
     confere_que_avancou(&t, 1);
     assert_eq!(ler(&lfs.join("grande.bin")), "conteudo\n", "{observado}");
-    assert!(
-        status.status.success() && status.stdout.is_empty(),
-        "a árvore ficou limpa: {observado}"
-    );
     assert!(!canario.exists(), "nenhum filtro rodou: {observado}");
     assert_eq!(historico(&c).len(), 1, "{observado}");
+
+    // O achado (git 2.56.1): o `merge` avançou, mas agora o `status` morre, porque o arquivo com
+    // `filter=lfs` precisa do filtro `clean` e o `required` proíbe ignorá-lo.
+    assert_eq!(status.status.code(), Some(128), "{observado}");
+    assert!(
+        String::from_utf8_lossy(&status.stderr).contains("clean filter 'lfs' failed"),
+        "o `status` morreu por outro motivo: {observado}"
+    );
+
+    // Consequência para o próximo sync: o `is_clean` não consegue ler o estado e o repositório
+    // sai do plano como `unreadable` (falha fechada), até alguém tirar o `required`. O remoto
+    // avança de novo para o plano chegar ao `is_clean` (sem isso diria `up_to_date`).
+    avancar(&c.raiz.join("lfs-semente"), "a.txt", "dois\n");
+    let itens = plano(&c);
+    assert_eq!(
+        item(&itens, "lfs")["decision"]["reason"]["why"],
+        "unreadable",
+        "o próximo plano não leu o estado: {itens:?}"
+    );
+    assert_eq!(head(&lfs), git(&lfs, &["rev-parse", "origin/main~1"]));
 }
 
 /// O `~/.gitconfig` do dono (o que `git lfs install` escreve) com um `filter.lfs.smudge` que toca o
