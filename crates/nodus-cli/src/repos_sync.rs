@@ -89,7 +89,11 @@ fn describe_skip(reason: &SkipReason) -> String {
         SkipReason::Diverged { ahead, behind } => {
             format!("divergiu ({ahead} à frente, {behind} atrás): resolva à mão")
         }
-        SkipReason::DirtyTree => "alterações locais na árvore".to_string(),
+        SkipReason::DirtyTree => {
+            "alterações locais na árvore (inclusive submódulo fora do commit do pai: \
+             `git submodule update`)"
+                .to_string()
+        }
     }
 }
 
