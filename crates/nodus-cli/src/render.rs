@@ -113,7 +113,7 @@ pub fn render_health(health: &Health) -> String {
             let _ = writeln!(out, "Reinicialização: não é preciso");
         }
         KernelState::Needed { running, installed } => {
-            let installed: Vec<String> = installed.iter().map(|name| plain(name)).collect();
+            let installed: Vec<String> = installed.iter().cloned().collect();
             let _ = writeln!(
                 out,
                 "Reinicialização: pendente (kernel em uso {}; instalado: {})",
