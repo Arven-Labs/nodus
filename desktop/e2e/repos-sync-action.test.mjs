@@ -109,6 +109,25 @@ test("clique duplo abre uma janela só", async () => {
   await close();
 });
 
+// O `dblclick` do Playwright separa os dois cliques em tarefas diferentes, e entre elas o React já pôs o `disabled` no botão: a trava
+// `inFlight` do `useTerminalAction` nunca é exercida (R11, Sessão 59). Aqui os dois cliques saem na MESMA tarefa, sem `await` entre eles,
+// antes de qualquer renderização; só a trava do `ref` impede a segunda janela.
+test("dois cliques na mesma tarefa abrem uma janela só", async () => {
+  const lento = async () => {
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    return { launched: true, command: COMANDO };
+  };
+  const { page, calls, close } = await openApp(browser, app, { handlers: handlers({ action: lento }) });
+  await abrirAba(page);
+  await page.getByTestId(BOTAO).evaluate((botao) => {
+    botao.click();
+    botao.click();
+  });
+  await page.getByTestId(`${BOTAO}-acao-ok`).waitFor();
+  assert.equal(acoes(calls).length, 1);
+  await close();
+});
+
 test("'Atualizar' relê os repositórios e mostra o estado novo", async () => {
   const depois = reposFixture().map((r, i) => (i === 0 ? { ...r, name: "alpha-depois" } : r));
   const { page, calls, close } = await openApp(browser, app, { handlers: handlers({ reads: [reposText, JSON.stringify(depois)] }) });
