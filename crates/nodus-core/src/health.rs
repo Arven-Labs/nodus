@@ -47,7 +47,7 @@ fn is_valid_unit_name(name: &str) -> bool {
     name.contains('.')
         && name
             .chars()
-            .all(|c| c.is_ascii_alphanumeric() || matches!(c, ':' | '_' | '.' | '\\' | '@' | '-'))
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, ':' | '_' | '.' | '\\' | '#' | '-'))
 }
 
 fn is_valid_unit_state(sub: &str) -> bool {
