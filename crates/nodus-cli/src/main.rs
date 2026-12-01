@@ -824,7 +824,6 @@ fn scan_etc(root: &std::path::Path) -> nodus_core::health::EtcScan {
             continue;
         }
         let Ok(entradas) = std::fs::read_dir(&dir) else {
-            scan.unreadable_dirs += 1;
             continue;
         };
         for entrada in entradas.filter_map(Result::ok) {
