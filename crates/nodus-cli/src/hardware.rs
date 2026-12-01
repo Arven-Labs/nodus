@@ -45,7 +45,7 @@ fn montar_disco(name: &str, mount_point: &str, file_system: &str, total_bytes: u
 fn sem_controle(texto: &str) -> String {
     texto
         .chars()
-        .map(|c| if c.is_control() { '?' } else { c })
+        .map(|c| if c == '\u{1b}' { '?' } else { c })
         .collect()
 }
 
