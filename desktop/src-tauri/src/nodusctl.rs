@@ -87,7 +87,7 @@ impl Allowed {
             "preset_suggest" => Some(Self::PresetSuggest),
             "preset_status" => Some(Self::PresetStatus),
             "compare_all" => Some(Self::CompareAll),
-            "esqueleto-health" => Some(Self::Health),
+            "health" => Some(Self::Health),
             _ => None,
         }
     }
@@ -105,7 +105,7 @@ impl Allowed {
             Self::PresetSuggest => vec!["preset", "suggest", "--json"],
             Self::PresetStatus => vec!["preset", "status", "--json"],
             Self::CompareAll => vec!["compare", "--all", "--json"],
-            Self::Health => vec!["health"],
+            Self::Health => vec!["health", "--json"],
         }
     }
 
@@ -120,8 +120,9 @@ impl Allowed {
             | Self::PresetPlan
             | Self::PresetSuggest
             | Self::PresetStatus
-            | Self::CompareAll => DEFAULT_TIMEOUT,
-            Self::Updates | Self::Health => NETWORK_TIMEOUT,
+            | Self::CompareAll
+            | Self::Health => DEFAULT_TIMEOUT,
+            Self::Updates => NETWORK_TIMEOUT,
         }
     }
 }
