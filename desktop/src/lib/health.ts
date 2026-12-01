@@ -100,7 +100,10 @@ function parseHealthFields(jsonText: string): Health {
           kind: configFileKind(field(file, "kind", at), `${at}kind`),
         };
       }),
-      unreadableDirs: count(field(config, "unreadable_dirs", "config."), "config.unreadable_dirs"),
+      unreadableDirs:
+        typeof field(config, "unreadable_dirs", "config.") === "number"
+          ? (field(config, "unreadable_dirs", "config.") as number)
+          : count(field(config, "unreadable_dirs", "config."), "config.unreadable_dirs"),
     },
   };
 }
