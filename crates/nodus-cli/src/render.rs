@@ -4,7 +4,7 @@ use crate::snapshot::Unreadable;
 use crate::workspace::{Report, Source};
 use nodus_core::compare::{Comparison, DotfilesComparison, ListComparison};
 use nodus_core::dotfiles::Entry;
-use nodus_core::health::Health;
+use nodus_core::health::{Health, KernelState};
 use nodus_core::history::{Action, ExecResult, HistoryEntry, Manager, format_utc};
 use nodus_core::inventory::Inventory;
 use nodus_core::preset::{Plan, PresetFile, Suggestions};
@@ -104,8 +104,68 @@ pub fn render_updates(updates: &Updates) -> String {
     out
 }
 
-pub fn render_health(_health: &Health) -> String {
-    String::new()
+/// Cada achado diz o que o faz sumir; o nodus só relata e não executa nada. Tudo que vai para a
+/// tela passa por `plain` (o núcleo já valida os nomes; aqui é a última barreira).
+pub fn render_health(health: &Health) -> String {
+    let mut out = String::new();
+    match &health.kernel {
+        KernelState::NotNeeded => {
+            let _ = writeln!(out, "Reinicialização: não é preciso");
+        }
+        KernelState::Needed { running, installed } => {
+            let installed: Vec<String> = installed.iter().map(|name| plain(name)).collect();
+            let _ = writeln!(
+                out,
+                "Reinicialização: pendente (kernel em uso {}; instalado: {})",
+                plain(running),
+                installed.join(", ")
+            );
+            let _ = writeln!(
+                out,
+                "  O pacote do kernel foi atualizado e o antigo ainda está em uso: reinicie para carregar o novo."
+            );
+        }
+        KernelState::Unknown => {
+            let _ = writeln!(
+                out,
+                "Reinicialização: não deu para decidir (sem pasta de módulos legível em /usr/lib/modules ou nome de kernel fora do padrão)"
+            );
+        }
+    }
+    match &health.failed_units {
+        None => {
+            let _ = writeln!(
+                out,
+                "Serviços systemd: `systemctl` não encontrado neste sistema"
+            );
+        }
+        Some(units) if units.is_empty() => {
+            let _ = writeln!(out, "Serviços falhos: nenhum");
+        }
+        Some(units) => {
+            let _ = writeln!(out, "Serviços falhos ({}):", units.len());
+            for unit in units {
+                let _ = writeln!(out, "  {}  ({})", plain(&unit.name), plain(&unit.sub));
+            }
+            let _ = writeln!(
+                out,
+                "  Veja o motivo com `systemctl status <unidade>`; depois de corrigir, `systemctl reset-failed <unidade>` limpa a marca. O nodus não executa nada."
+            );
+        }
+    }
+    if health.orphans.is_empty() {
+        let _ = writeln!(out, "Pacotes órfãos: nenhum");
+    } else {
+        let _ = writeln!(out, "Pacotes órfãos ({}):", health.orphans.len());
+        for name in &health.orphans {
+            let _ = writeln!(out, "  {}", plain(name));
+        }
+        let _ = writeln!(
+            out,
+            "  Dependências que nenhum pacote exige mais; talvez você ainda as queira. Veja com `pacman -Qi <pacote>`. O nodus não remove nada."
+        );
+    }
+    out
 }
 
 pub fn render_repos(repos: &[RepoStatus]) -> String {
