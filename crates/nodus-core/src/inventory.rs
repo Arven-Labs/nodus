@@ -87,10 +87,11 @@ pub fn parse_os_release(content: &str) -> Result<OsInfo, ParseError> {
         let Some((key, value)) = line.split_once('=') else {
             continue;
         };
-        let value = sem_controle(value.trim_matches('"'));
+        let raw = value.trim_matches('"');
+        let value = sem_controle(raw);
         match key {
             "NAME" => name = Some(value),
-            "VERSION_ID" => version = Some(value),
+            "VERSION_ID" => version = Some(raw.to_string()),
             _ => {}
         }
     }
