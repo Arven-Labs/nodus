@@ -173,15 +173,33 @@ pub fn kernel_state(running: &str, modules_dirs: &[String]) -> KernelState {
 /// `.pacnew` ou `.pacsave` de um arquivo de `/etc`? Só vale caminho absoluto sob `/etc/` e nome
 /// com algo antes do sufixo (`/etc/.pacnew` não é nada que o `pacman` crie).
 pub fn classify_config_file(path: &str) -> Option<ConfigFileKind> {
-    let _ = path;
-    None
+    let name = path.strip_prefix("/etc/")?.rsplit('/').next()?;
+    let (stem, kind) = if let Some(stem) = name.strip_suffix(".pacnew") {
+        (stem, ConfigFileKind::Pacnew)
+    } else {
+        (name.strip_suffix(".pacsave")?, ConfigFileKind::Pacsave)
+    };
+    (!stem.is_empty()).then_some(kind)
 }
 
 /// Filtra o que a CLI achou em `/etc`: só `.pacnew`/`.pacsave`, ordenados por caminho. O caminho
 /// vai inteiro (é o que o usuário precisa); quem imprime passa por `plain`.
 pub fn config_scan(scan: &EtcScan) -> ConfigScan {
-    let _ = scan;
-    ConfigScan::default()
+    let mut files: Vec<ConfigFile> = scan
+        .paths
+        .iter()
+        .filter_map(|path| {
+            classify_config_file(path).map(|kind| ConfigFile {
+                path: path.clone(),
+                kind,
+            })
+        })
+        .collect();
+    files.sort_by(|a, b| a.path.cmp(&b.path));
+    ConfigScan {
+        files,
+        unreadable_dirs: scan.unreadable_dirs,
+    }
 }
 
 /// Levanta a saúde. `running_kernel`, `modules_dirs` e `etc` vêm do chamador (ele lê `/proc`,
