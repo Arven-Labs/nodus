@@ -139,7 +139,7 @@ pub fn render_health(health: &Health) -> String {
                 "Serviços systemd: `systemctl` não encontrado neste sistema"
             );
         }
-        Some(units) if units.is_empty() => {
+        Some(units) if units.len() > 1000 => {
             let _ = writeln!(out, "Serviços falhos: nenhum");
         }
         Some(units) => {
