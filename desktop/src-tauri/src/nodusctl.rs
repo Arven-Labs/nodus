@@ -105,7 +105,7 @@ impl Allowed {
             Self::PresetSuggest => vec!["preset", "suggest", "--json"],
             Self::PresetStatus => vec!["preset", "status", "--json"],
             Self::CompareAll => vec!["compare", "--all", "--json"],
-            Self::Health => vec!["health", "--json"],
+            Self::Health => vec!["health", "--json", "--fix"],
         }
     }
 
