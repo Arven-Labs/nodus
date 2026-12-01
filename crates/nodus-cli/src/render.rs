@@ -4,7 +4,7 @@ use crate::snapshot::Unreadable;
 use crate::workspace::{Report, Source};
 use nodus_core::compare::{Comparison, DotfilesComparison, ListComparison};
 use nodus_core::dotfiles::Entry;
-use nodus_core::health::{Health, KernelState};
+use nodus_core::health::{ConfigFileKind, Health, KernelState};
 use nodus_core::history::{Action, ExecResult, HistoryEntry, Manager, format_utc};
 use nodus_core::inventory::Inventory;
 use nodus_core::preset::{Plan, PresetFile, Suggestions};
@@ -163,6 +163,50 @@ pub fn render_health(health: &Health) -> String {
         let _ = writeln!(
             out,
             "  Dependências que nenhum pacote exige mais; talvez você ainda as queira. Veja com `pacman -Qi <pacote>`. O nodus não remove nada."
+        );
+    }
+    let config = &health.config;
+    if config.files.is_empty() {
+        if config.unreadable_dirs == 0 {
+            let _ = writeln!(out, "Arquivos .pacnew/.pacsave: nenhum");
+        } else {
+            let _ = writeln!(out, "Arquivos .pacnew/.pacsave: nenhum encontrado");
+        }
+    } else {
+        let _ = writeln!(out, "Arquivos .pacnew/.pacsave ({}):", config.files.len());
+        for file in &config.files {
+            let sufixo = match file.kind {
+                ConfigFileKind::Pacnew => ".pacnew",
+                ConfigFileKind::Pacsave => ".pacsave",
+            };
+            let _ = writeln!(out, "  {}  ({sufixo})", plain(&file.path));
+        }
+        if config
+            .files
+            .iter()
+            .any(|f| f.kind == ConfigFileKind::Pacnew)
+        {
+            let _ = writeln!(
+                out,
+                "  .pacnew: o pacote trouxe uma versão nova de um arquivo que você alterou; compare com o seu (`pacdiff`, do pacman-contrib, se instalado, ou `diff`) e apague o .pacnew ao terminar. O nodus não altera nada."
+            );
+        }
+        if config
+            .files
+            .iter()
+            .any(|f| f.kind == ConfigFileKind::Pacsave)
+        {
+            let _ = writeln!(
+                out,
+                "  .pacsave: sobra da configuração de um pacote removido; apague se não precisar mais. O nodus não altera nada."
+            );
+        }
+    }
+    if config.unreadable_dirs > 0 {
+        let _ = writeln!(
+            out,
+            "  {} pasta(s) de /etc não foram varridas (sem permissão de leitura ou fundas demais); só o root lê as sem permissão: `sudo nodusctl health` as inclui.",
+            config.unreadable_dirs
         );
     }
     out
@@ -1362,6 +1406,15 @@ Informe a pasta: `nodusctl workspace <pasta>` ou a variável NODUS_WORKSPACE.\n"
         itens.iter().map(|s| s.to_string()).collect()
     }
 
+    use nodus_core::health::{ConfigFile, ConfigFileKind, ConfigScan};
+
+    fn arquivo_config(path: &str, kind: ConfigFileKind) -> ConfigFile {
+        ConfigFile {
+            path: path.into(),
+            kind,
+        }
+    }
+
     #[test]
     fn health_texto_maquina_saudavel() {
         let saude = Health {
@@ -1376,6 +1429,7 @@ Informe a pasta: `nodusctl workspace <pasta>` ou a variável NODUS_WORKSPACE.\n"
                 "Reinicialização: não é preciso\n",
                 "Serviços falhos: nenhum\n",
                 "Pacotes órfãos: nenhum\n",
+                "Arquivos .pacnew/.pacsave: nenhum\n",
             )
         );
     }
@@ -1389,7 +1443,13 @@ Informe a pasta: `nodusctl workspace <pasta>` ou a variável NODUS_WORKSPACE.\n"
                 installed: lista(&["6.12.5-lts", "7.3.6-arch1-2"]),
             },
             orphans: lista(&["foo", "bar"]),
-            config: nodus_core::health::ConfigScan::default(),
+            config: ConfigScan {
+                files: vec![
+                    arquivo_config("/etc/a.pacnew", ConfigFileKind::Pacnew),
+                    arquivo_config("/etc/b.pacsave", ConfigFileKind::Pacsave),
+                ],
+                unreadable_dirs: 2,
+            },
         };
         assert_eq!(
             render_health(&saude),
@@ -1404,7 +1464,68 @@ Informe a pasta: `nodusctl workspace <pasta>` ou a variável NODUS_WORKSPACE.\n"
                 "  foo\n",
                 "  bar\n",
                 "  Dependências que nenhum pacote exige mais; talvez você ainda as queira. Veja com `pacman -Qi <pacote>`. O nodus não remove nada.\n",
+                "Arquivos .pacnew/.pacsave (2):\n",
+                "  /etc/a.pacnew  (.pacnew)\n",
+                "  /etc/b.pacsave  (.pacsave)\n",
+                "  .pacnew: o pacote trouxe uma versão nova de um arquivo que você alterou; compare com o seu (`pacdiff`, do pacman-contrib, se instalado, ou `diff`) e apague o .pacnew ao terminar. O nodus não altera nada.\n",
+                "  .pacsave: sobra da configuração de um pacote removido; apague se não precisar mais. O nodus não altera nada.\n",
+                "  2 pasta(s) de /etc não foram varridas (sem permissão de leitura ou fundas demais); só o root lê as sem permissão: `sudo nodusctl health` as inclui.\n",
             )
+        );
+    }
+
+    #[test]
+    fn health_texto_so_a_dica_do_tipo_que_apareceu() {
+        let saude = Health {
+            failed_units: Some(vec![]),
+            kernel: KernelState::NotNeeded,
+            orphans: vec![],
+            config: ConfigScan {
+                files: vec![arquivo_config(
+                    "/etc/pacman.conf.pacnew",
+                    ConfigFileKind::Pacnew,
+                )],
+                unreadable_dirs: 0,
+            },
+        };
+        let texto = render_health(&saude);
+        assert!(texto.contains("  .pacnew: o pacote trouxe"), "{texto}");
+        assert!(!texto.contains(".pacsave: sobra"), "{texto}");
+        assert!(!texto.contains("não foram varridas"), "{texto}");
+
+        let saude = Health {
+            config: ConfigScan {
+                files: vec![arquivo_config(
+                    "/etc/pacman.d/mirrorlist.pacsave",
+                    ConfigFileKind::Pacsave,
+                )],
+                unreadable_dirs: 0,
+            },
+            ..saude
+        };
+        let texto = render_health(&saude);
+        assert!(texto.contains("  .pacsave: sobra"), "{texto}");
+        assert!(!texto.contains(".pacnew: o pacote trouxe"), "{texto}");
+    }
+
+    #[test]
+    fn health_texto_sem_achado_mas_com_pastas_puladas_nao_diz_so_nenhum() {
+        let saude = Health {
+            failed_units: Some(vec![]),
+            kernel: KernelState::NotNeeded,
+            orphans: vec![],
+            config: ConfigScan {
+                files: vec![],
+                unreadable_dirs: 3,
+            },
+        };
+        let texto = render_health(&saude);
+        assert!(
+            texto.ends_with(concat!(
+                "Arquivos .pacnew/.pacsave: nenhum encontrado\n",
+                "  3 pasta(s) de /etc não foram varridas (sem permissão de leitura ou fundas demais); só o root lê as sem permissão: `sudo nodusctl health` as inclui.\n",
+            )),
+            "{texto}"
         );
     }
 
@@ -1422,6 +1543,7 @@ Informe a pasta: `nodusctl workspace <pasta>` ou a variável NODUS_WORKSPACE.\n"
                 "Reinicialização: não deu para decidir (sem pasta de módulos legível em /usr/lib/modules ou nome de kernel fora do padrão)\n",
                 "Serviços systemd: `systemctl` não encontrado neste sistema\n",
                 "Pacotes órfãos: nenhum\n",
+                "Arquivos .pacnew/.pacsave: nenhum\n",
             )
         );
     }
@@ -1441,13 +1563,26 @@ Informe a pasta: `nodusctl workspace <pasta>` ou a variável NODUS_WORKSPACE.\n"
                     installed: vec![format!("2{c}0")],
                 },
                 orphans: vec![format!("o{c}rfao")],
-                config: nodus_core::health::ConfigScan::default(),
+                config: ConfigScan {
+                    files: vec![arquivo_config(
+                        &format!("/etc/x{c}y.pacnew"),
+                        ConfigFileKind::Pacnew,
+                    )],
+                    unreadable_dirs: 0,
+                },
             };
             let texto = render_health(&saude);
             if texto.chars().any(|ch| ch.is_control() && ch != '\n') {
                 falhas.push(format!("{c:?} chegou ao texto"));
             }
-            for esperado in ["a?b.service", "(fa?led)", "1?0", "2?0", "o?rfao"] {
+            for esperado in [
+                "a?b.service",
+                "(fa?led)",
+                "1?0",
+                "2?0",
+                "o?rfao",
+                "/etc/x?y.pacnew",
+            ] {
                 if !texto.contains(esperado) {
                     falhas.push(format!("{c:?}: faltou {esperado:?}"));
                 }

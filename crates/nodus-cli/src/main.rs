@@ -808,12 +808,49 @@ fn module_dir_names(dir: &std::path::Path) -> Vec<String> {
         .collect()
 }
 
+/// Profundidade máxima da varredura de `/etc` (medido: a árvore real tem 3 níveis).
+const ETC_MAX_DEPTH: usize = 12;
+
+/// Percorre `root` (em produção, `/etc`) atrás de `.pacnew`/`.pacsave`. Não segue symlink, só conta
+/// arquivo regular, e os caminhos saem como se a raiz fosse `/etc`. Pasta que não abre (sem
+/// permissão) ou funda demais entra na contagem em vez de sumir: "nenhum achado" só vale com a
+/// cobertura à vista.
+fn scan_etc(root: &std::path::Path) -> nodus_core::health::EtcScan {
+    let mut scan = nodus_core::health::EtcScan::default();
+    let mut pilha = vec![(root.to_path_buf(), String::from("/etc"), 0usize)];
+    while let Some((dir, mostrado, fundura)) = pilha.pop() {
+        if fundura > ETC_MAX_DEPTH {
+            scan.unreadable_dirs += 1;
+            continue;
+        }
+        let Ok(entradas) = std::fs::read_dir(&dir) else {
+            scan.unreadable_dirs += 1;
+            continue;
+        };
+        for entrada in entradas.filter_map(Result::ok) {
+            let Ok(tipo) = entrada.file_type() else {
+                continue;
+            };
+            let Some(nome) = entrada.file_name().to_str().map(str::to_owned) else {
+                continue;
+            };
+            let caminho = format!("{mostrado}/{nome}");
+            if tipo.is_dir() {
+                pilha.push((entrada.path(), caminho, fundura + 1));
+            } else if tipo.is_file() && nodus_core::health::classify_config_file(&caminho).is_some()
+            {
+                scan.paths.push(caminho);
+            }
+        }
+    }
+    scan
+}
+
 fn health(json: bool) -> Result<()> {
     let kernel = std::fs::read_to_string("/proc/sys/kernel/osrelease")
         .context("lendo /proc/sys/kernel/osrelease")?;
     let modules = module_dir_names(std::path::Path::new("/usr/lib/modules"));
-    // A varredura de /etc entra no PR 2; aqui o resultado é sempre vazio.
-    let etc = nodus_core::health::EtcScan::default();
+    let etc = scan_etc(std::path::Path::new("/etc"));
     let health = nodus_core::health::collect_health(&process::RealRunner, &kernel, &modules, &etc)?;
     if json {
         emit(&format!("{}\n", serde_json::to_string_pretty(&health)?))?;
@@ -954,9 +991,121 @@ mod hostname_tests {
 
 #[cfg(test)]
 mod modules_tests {
-    use super::module_dir_names;
+    use super::{module_dir_names, scan_etc};
     use crate::testutil::TmpDir;
     use std::fs;
+
+    fn achados(tmp: &TmpDir) -> (Vec<String>, usize) {
+        let mut scan = scan_etc(tmp.path());
+        scan.paths.sort();
+        (scan.paths, scan.unreadable_dirs)
+    }
+
+    #[test]
+    fn etc_acha_pacnew_e_pacsave_em_qualquer_subpasta_com_o_caminho_de_etc() {
+        let tmp = TmpDir::novo();
+        fs::create_dir_all(tmp.path().join("a/b")).unwrap();
+        fs::write(tmp.path().join("a/b/c.pacnew"), "x").unwrap();
+        fs::write(tmp.path().join("a/b/ok.conf"), "x").unwrap();
+        fs::write(tmp.path().join("x.pacsave"), "x").unwrap();
+        assert_eq!(
+            achados(&tmp),
+            (vec!["/etc/a/b/c.pacnew".into(), "/etc/x.pacsave".into()], 0)
+        );
+    }
+
+    #[test]
+    fn etc_nao_entra_em_symlink_para_pasta() {
+        let tmp = TmpDir::novo();
+        fs::create_dir_all(tmp.path().join("fora")).unwrap();
+        fs::write(tmp.path().join("fora/alvo.pacnew"), "x").unwrap();
+        fs::create_dir(tmp.path().join("etc")).unwrap();
+        std::os::unix::fs::symlink(tmp.path().join("fora"), tmp.path().join("etc/link")).unwrap();
+        let scan = scan_etc(&tmp.path().join("etc"));
+        assert!(scan.paths.is_empty(), "{:?}", scan.paths);
+        assert_eq!(scan.unreadable_dirs, 0);
+    }
+
+    #[test]
+    fn etc_symlink_com_nome_de_pacnew_nao_conta() {
+        let tmp = TmpDir::novo();
+        fs::create_dir(tmp.path().join("etc")).unwrap();
+        fs::write(tmp.path().join("alvo"), "x").unwrap();
+        std::os::unix::fs::symlink(tmp.path().join("alvo"), tmp.path().join("etc/x.pacnew"))
+            .unwrap();
+        assert!(scan_etc(&tmp.path().join("etc")).paths.is_empty());
+    }
+
+    #[test]
+    fn etc_pasta_com_nome_de_pacnew_nao_conta_mas_e_percorrida() {
+        let tmp = TmpDir::novo();
+        fs::create_dir(tmp.path().join("foo.pacnew")).unwrap();
+        fs::write(tmp.path().join("foo.pacnew/dentro.conf"), "x").unwrap();
+        fs::write(tmp.path().join("foo.pacnew/y.pacsave"), "x").unwrap();
+        assert_eq!(achados(&tmp), (vec!["/etc/foo.pacnew/y.pacsave".into()], 0));
+    }
+
+    #[test]
+    fn etc_pasta_sem_permissao_conta_e_o_resto_segue() {
+        use std::os::unix::fs::PermissionsExt;
+        let tmp = TmpDir::novo();
+        fs::create_dir(tmp.path().join("fechada")).unwrap();
+        fs::write(tmp.path().join("fechada/escondido.pacnew"), "x").unwrap();
+        fs::write(tmp.path().join("ok.pacnew"), "x").unwrap();
+        fs::set_permissions(
+            tmp.path().join("fechada"),
+            fs::Permissions::from_mode(0o000),
+        )
+        .unwrap();
+        let resultado = achados(&tmp);
+        fs::set_permissions(
+            tmp.path().join("fechada"),
+            fs::Permissions::from_mode(0o755),
+        )
+        .unwrap();
+        assert_eq!(resultado, (vec!["/etc/ok.pacnew".into()], 1));
+    }
+
+    #[test]
+    fn etc_raiz_inexistente_conta_uma_pasta_e_nao_acha_nada() {
+        let tmp = TmpDir::novo();
+        let scan = scan_etc(&tmp.path().join("nao-existe"));
+        assert!(scan.paths.is_empty());
+        assert_eq!(scan.unreadable_dirs, 1);
+    }
+
+    #[test]
+    fn etc_o_teto_de_profundidade_e_exato() {
+        // Raiz = nível 0. Com 12 pastas aninhadas o arquivo está no nível 12 (varrido); com 13, a
+        // pasta do nível 13 passa do teto e conta como não varrida.
+        let funda = |niveis: usize| {
+            let tmp = TmpDir::novo();
+            let mut dir = tmp.path().to_path_buf();
+            for _ in 0..niveis {
+                dir.push("d");
+            }
+            fs::create_dir_all(&dir).unwrap();
+            fs::write(dir.join("x.pacnew"), "x").unwrap();
+            let scan = scan_etc(tmp.path());
+            (scan.paths.len(), scan.unreadable_dirs)
+        };
+        assert_eq!(funda(12), (1, 0));
+        assert_eq!(funda(13), (0, 1));
+    }
+
+    #[test]
+    fn etc_nome_fora_de_utf8_fica_de_fora() {
+        use std::os::unix::ffi::OsStrExt;
+        let tmp = TmpDir::novo();
+        fs::write(
+            tmp.path()
+                .join(std::ffi::OsStr::from_bytes(b"x\xff.pacnew")),
+            "x",
+        )
+        .unwrap();
+        fs::write(tmp.path().join("ok.pacnew"), "x").unwrap();
+        assert_eq!(achados(&tmp), (vec!["/etc/ok.pacnew".into()], 0));
+    }
 
     #[test]
     fn lista_so_as_pastas_e_nao_os_arquivos() {
