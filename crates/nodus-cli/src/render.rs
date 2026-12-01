@@ -147,10 +147,6 @@ pub fn render_health(health: &Health) -> String {
             for unit in units {
                 let _ = writeln!(out, "  {}  ({})", plain(&unit.name), plain(&unit.sub));
             }
-            let _ = writeln!(
-                out,
-                "  Veja o motivo com `systemctl status <unidade>`; depois de corrigir, `systemctl reset-failed <unidade>` limpa a marca. O nodus não executa nada."
-            );
         }
     }
     if health.orphans.is_empty() {
