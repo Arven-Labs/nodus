@@ -831,7 +831,12 @@ fn scan_etc(root: &std::path::Path) -> nodus_core::health::EtcScan {
             let Ok(tipo) = entrada.file_type() else {
                 continue;
             };
-            let Some(nome) = entrada.file_name().to_str().map(str::to_owned) else {
+            let Some(nome) = entrada
+                .file_name()
+                .to_str()
+                .map(str::to_owned)
+                .or_else(|| Some(entrada.file_name().to_string_lossy().into_owned()))
+            else {
                 continue;
             };
             let caminho = format!("{mostrado}/{nome}");
