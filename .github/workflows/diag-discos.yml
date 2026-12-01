@@ -19,7 +19,9 @@ jobs:
         run: |
           p="/mnt/$(printf 'rotulo\033[2Jx')"
           sudo mkdir -p "$p"
-          sudo mount -t tmpfs -o size=10m tmpfs "$p"
+          truncate -s 32M /tmp/diag.img
+          mkfs.ext4 -q /tmp/diag.img
+          sudo mount -o loop /tmp/diag.img "$p"
           grep -a 'rotulo' /proc/mounts | cat -v
       - name: o que o sysinfo entrega
         run: timeout 120 cargo test --locked -p nodus-cli --bin nodusctl -- --ignored --nocapture --exact hardware::tests::diag_discos_com_controle
