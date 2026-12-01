@@ -2,6 +2,15 @@
 
 Mais recente no topo.
 
+### 2026-12-01 — Sessão 78, `timeout-minutes` no job Rust do `ci.yml` (P-20, #334)
+
+- **Sessão individual.** Seguiu a Sessão 77 (#333, mesclado). O dono escolheu continuar em código; a ideia "`status` com o acrescentado em dia por nome" (P-23) caiu: `status.rs` já tem `item_acrescentado_e_instalado_esta_em_dia` e `item_acrescentado_e_nao_instalado_conta_como_faltando` (testes do núcleo; ponta a ponta pelo `nodusctl` não procurei).
+- **Mudança (confirmada pelo dono, §4):** `timeout-minutes: 20` no job `Rust (clippy and tests)` (`ci.yml`), como o `ci-desktop.yml` já tem. Sem limite valia o padrão de 360 min; o job da Sessão 65 ficou 56 min pendurado. Nome do job intacto (contexto do ruleset).
+- **CI do SHA `7e4af53`:** `CI` e `CI Private Files` `success`; checks `Rust (clippy and tests)`, `guard` e `cargo-deny` `SUCCESS`. Os 15 runs anteriores do `CI` na `main` levaram de 26 a 57 s.
+- **Não verificado:** que um build frio (sem cache) cabe em 20 min (não medi); que o job cai em 20 min ao pendurar (não pendurei o CI de propósito).
+
+---
+
 ### 2026-12-01 — Sessão 77, diagnóstico do prazo do pseudo-terminal (P-20, PR #332 fechado)
 
 - **Sessão individual.** Escolha do dono: diagnosticar o travamento do CI do `LIMITE_DO_TERMINAL` (ADR 0034, Sessão 65) antes de escrever qualquer teste. Plano aprovado em plan mode.

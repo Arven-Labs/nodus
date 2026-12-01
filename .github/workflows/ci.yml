@@ -27,6 +27,8 @@ jobs:
     # O nome é o contexto do check no ruleset da main: não renomear sem atualizar o ruleset.
     name: Rust (clippy and tests)
     runs-on: ubuntu-24.04
+    # Sem limite o GitHub deixa o job por 360 min; um teste pendurado (Sessão 65, P-20) ficou 56 min sem log.
+    timeout-minutes: 20
     steps:
       - name: Checkout
         uses: actions/checkout@v7
