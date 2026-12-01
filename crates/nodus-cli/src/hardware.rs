@@ -9,11 +9,13 @@ pub fn read_hardware() -> Result<HardwareInfo> {
     let disks = Disks::new_with_refreshed_list().context("lendo discos")?;
     let disks = disks
         .iter()
-        .map(|d| Disk {
-            name: d.name().to_string_lossy().into_owned(),
-            mount_point: d.mount_point().to_string_lossy().into_owned(),
-            file_system: d.file_system().to_string_lossy().into_owned(),
-            total_bytes: d.total_space(),
+        .map(|d| {
+            disco(
+                &d.name().to_string_lossy(),
+                &d.mount_point().to_string_lossy(),
+                &d.file_system().to_string_lossy(),
+                d.total_space(),
+            )
         })
         .collect();
     Ok(HardwareInfo {
@@ -26,6 +28,15 @@ pub fn read_hardware() -> Result<HardwareInfo> {
         memory_total_bytes: system.total_memory(),
         disks: drop_empty_disks(disks),
     })
+}
+
+fn disco(name: &str, mount_point: &str, file_system: &str, total_bytes: u64) -> Disk {
+    Disk {
+        name: name.to_string(),
+        mount_point: mount_point.to_string(),
+        file_system: file_system.to_string(),
+        total_bytes,
+    }
 }
 
 /// Pseudo-sistemas de arquivos (`/proc`, `/sys`) vêm com tamanho 0; não são discos.
@@ -72,5 +83,69 @@ mod tests {
         assert!(hw.cpu_threads >= 1);
         assert!(hw.memory_total_bytes > 0);
         assert!(hw.disks.iter().all(|d| d.total_bytes > 0));
+    }
+
+    // --- o `sysinfo` entrega o ESC de um ponto de montagem cru (medido no CI com um ext4 em loop):
+    // um pendrive de terceiros não pode mexer no terminal de quem roda o `inventory` ---
+
+    /// ESC, BEL, DEL e o CSI de 8 bits (C1).
+    const CONTROLES: [char; 4] = ['\u{1b}', '\u{7}', '\u{7f}', '\u{9b}'];
+
+    fn campo_com_controle(modelo: impl Fn(char) -> Disk, campo: fn(&Disk) -> &str) -> Vec<String> {
+        let mut falhas = Vec::new();
+        for controle in CONTROLES {
+            let valor = campo(&modelo(controle)).to_string();
+            if valor.chars().any(char::is_control) {
+                falhas.push(format!("{controle:?}: {valor:?}"));
+            }
+        }
+        falhas
+    }
+
+    #[test]
+    fn ponto_de_montagem_sem_controle() {
+        let falhas = campo_com_controle(
+            |c| disco("/dev/sdb1", &format!("/run/media/u/{c}rotulo"), "ext4", 1),
+            |d| d.mount_point.as_str(),
+        );
+        assert!(falhas.is_empty(), "{falhas:#?}");
+    }
+
+    #[test]
+    fn nome_do_disco_sem_controle() {
+        let falhas = campo_com_controle(
+            |c| disco(&format!("/dev/sd{c}b1"), "/mnt", "ext4", 1),
+            |d| d.name.as_str(),
+        );
+        assert!(falhas.is_empty(), "{falhas:#?}");
+    }
+
+    #[test]
+    fn sistema_de_arquivos_sem_controle() {
+        let falhas = campo_com_controle(
+            |c| disco("/dev/sdb1", "/mnt", &format!("ext{c}4"), 1),
+            |d| d.file_system.as_str(),
+        );
+        assert!(falhas.is_empty(), "{falhas:#?}");
+    }
+
+    #[test]
+    fn controle_vira_interrogacao_e_o_resto_fica() {
+        let d = disco("/dev/sdb1", "/run/media/u/\u{1b}[2Jrotulo", "ext4", 1);
+        assert_eq!(d.mount_point, "/run/media/u/?[2Jrotulo");
+    }
+
+    #[test]
+    fn disco_normal_nao_muda() {
+        let d = disco("/dev/sda3", "/mnt/açaí", "ext4", 123);
+        assert_eq!(
+            (
+                d.name.as_str(),
+                d.mount_point.as_str(),
+                d.file_system.as_str()
+            ),
+            ("/dev/sda3", "/mnt/açaí", "ext4")
+        );
+        assert_eq!(d.total_bytes, 123);
     }
 }
