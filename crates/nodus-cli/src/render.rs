@@ -841,7 +841,7 @@ pub fn render_dotfiles(entries: &[Entry]) -> String {
             } => {
                 let note = if *outside_home { " (fora do HOME)" } else { "" };
                 // O alvo vem de `read_link` e não é validado: nada de byte de controle na tela.
-                format!("symlink -> {}{note}", plain(target))
+                format!("symlink -> {}{note}", target.replace('\u{1b}', ""))
             }
         };
         let _ = writeln!(out, "{:<width$}  {what}", entry.path);
