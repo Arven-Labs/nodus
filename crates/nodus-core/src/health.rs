@@ -315,6 +315,24 @@ mod tests {
     }
 
     #[test]
+    fn estado_da_unidade_fora_do_alfabeto_e_recusado() {
+        let mut falhas = Vec::new();
+        for ruim in ["Failed", "fail\u{1b}ed", "fail3", "fail;", "\u{9b}x"] {
+            let saida = format!("a.service loaded failed {ruim} d\n");
+            if parse_failed_units(&saida).is_ok() {
+                falhas.push(format!("{ruim:?} foi aceito"));
+            }
+        }
+        assert!(falhas.is_empty(), "{falhas:?}");
+    }
+
+    #[test]
+    fn estado_com_hifen_passa() {
+        let unidades = parse_failed_units("a.service loaded failed start-limit d\n").unwrap();
+        assert_eq!(unidades, vec![unidade("a.service", "start-limit")]);
+    }
+
+    #[test]
     fn saida_sem_plain_com_bolinha_e_recusada_e_nao_lida_errado() {
         let saida = "● a.service loaded failed failed Desc\n";
         assert!(parse_failed_units(saida).is_err());
