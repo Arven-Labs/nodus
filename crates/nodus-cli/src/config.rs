@@ -90,10 +90,6 @@ pub fn read(path: &Path) -> Result<Config> {
 /// cada linha); o resto de `is_control` vira `?`. Mesma regra do erro de preset em `nodus-core`.
 fn toml_error(erro: &toml::de::Error) -> String {
     erro.to_string()
-        .chars()
-        .filter(|c| *c != '\r')
-        .map(|c| if c.is_control() && c != '\n' { '?' } else { c })
-        .collect()
 }
 
 fn parse(text: &str) -> Result<Config> {
