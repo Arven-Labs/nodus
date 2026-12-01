@@ -2,6 +2,19 @@
 
 Mais recente no topo.
 
+### 2026-12-01 — Sessão 81, alvo do symlink do `dotfiles` sem caractere de controle (fim da auditoria de `render.rs`, #350)
+
+- **Sessão individual.** Fechei a leitura do `render.rs:395-861` (a Sessão 79 deixou esse trecho sem ler) e o dono pediu o PR do achado e o registro dos demais (P-24).
+- **Achado (baixo):** `render_dotfiles` imprimia `symlink -> {target}` sem filtro. A origem é `read_link` (`nodus-cli/src/dotfiles.rs:29-33`, `to_string_lossy`), copiada por `classify` (`nodus-core/src/dotfiles.rs:120-124`); só o `entry.path` ao lado é validado. Cenário (hipótese, não rodei): um symlink da lista curada do `$HOME` com `ESC` no alvo; quem o cria já tem escrita no `$HOME`, por isso gravidade baixa. O `--json` escapa controle e não é afetado.
+- **Prova antes da correção:** `ab9aa90` (run `46673256677`, passo Tests, sem erro de compilador): `alvo_de_symlink_sem_controle_na_tela` e `alvo_de_symlink_com_controle_vira_interrogacao_e_o_resto_fica` falharam por asserção; o controle `alvo_de_symlink_normal_nao_muda` (alvo com `açaí`) passou.
+- **Correção:** `plain(target)` em `render.rs` (uma linha). `2dacf9d` (run `46673518694`): `success`.
+- **Mutações (PRs #351 e #352, fechados; as duas no passo Tests, nomes iguais aos previstos):** M1 sem o `plain`, `{target}` cru (`0a19060`, run `46673767454`): os dois testes de controle. M2 só remove o `ESC` (`960fca1`, run `46673794701`): os mesmos dois, com `BEL`, `DEL` e C1 no laço (o `ESC` passou). O controle não caiu em nenhuma.
+- **Não verificado:** um terminal real reagindo à sequência; que um symlink de verdade com `ESC` no alvo chegue a esse código (o caminho `read_link` → `classify` → `render_dotfiles` foi lido, não exercitado de ponta a ponta).
+- **Incidente:** o `gh pr close 351 --delete-branch` deu um erro transitório do GraphQL e deixou a branch remota `mut/symlink-m1`; apaguei só ela com `git push origin --delete` e confirmei que não restou `mut/*` remota.
+- **O que a auditoria de `render.rs` e `preset.rs` deixou, com gravidade baixa e sem caminho de atacante sem privilégio, registrado no P-24:** `parse_os_release` não rejeita controle (arquivo do root), `config.rs:89` (erro do `toml` no `config.toml` do próprio dono) e os campos `requested`, `installed` e `still_missing` do `render_history` (o `dir` é validado em `history.rs:271`; o resto vem do `history.jsonl` local, não conferi).
+
+---
+
 ### 2026-12-01 — Sessão 80, discos do inventário sem caractere de controle (achado da Sessão 79, #342)
 
 - **Sessão individual.** O dono escolheu seguir o achado em aberto da Sessão 79 (`hardware.rs` copia `name`, `mount_point` e `file_system` do `sysinfo` sem filtro). Plano aprovado em plan mode.

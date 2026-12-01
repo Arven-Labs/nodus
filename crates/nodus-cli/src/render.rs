@@ -840,7 +840,8 @@ pub fn render_dotfiles(entries: &[Entry]) -> String {
                 outside_home,
             } => {
                 let note = if *outside_home { " (fora do HOME)" } else { "" };
-                format!("symlink -> {target}{note}")
+                // O alvo vem de `read_link` e não é validado: nada de byte de controle na tela.
+                format!("symlink -> {}{note}", plain(target))
             }
         };
         let _ = writeln!(out, "{:<width$}  {what}", entry.path);
@@ -1802,6 +1803,46 @@ Informe a pasta: `nodusctl workspace <pasta>` ou a variável NODUS_WORKSPACE.\n"
     #[test]
     fn dotfiles_com_lista_vazia_diz_que_nao_ha_nada() {
         assert_eq!(render_dotfiles(&[]), "Nenhum dotfile na lista.\n");
+    }
+
+    // --- o alvo de um symlink vem do disco (`read_link`), não é validado e não pode mexer no terminal ---
+
+    fn texto_com_alvo(alvo: &str) -> String {
+        use nodus_core::dotfiles::Kind;
+        render_dotfiles(&[entrada(
+            ".profile",
+            Kind::Symlink {
+                target: alvo.into(),
+                outside_home: false,
+            },
+        )])
+    }
+
+    #[test]
+    fn alvo_de_symlink_sem_controle_na_tela() {
+        let mut falhas = Vec::new();
+        for controle in ['\u{1b}', '\u{7}', '\u{7f}', '\u{9b}'] {
+            let texto = texto_com_alvo(&format!("/x/{controle}y"));
+            if texto.chars().any(|c| c.is_control() && c != '\n') {
+                falhas.push(format!("{controle:?}: {texto:?}"));
+            }
+        }
+        assert!(falhas.is_empty(), "{falhas:#?}");
+    }
+
+    #[test]
+    fn alvo_de_symlink_com_controle_vira_interrogacao_e_o_resto_fica() {
+        let texto = texto_com_alvo("/x/\u{1b}[2Jy");
+        assert!(texto.contains("symlink -> /x/?[2Jy\n"), "{texto:?}");
+    }
+
+    #[test]
+    fn alvo_de_symlink_normal_nao_muda() {
+        let texto = texto_com_alvo("/home/u/açaí/profile");
+        assert!(
+            texto.contains("symlink -> /home/u/açaí/profile\n"),
+            "{texto:?}"
+        );
     }
 
     // --- compare (ADR 0031, fatia 2) ---
