@@ -102,7 +102,7 @@ pub fn parse_flatpak_updates(output: &str) -> Result<Vec<FlatpakUpdate>, ParseEr
 }
 
 /// Roda `program` e devolve a saída; `Failed` com o código `empty_code` significa "nada a atualizar".
-fn run_or_empty(
+pub(crate) fn run_or_empty(
     runner: &dyn CommandRunner,
     program: &str,
     args: &[&str],
