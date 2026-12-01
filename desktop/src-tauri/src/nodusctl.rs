@@ -87,7 +87,7 @@ impl Allowed {
             "preset_suggest" => Some(Self::PresetSuggest),
             "preset_status" => Some(Self::PresetStatus),
             "compare_all" => Some(Self::CompareAll),
-            "health" => Some(Self::Health),
+            nome if nome.starts_with("health") => Some(Self::Health),
             _ => None,
         }
     }
