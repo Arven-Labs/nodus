@@ -2,6 +2,20 @@
 
 Mais recente no topo.
 
+### 2026-12-01 — Sessão 82, fim do P-24: `os-release` e `config.toml` sem caractere de controle (#354 e #359)
+
+- **Sessão individual** (o dono deixou a escolha comigo; recomendei individual: três itens pequenos, mesma receita, gargalo é o CI). Antes de planejar li o código dos três restos do P-24.
+- **Item 3 do P-24 (`render_history`) não era bug:** `parse_line` (`nodus-core/src/history.rs`, ~400-415) valida `requested`, `installed` e `still_missing` por gerenciador antes de qualquer impressão, e `recusa_nome_de_pacote_invalido_em_qualquer_lista` já prova as três listas com `ESC`. A anotação "não conferi" do P-24 estava só desatualizada.
+- **PR #354, `parse_os_release`** (`inventory.rs`): `sem_controle` em `NAME` e `VERSION_ID` (vale para o texto e o `--json`; não recusa o arquivo). Prova antes: `afcf589`, run `46677871555`, passo Tests, 3 falhas por asserção (compilou); o controle `os_release_com_acento_nao_muda` passou. Correção `1b8da08`: CI verde. Mutações (PRs #355 a #358, fechados, branches apagadas; todas no passo Tests, nomes iguais à previsão): M1 `sem_controle` devolve o cru (`7cab136`): os 3 de controle; M2 só o `ESC` (`6a44a4f`): `name_...` e `version_id_...`; M3 `VERSION_ID` sem filtro (`5fe58ac`): `version_id_...`; M4 `NAME` sem filtro (`865e991`): `name_...` e `os_release_com_controle_ainda_le_o_outro_campo`.
+- **PR #359, erro de TOML do `config.toml`** (`nodus-cli/src/config.rs`): `toml_error` local (mesma regra do preset: mantém `\n`, remove `\r`, o resto de `is_control` vira `?`); a mensagem continua `TOML inválido: ...`. Duplica 5 linhas do `preset.rs` de propósito (o de `nodus-core` devolve `PresetError`; extrair um helper comum seria outra tarefa). Prova antes: `88876f5`, run `46681948967`, 3 falhas por asserção; os 2 controles passaram. Correção `831b6a6`: verde.
+- **Falha da minha previsão, pega por análise antes de rodar:** M3 (sem o filtro do `\r`) **sobreviveria**, porque o `\r` cairia no `map` e viraria `?`, e o teste do CRLF só conferia "sem `\r`". Reforcei com `!erro.contains('?')` (`feb6d88`, run `46682948844`, verde) e só então publiquei M3. M1 e M2 já tinham saído na base anterior e continuam valendo (o teste só ficou mais estrito).
+- **Mutações do PR #359 (PRs #360 a #363, fechados; todas no passo Tests):** M1 sem filtro (`49d31d3`, run `46682787847`): `..._nao_deixa_controle_passar`, `..._ainda_diz_o_arquivo_e_a_linha`, `..._crlf_nao_tem_cr`; M2 só o `ESC` (`612adea`, run `46682814110`): só `..._nao_deixa_controle_passar` (os casos BEL, DEL e C1); M3 sem remover `\r` (`7f38a08`, run `46683210234`): só `..._crlf_nao_tem_cr`; M4 `\n` também vira `?` (`78bdd9a`, run `46683232818`): `..._mantem_as_quebras_de_linha`, `..._sem_controle_sai_como_o_toml_o_escreveu` e, **fora da previsão**, `..._crlf_nao_tem_cr` (cai pelo `!contains('?')`).
+- **Não verificado:** um terminal real reagindo à sequência; que o `/etc/os-release` ou o `config.toml` reais cheguem a esse código com controle (os caminhos foram lidos, não exercitados de ponta a ponta); como o udisks e afins tratam rótulos. `kernel` e `cpu_model` (`/proc`) ficam como estão.
+- **Incidentes:** `gh pr close 355 --delete-branch` deu HTTP 500 e deixou a remota `mut/os-m1`; apaguei só ela com `git push origin --delete` e confirmei que não restou `mut/*` dessa sessão. O 1º `gh pr create` (com `-R arven-labs/nodus`, saída escondida por mim) não criou o PR; refeito com `-R Arven-Labs/nodus` funcionou. Causa não confirmada (suspeita: caixa do dono).
+- **P-24:** fechado com os itens 1 e 2 corrigidos e o 3 como "não era bug"; `PENDING.md` atualizado neste PR.
+
+---
+
 ### 2026-12-01 — Sessão 81, alvo do symlink do `dotfiles` sem caractere de controle (fim da auditoria de `render.rs`, #350)
 
 - **Sessão individual.** Fechei a leitura do `render.rs:395-861` (a Sessão 79 deixou esse trecho sem ler) e o dono pediu o PR do achado e o registro dos demais (P-24).
