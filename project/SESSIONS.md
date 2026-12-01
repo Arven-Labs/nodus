@@ -2,6 +2,16 @@
 
 Mais recente no topo.
 
+### 2026-12-01 — Sessão 75, encerramento do recorte 1 da Fase 2 (só docs)
+
+- **Sessão individual.** Seguiu a Sessão 74 (#328, mesclado). O dono escolheu "A e depois C" entre: encerrar o recorte, ir ao Core central, ou publicar (P-02/P-14). Não pretende usar mais de uma máquina por um tempo.
+- **Decisão do dono (A):** encerrar o **recorte 1** da Fase 2 (snapshot e compare por git, ADR 0031). **Não** marcar a Fase 2 inteira como fechada: Core, tarefas remotas e WinGet não foram iniciados nem descartados. Não criei ADR; o 0031 já cobre.
+- **Redação:** propus "encerrado pelo dono, sem verificação em duas máquinas reais"; o dono não respondeu à pergunta da redação, só mesclou o #328, e eu segui com ela. Corrija se não for isso.
+- **Mudou:** `ROADMAP.md` (linha da Fase 2: "não iniciada" vira "em andamento", com o encerramento) e `PENDING.md` (P-23, o que ficou sem verificação). Nada de código.
+- **Segue (C):** P-02 (`tmsearch` no navegador, antes de divulgar) e P-14 (PKGBUILD no AUR). Não li as linhas inteiras deles.
+
+---
+
 ### 2026-12-01 — Sessão 74, abertura e correção do registro da Fase 2 (só docs)
 
 - **Sessão individual.** O dono pediu uma recomendação de código; li o `ROADMAP.md` inteiro e conferi no código os itens "não verificados" da Fase 2.
