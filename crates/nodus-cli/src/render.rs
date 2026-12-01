@@ -1429,7 +1429,10 @@ Informe a pasta: `nodusctl workspace <pasta>` ou a variável NODUS_WORKSPACE.\n"
         let mut falhas = Vec::new();
         for c in ['\u{1b}', '\u{7}', '\u{7f}', '\u{9b}'] {
             let saude = Health {
-                failed_units: Some(vec![unidade_falha(&format!("a{c}b.service"))]),
+                failed_units: Some(vec![nodus_core::health::FailedUnit {
+                    name: format!("a{c}b.service"),
+                    sub: format!("fa{c}led"),
+                }]),
                 kernel: nodus_core::health::KernelState::Needed {
                     running: format!("1{c}0"),
                     installed: vec![format!("2{c}0")],
@@ -1440,7 +1443,7 @@ Informe a pasta: `nodusctl workspace <pasta>` ou a variável NODUS_WORKSPACE.\n"
             if texto.chars().any(|ch| ch.is_control() && ch != '\n') {
                 falhas.push(format!("{c:?} chegou ao texto"));
             }
-            for esperado in ["a?b.service", "1?0", "2?0", "o?rfao"] {
+            for esperado in ["a?b.service", "(fa?led)", "1?0", "2?0", "o?rfao"] {
                 if !texto.contains(esperado) {
                     falhas.push(format!("{c:?}: faltou {esperado:?}"));
                 }
