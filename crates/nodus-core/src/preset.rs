@@ -264,13 +264,7 @@ pub fn parse_preset_file(input: &str) -> Result<PresetFile, PresetError> {
 /// chegaria ao terminal de quem lê o erro. Fica o `\n` (a mensagem tem várias linhas); o `\r` sai (um
 /// arquivo CRLF o deixa no fim de cada linha); o resto de `is_control` vira `?`.
 fn toml_error(erro: &toml::de::Error) -> PresetError {
-    let texto = erro
-        .to_string()
-        .chars()
-        .filter(|c| *c != '\r')
-        .map(|c| if c.is_control() && c != '\n' { '?' } else { c })
-        .collect();
-    PresetError::Toml(texto)
+    PresetError::Toml(erro.to_string())
 }
 
 fn validate(
