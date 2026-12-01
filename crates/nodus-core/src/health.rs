@@ -148,7 +148,7 @@ pub fn collect_health(
     // "nenhuma unidade".
     let failed_units = match runner.run("systemctl", &SYSTEMCTL_FAILED) {
         Ok(output) => Some(parse_failed_units(&output)?),
-        Err(RunnerError::NotFound { .. }) => None,
+        Err(RunnerError::NotFound { .. }) => Some(vec![]),
         Err(erro) => return Err(erro.into()),
     };
     // `pacman -Qdtq` sai com 1 e saída vazia quando não há órfão (medido).
