@@ -2,6 +2,17 @@
 
 Mais recente no topo.
 
+### 2026-12-01 — Sessão 77, diagnóstico do prazo do pseudo-terminal (P-20, PR #332 fechado)
+
+- **Sessão individual.** Escolha do dono: diagnosticar o travamento do CI do `LIMITE_DO_TERMINAL` (ADR 0034, Sessão 65) antes de escrever qualquer teste. Plano aprovado em plan mode.
+- **PR rascunho #332 (fechado, branch remota apagada, SHA `5a268ea`):** dois testes `#[ignore]` (`diag_programa_mudo` e `diag_descendente_que_ignora_sighup`) e um workflow `diag-prazo.yml` com `timeout-minutes: 5`; não tocou o `ci.yml`. Runs do SHA, todos `success`: `Diag prazo do terminal` `46660356434`, `CI` `46660355982`, `CI Private Files` `46660356511`.
+- **Medido (runner `ubuntu-24.04`):** (1) programa mudo: depois do `kill` do `script` não sobra processo e a leitura de stdout e stderr termina em ~8 ms. (2) descendente que ignora SIGHUP (`sh -c 'trap "" HUP; sleep 600'`): o `sh` e o `sleep` sobrevivem ao `kill`, órfãos (PPID 1), até o runner encerrar o job; mesmo assim a leitura de stdout e stderr termina em ~8 ms, porque o órfão só tem o pty, não os pipes do `script`.
+- **Conclusão:** a parte "um descendente sobrevive ao `kill`" da hipótese do ADR 0034 está medida; a parte "e segura o `cargo test`" **não** (os pipes soltam, então o `| tee` do `ci.yml` não pendura por esse caminho). A causa dos dois travamentos da Sessão 65 (56 e 25 min) segue **não diagnosticada**.
+- **Não verificado:** o `nodusctl` real sob o `script`, a inundação de 4 a 20 MB, o `filho.wait()` e os `join` finais sem prazo (`repos_sync_git_real.rs`, fim de `sync_no_terminal`). Não propus segunda rodada: o risco de pendurar o CI de novo é alto e o ganho é pequeno.
+- **Deslize meu:** nenhum `-D`; a branch local `diag/prazo-do-terminal` ficou, porque o PR foi fechado e não mesclado (o `limpar-branch.sh` recusa).
+
+---
+
 ### 2026-12-01 — Sessão 76, `credential.helper` medido no `repos --fetch` (P-09, #330)
 
 - **Sessão individual.** Escolha do dono: medir a lacuna do `credential.helper` (ADR 0009, P-09 e P-20) com teste de integração em Rust, em vez de script.
