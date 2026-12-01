@@ -10,7 +10,7 @@ pub fn read_hardware() -> Result<HardwareInfo> {
     let disks = disks
         .iter()
         .map(|d| {
-            disco(
+            montar_disco(
                 &d.name().to_string_lossy(),
                 &d.mount_point().to_string_lossy(),
                 &d.file_system().to_string_lossy(),
@@ -30,7 +30,7 @@ pub fn read_hardware() -> Result<HardwareInfo> {
     })
 }
 
-fn disco(name: &str, mount_point: &str, file_system: &str, total_bytes: u64) -> Disk {
+fn montar_disco(name: &str, mount_point: &str, file_system: &str, total_bytes: u64) -> Disk {
     Disk {
         name: name.to_string(),
         mount_point: mount_point.to_string(),
@@ -105,7 +105,7 @@ mod tests {
     #[test]
     fn ponto_de_montagem_sem_controle() {
         let falhas = campo_com_controle(
-            |c| disco("/dev/sdb1", &format!("/run/media/u/{c}rotulo"), "ext4", 1),
+            |c| montar_disco("/dev/sdb1", &format!("/run/media/u/{c}rotulo"), "ext4", 1),
             |d| d.mount_point.as_str(),
         );
         assert!(falhas.is_empty(), "{falhas:#?}");
@@ -114,7 +114,7 @@ mod tests {
     #[test]
     fn nome_do_disco_sem_controle() {
         let falhas = campo_com_controle(
-            |c| disco(&format!("/dev/sd{c}b1"), "/mnt", "ext4", 1),
+            |c| montar_disco(&format!("/dev/sd{c}b1"), "/mnt", "ext4", 1),
             |d| d.name.as_str(),
         );
         assert!(falhas.is_empty(), "{falhas:#?}");
@@ -123,7 +123,7 @@ mod tests {
     #[test]
     fn sistema_de_arquivos_sem_controle() {
         let falhas = campo_com_controle(
-            |c| disco("/dev/sdb1", "/mnt", &format!("ext{c}4"), 1),
+            |c| montar_disco("/dev/sdb1", "/mnt", &format!("ext{c}4"), 1),
             |d| d.file_system.as_str(),
         );
         assert!(falhas.is_empty(), "{falhas:#?}");
@@ -131,13 +131,13 @@ mod tests {
 
     #[test]
     fn controle_vira_interrogacao_e_o_resto_fica() {
-        let d = disco("/dev/sdb1", "/run/media/u/\u{1b}[2Jrotulo", "ext4", 1);
+        let d = montar_disco("/dev/sdb1", "/run/media/u/\u{1b}[2Jrotulo", "ext4", 1);
         assert_eq!(d.mount_point, "/run/media/u/?[2Jrotulo");
     }
 
     #[test]
     fn disco_normal_nao_muda() {
-        let d = disco("/dev/sda3", "/mnt/açaí", "ext4", 123);
+        let d = montar_disco("/dev/sda3", "/mnt/açaí", "ext4", 123);
         assert_eq!(
             (
                 d.name.as_str(),
