@@ -196,7 +196,7 @@ pub fn parse_preset(input: &str) -> Result<Preset, PresetError> {
 }
 
 pub fn parse_preset_file(input: &str) -> Result<PresetFile, PresetError> {
-    let raw: RawPreset = toml::from_str(input).map_err(|e| PresetError::Toml(e.to_string()))?;
+    let raw: RawPreset = toml::from_str(input).map_err(|e| toml_error(&e))?;
     if raw.version != FORMAT_VERSION {
         return Err(PresetError::UnsupportedVersion(raw.version));
     }
@@ -258,6 +258,19 @@ pub fn parse_preset_file(input: &str) -> Result<PresetFile, PresetError> {
         },
         machines,
     })
+}
+
+/// A mensagem do `toml` copia a linha do arquivo, e o arquivo pode vir de outra máquina: um `ESC` ali
+/// chegaria ao terminal de quem lê o erro. Fica o `\n` (a mensagem tem várias linhas); o `\r` sai (um
+/// arquivo CRLF o deixa no fim de cada linha); o resto de `is_control` vira `?`.
+fn toml_error(erro: &toml::de::Error) -> PresetError {
+    let texto = erro
+        .to_string()
+        .chars()
+        .filter(|c| *c != '\r')
+        .map(|c| if c.is_control() && c != '\n' { '?' } else { c })
+        .collect();
+    PresetError::Toml(texto)
 }
 
 fn validate(
@@ -330,7 +343,7 @@ pub fn add_to_preset(
         return Ok(text.to_string());
     }
 
-    let raw: SpannedPreset = toml::from_str(text).map_err(|e| PresetError::Toml(e.to_string()))?;
+    let raw: SpannedPreset = toml::from_str(text).map_err(|e| toml_error(&e))?;
     let eol = if text.contains("\r\n") { "\r\n" } else { "\n" };
     let mut edits: Vec<(usize, String)> = Vec::new();
     let mut appended = String::new();
@@ -2129,5 +2142,72 @@ mod tests {
             add_to_preset(COM_ADD, &nomes(&["steam"]), &[]),
             Err(PresetError::Edit(_))
         ));
+    }
+
+    // --- o erro de TOML não deixa caractere de controle passar (a mensagem copia a linha do arquivo) ---
+
+    /// A mensagem de `Err(Toml(..))`, ou o motivo de não ser.
+    fn mensagem_de_toml(entrada: &str) -> Result<String, String> {
+        match parse_preset(entrada) {
+            Err(PresetError::Toml(mensagem)) => Ok(mensagem),
+            outro => Err(format!("esperava Err(Toml), veio {outro:?}")),
+        }
+    }
+
+    #[test]
+    fn erro_de_toml_nao_deixa_controle_passar() {
+        // ESC, BEL e DEL dentro de string o TOML recusa; o C1 (U+009B, o CSI de 8 bits) o TOML aceita,
+        // então ele só chega à mensagem pela linha de um erro de campo desconhecido.
+        let casos = [
+            ("ESC", "version = 1\npacman = [\"a\u{1b}b\"]\n"),
+            ("BEL", "version = 1\npacman = [\"a\u{7}b\"]\n"),
+            ("DEL", "version = 1\npacman = [\"a\u{7f}b\"]\n"),
+            ("C1", "version = 1\npacmna = [\"a\u{9b}b\"]\n"),
+        ];
+        let mut falhas = Vec::new();
+        for (nome, entrada) in casos {
+            match mensagem_de_toml(entrada) {
+                Err(motivo) => falhas.push(format!("{nome}: {motivo}")),
+                Ok(mensagem) => {
+                    let controles: Vec<char> = mensagem
+                        .chars()
+                        .filter(|c| c.is_control() && *c != '\n')
+                        .collect();
+                    if !controles.is_empty() {
+                        falhas.push(format!("{nome}: a mensagem tem {controles:?}"));
+                    }
+                }
+            }
+        }
+        assert!(falhas.is_empty(), "{falhas:#?}");
+    }
+
+    #[test]
+    fn erro_de_toml_com_controle_ainda_diz_a_linha_e_o_que_sobrou() {
+        let mensagem = mensagem_de_toml("version = 1\npacman = [\"a\u{1b}b\"]\n").unwrap();
+        assert!(mensagem.contains("line 2"), "{mensagem}");
+        assert!(mensagem.contains("pacman = [\"a?b\"]"), "{mensagem}");
+    }
+
+    #[test]
+    fn erro_de_toml_mantem_as_quebras_de_linha() {
+        let mensagem = mensagem_de_toml("version = 1\npacman = [\"git\"\nflatpak = []\n").unwrap();
+        assert!(mensagem.lines().count() > 1, "{mensagem:?}");
+    }
+
+    #[test]
+    fn erro_de_toml_de_arquivo_com_crlf_nao_tem_cr() {
+        let mensagem = mensagem_de_toml("version = 1\r\npacman = [\"git\"\r\n").unwrap();
+        assert!(!mensagem.contains('\r'), "{mensagem:?}");
+        assert!(!mensagem.contains('?'), "{mensagem:?}");
+    }
+
+    #[test]
+    fn erro_de_toml_sem_controle_sai_como_o_toml_o_escreveu() {
+        // Controle negativo: nada de normal (aspas, colchetes, crase) é trocado.
+        let mensagem = mensagem_de_toml("version = 1\npacmna = [\"git\"]\n").unwrap();
+        assert!(mensagem.contains("line 2"), "{mensagem}");
+        assert!(mensagem.contains("pacmna = [\"git\"]"), "{mensagem}");
+        assert!(mensagem.contains('`'), "{mensagem}");
     }
 }
