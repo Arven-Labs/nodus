@@ -43,10 +43,7 @@ fn montar_disco(name: &str, mount_point: &str, file_system: &str, total_bytes: u
 }
 
 fn sem_controle(texto: &str) -> String {
-    texto
-        .chars()
-        .map(|c| if c.is_control() { '?' } else { c })
-        .collect()
+    texto.chars().filter(|c| !c.is_control()).collect()
 }
 
 /// Pseudo-sistemas de arquivos (`/proc`, `/sys`) vêm com tamanho 0; não são discos.
