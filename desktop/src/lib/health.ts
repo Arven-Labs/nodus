@@ -80,7 +80,7 @@ function parseHealthFields(jsonText: string): Health {
   return {
     failedUnits:
       failedUnits === null
-        ? null
+        ? []
         : array(failedUnits, "failed_units").map((item, i) => {
             const at = `failed_units[${i}].`;
             const unit = object(item, `failed_units[${i}]`);
