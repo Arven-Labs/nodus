@@ -657,6 +657,8 @@ mod tests {
             "/etc/x.pacorig",
             "/etc/.pacnew",
             "/etc/.pacsave",
+            "/etc/a/.pacnew",
+            "/etc/a.pacnew/.pacsave",
             "/etc/pacnew",
             "/etc/dir.pacnew/",
             "/etc/hostname",
