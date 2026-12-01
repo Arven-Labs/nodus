@@ -17,7 +17,7 @@ pub struct FailedUnit {
 
 /// O kernel em uso tem a pasta de módulos em `/usr/lib/modules`?
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-#[serde(tag = "status", rename_all = "kebab-case")]
+#[serde(tag = "estado", rename_all = "kebab-case")]
 pub enum KernelState {
     /// A pasta do kernel em uso existe: nada a reiniciar.
     NotNeeded,
