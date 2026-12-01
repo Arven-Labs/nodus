@@ -267,7 +267,6 @@ fn toml_error(erro: &toml::de::Error) -> PresetError {
     let texto = erro
         .to_string()
         .chars()
-        .filter(|c| *c != '\r')
         .map(|c| if c.is_control() && c != '\n' { '?' } else { c })
         .collect();
     PresetError::Toml(texto)
