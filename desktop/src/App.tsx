@@ -960,7 +960,7 @@ function HealthResult({ health, onRefresh }: { health: Health; onRefresh: () => 
       <h2>{failedUnits === null || failedUnits.length === 0 ? "Serviços" : `Serviços falhos (${failedUnits.length})`}</h2>
       <div data-testid="health-servicos">
         {failedUnits === null ? (
-          <p>{"`systemctl` não encontrado neste sistema (sem systemd)."}</p>
+          <p>Nenhum serviço falho.</p>
         ) : failedUnits.length === 0 ? (
           <p>Nenhum serviço falho.</p>
         ) : (
