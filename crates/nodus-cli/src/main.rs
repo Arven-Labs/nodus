@@ -819,7 +819,7 @@ fn scan_etc(root: &std::path::Path) -> nodus_core::health::EtcScan {
     let mut scan = nodus_core::health::EtcScan::default();
     let mut pilha = vec![(root.to_path_buf(), String::from("/etc"), 0usize)];
     while let Some((dir, mostrado, fundura)) = pilha.pop() {
-        if fundura > ETC_MAX_DEPTH {
+        if fundura >= ETC_MAX_DEPTH {
             scan.unreadable_dirs += 1;
             continue;
         }
