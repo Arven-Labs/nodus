@@ -268,7 +268,7 @@ fn toml_error(erro: &toml::de::Error) -> PresetError {
         .to_string()
         .chars()
         .filter(|c| *c != '\r')
-        .map(|c| if c.is_control() && c != '\n' { '?' } else { c })
+        .map(|c| if c == '\u{1b}' { '?' } else { c })
         .collect();
     PresetError::Toml(texto)
 }
