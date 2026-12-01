@@ -10,6 +10,7 @@ import { parsePresetPlan } from "./lib/preset";
 import { exceptionSnippet, type MachineStatus, parsePresetStatus } from "./lib/presetStatus";
 import { parsePresetSuggest } from "./lib/presetSuggest";
 import { parseRepos, type Repo } from "./lib/repos";
+import { parseHealth } from "./lib/health";
 import { parseUpdates, type Updates } from "./lib/updates";
 import { parseWorkspace, type WorkspaceSource } from "./lib/workspace";
 import "./App.css";
@@ -919,13 +920,26 @@ function CompareScreen({ onRefresh }: { onRefresh: () => void }) {
   );
 }
 
-type Tab = "inventory" | "repos" | "dotfiles" | "updates" | "workspace" | "history" | "preset" | "suggest" | "status" | "compare";
+/** ESQUELETO da aba Saúde: só o título e o erro; o conteúdo vem no commit seguinte, depois da prova de falha. */
+function HealthScreen() {
+  const state = useLoad("health", parseHealth);
+  if (state.status === "loading") return <p>Lendo a saúde…</p>;
+  if (state.status === "error") return <ErrorView {...state} what="a saúde" />;
+  return (
+    <section>
+      <h1>Saúde</h1>
+    </section>
+  );
+}
+
+type Tab = "inventory" | "repos" | "dotfiles" | "updates" | "health" | "workspace" | "history" | "preset" | "suggest" | "status" | "compare";
 
 const TABS: { id: Tab; label: string }[] = [
   { id: "inventory", label: "Inventário" },
   { id: "repos", label: "Repositórios" },
   { id: "dotfiles", label: "Dotfiles" },
   { id: "updates", label: "Atualizações" },
+  { id: "health", label: "Saúde" },
   { id: "workspace", label: "Workspace" },
   { id: "history", label: "Histórico" },
   { id: "preset", label: "Preset" },
@@ -963,6 +977,7 @@ export default function App() {
       {tab === "repos" && <ReposScreen key={reposKey} onRefresh={() => setReposKey((k) => k + 1)} />}
       {tab === "dotfiles" && <DotfilesScreen key={dotfilesKey} onRefresh={() => setDotfilesKey((k) => k + 1)} />}
       {tab === "updates" && <UpdatesScreen />}
+      {tab === "health" && <HealthScreen />}
       {tab === "workspace" && <WorkspaceScreen key={workspaceKey} onRefresh={() => setWorkspaceKey((k) => k + 1)} />}
       {tab === "history" && <HistoryScreen key={historyKey} onRefresh={() => setHistoryKey((k) => k + 1)} />}
       {tab === "preset" && <PresetScreen key={presetKey} onRefresh={() => setPresetKey((k) => k + 1)} />}

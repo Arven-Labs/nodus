@@ -1,0 +1,15 @@
+{
+  "failed_units": [
+    { "name": "exemplo-a.service", "sub": "failed" },
+    { "name": "exemplo-b.timer", "sub": "failed" }
+  ],
+  "kernel": { "status": "needed", "running": "7.0.1-exemplo", "installed": ["6.12.5-lts", "7.0.2-exemplo"] },
+  "orphans": ["pacote-orfao", "outro-orfao"],
+  "config": {
+    "files": [
+      { "path": "/etc/exemplo.conf.pacnew", "kind": "pacnew" },
+      { "path": "/etc/exemplo.d/lista.pacsave", "kind": "pacsave" }
+    ],
+    "unreadable_dirs": 3
+  }
+}
