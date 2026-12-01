@@ -37,7 +37,7 @@ fn montar_disco(name: &str, mount_point: &str, file_system: &str, total_bytes: u
     Disk {
         name: sem_controle(name),
         mount_point: sem_controle(mount_point),
-        file_system: sem_controle(file_system),
+        file_system: file_system.to_string(),
         total_bytes,
     }
 }
