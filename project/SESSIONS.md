@@ -2,6 +2,18 @@
 
 Mais recente no topo.
 
+### 2026-12-01 — Sessão 79, auditoria de `render.rs` e `preset.rs`: erro de TOML sem caractere de controle (#335)
+
+- **Sessão individual.** O dono escolheu a auditoria adversarial (só leitura) de `render.rs` e `preset.rs`, depois a correção do achado em plan mode.
+- **Achado (importante, lido e depois medido no CI):** `PresetError::Toml(e.to_string())` (`preset.rs`) levava a mensagem do `toml 1.2.1`, que copia a linha do arquivo crua (`src/de/error.rs:126-140`); o erro vai ao stderr por `anyhow` (`main.rs:46`). Um preset de outra máquina com `ESC` numa string chegava ao terminal. Medido na 1ª rodada (`880583e`, run `46666805499`): o log mostra o `ESC` cru na mensagem.
+- **Prova antes da correção (só os testes):** 4 de 6 falharam **por asserção** (compilou): `erro_de_toml_nao_deixa_controle_passar` (os 4 casos: `ESC`, `BEL`, `DEL`, C1 `U+009B`), `erro_de_toml_com_controle_ainda_diz_a_linha_e_o_que_sobrou`, `erro_de_toml_de_arquivo_com_crlf_nao_tem_cr` e o de ponta a ponta `preset_com_escape_no_erro_nao_imprime_o_escape`; os 2 controles (`erro_de_toml_mantem_as_quebras_de_linha`, `erro_de_toml_sem_controle_sai_como_o_toml_o_escreveu`) passaram.
+- **Correção (`14c40fe`, run `46667015474` verde):** `toml_error` em `preset.rs`, usada nos dois `map_err`: mantém `\n`, remove `\r` (arquivo CRLF o deixa no fim de cada linha), troca o resto de `is_control()` por `?`. Decisão minha, não confirmada pelo dono: `\r` removido, não trocado por `?`.
+- **Mutações (PRs #336 a #340, fechados, branches remotas apagadas; todas caíram no passo Tests):** M1 sem filtro (SHA `9b736ae`, run `46667270944`): os 4 previstos (`..._nao_deixa_controle_passar`, `..._ainda_diz_a_linha_...`, `..._crlf_nao_tem_cr`, o de ponta a ponta). M2 só o `ESC` vira `?` (`952f2dd`, run `46667310519`): só `..._nao_deixa_controle_passar`, com os casos `BEL`, `DEL` e C1 (o `ESC` passou, como esperado). M3 o `\n` também vira `?` (`9aba41f`, run `46667347395`): `..._mantem_as_quebras_de_linha` e `..._crlf_nao_tem_cr` (**diferente da previsão**: eu previ `..._ainda_diz_a_linha_...`, que não cai porque só confere trechos; o CRLF cai porque confere a ausência de `?`). M4 o `\r` mantido (`074ac38`, run `46667379990`) e M5 o `\r` vira `?` (`b9ca15b`, run `46667404169`): só `..._crlf_nao_tem_cr`. A M7 do plano (filtro só no CLI) era igual à M1 e não foi rodada.
+- **Não verificado:** a M6 (sanitizar só um dos dois `map_err`): o segundo (`add_to_preset`, `toml::from_str` do `SpannedPreset`) só roda depois de `parse_preset` aceitar o texto, então não há teste que o alcance; um comentário com controle no TOML (T7: não sei se o parser o recusa, não testei); um terminal real reagindo à sequência; `config.rs:89` (`.context("TOML inválido")`) tem o mesmo tipo de erro do `toml`, em arquivo do próprio dono, **não tratado**.
+- **Em aberto (achado da auditoria, não corrigido):** `nodus-cli/src/hardware.rs:12-17` copia `mount_point`, `name` e `file_system` do `sysinfo` e `render_text` os imprime sem filtro de controle (cenário: rótulo de um pendrive montado em `/run/media/...`; hipótese, não medi se o udisks ou o `sysinfo` já filtram). Origem de `kernel`, `os_name` e `cpu_model` e o trecho `render.rs:378-860` **não lidos**.
+
+---
+
 ### 2026-12-01 — Sessão 78, `timeout-minutes` no job Rust do `ci.yml` (P-20, #334)
 
 - **Sessão individual.** Seguiu a Sessão 77 (#333, mesclado). O dono escolheu continuar em código; a ideia "`status` com o acrescentado em dia por nome" (P-23) caiu: `status.rs` já tem `item_acrescentado_e_instalado_esta_em_dia` e `item_acrescentado_e_nao_instalado_conta_como_faltando` (testes do núcleo; ponta a ponta pelo `nodusctl` não procurei).
