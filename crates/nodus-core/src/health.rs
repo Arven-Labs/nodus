@@ -56,10 +56,7 @@ fn is_valid_unit_state(sub: &str) -> bool {
 
 /// Nome de pasta de módulos ou de kernel em uso (`7.3.5-arch1-1`, `6.12.5-lts`).
 fn is_kernel_name(name: &str) -> bool {
-    !name.is_empty()
-        && name
-            .chars()
-            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '+' | '-'))
+    !name.is_empty() && name.chars().all(|c| c != '\0')
 }
 
 /// Interpreta `systemctl --failed --plain --no-legend --no-pager`: `unit load active sub descrição`.
