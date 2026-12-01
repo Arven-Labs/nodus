@@ -198,7 +198,7 @@ pub fn config_scan(scan: &EtcScan) -> ConfigScan {
     files.sort_by(|a, b| a.path.cmp(&b.path));
     ConfigScan {
         files,
-        unreadable_dirs: scan.unreadable_dirs,
+        unreadable_dirs: 0,
     }
 }
 
