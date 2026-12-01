@@ -51,7 +51,7 @@ fn is_valid_unit_name(name: &str) -> bool {
 }
 
 fn is_valid_unit_state(sub: &str) -> bool {
-    !sub.is_empty() && sub.chars().all(|c| c.is_ascii_lowercase() || c == '-')
+    !sub.is_empty()
 }
 
 /// Nome de pasta de módulos ou de kernel em uso (`7.3.5-arch1-1`, `6.12.5-lts`).
