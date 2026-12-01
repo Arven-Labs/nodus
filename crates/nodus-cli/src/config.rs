@@ -539,6 +539,8 @@ mod tests {
     fn erro_de_toml_de_arquivo_com_crlf_nao_tem_cr() {
         let erro = erro_de_leitura("version = = 1\r\nworkspace = \"/a\"\r\n");
         assert!(!erro.contains('\r'), "{erro:?}");
+        // O `\r` sai do texto: não pode sobrar como `?` no fim da linha.
+        assert!(!erro.contains('?'), "{erro:?}");
         assert!(erro.contains("version = = 1"), "{erro:?}");
     }
 
