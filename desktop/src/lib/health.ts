@@ -76,7 +76,7 @@ function parseHealthFields(jsonText: string): Health {
   }
   const root = object(raw, "(raiz)");
   const failedUnits = field(root, "failed_units", "");
-  const config = object(field(root, "config", ""), "config");
+  const config = object("config" in root ? root.config : { files: [], unreadable_dirs: 0 }, "config");
   return {
     failedUnits:
       failedUnits === null
