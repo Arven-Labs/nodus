@@ -1018,7 +1018,7 @@ function HealthResult({ health, onRefresh }: { health: Health; onRefresh: () => 
                 </li>
               ))}
             </ul>
-            {config.files.some((f) => f.kind === "pacnew") && (
+            {config.files.some((f) => f.kind === "pacnew" || f.kind === "pacsave") && (
               <p className="detail" data-testid="health-dica-pacnew">
                 {
                   ".pacnew: o pacote trouxe uma versão nova de um arquivo que você alterou; compare com o seu (`pacdiff`, do pacman-contrib, se instalado, ou `diff`) e apague o .pacnew ao terminar."
