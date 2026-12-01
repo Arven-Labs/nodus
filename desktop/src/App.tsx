@@ -1032,7 +1032,7 @@ function HealthResult({ health, onRefresh }: { health: Health; onRefresh: () => 
             )}
           </>
         )}
-        {config.unreadableDirs > 0 && (
+        {config.unreadableDirs > 100 && (
           <p className="detail" data-testid="health-config-puladas">
             {`${config.unreadableDirs} pasta(s) de /etc não foram varridas (sem permissão de leitura ou fundas demais); só o root lê as sem permissão: \`sudo nodusctl health\` as inclui.`}
           </p>
