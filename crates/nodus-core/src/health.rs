@@ -39,7 +39,7 @@ pub struct Health {
 }
 
 /// Comando medido em 2026-12-01 (systemd 262): sem unidade falha a saída é vazia e o código é 0.
-const SYSTEMCTL_FAILED: [&str; 4] = ["--failed", "--plain", "--no-legend", "--no-pager"];
+const SYSTEMCTL_FAILED: [&str; 3] = ["--failed", "--no-legend", "--no-pager"];
 
 /// Nome de unidade systemd: ASCII, com o ponto do sufixo (`.service`), `@` das instâncias e `\` dos
 /// nomes escapados (`dev-disk-by\x2dlabel.device`). Vai para a tela, então o alfabeto é fechado.
