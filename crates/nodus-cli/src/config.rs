@@ -496,6 +496,56 @@ mod tests {
         assert_eq!(read_workspace(&path).unwrap(), None);
     }
 
+    fn erro_de_leitura(conteudo: &str) -> String {
+        let tmp = TmpDir::novo();
+        let path = config_com(&tmp, conteudo);
+        format!("{:#}", read_workspace(&path).unwrap_err())
+    }
+
+    #[test]
+    fn erro_de_toml_nao_deixa_controle_passar() {
+        // O controle fica fora de string: o `toml` recusa o `=` repetido e copia a linha inteira.
+        let mut falhas = Vec::new();
+        for c in ['\u{1b}', '\u{7}', '\u{7f}', '\u{9b}'] {
+            let erro = erro_de_leitura(&format!("version = = {c}x\n"));
+            if erro.chars().any(|c| c.is_control() && c != '\n') {
+                falhas.push(format!("{c:?} chegou ao erro: {erro:?}"));
+            }
+        }
+        assert!(falhas.is_empty(), "{falhas:?}");
+    }
+
+    #[test]
+    fn erro_de_toml_com_controle_ainda_diz_o_arquivo_e_a_linha() {
+        let erro = erro_de_leitura("version = = \u{1b}[2Jx\n");
+        assert!(erro.contains("config.toml"), "{erro:?}");
+        assert!(erro.contains("TOML inválido"), "{erro:?}");
+        assert!(erro.contains("version = = ?[2Jx"), "{erro:?}");
+    }
+
+    #[test]
+    fn erro_de_toml_de_arquivo_com_crlf_nao_tem_cr() {
+        let erro = erro_de_leitura("version = = 1\r\nworkspace = \"/a\"\r\n");
+        assert!(!erro.contains('\r'), "{erro:?}");
+        assert!(erro.contains("version = = 1"), "{erro:?}");
+    }
+
+    #[test]
+    fn erro_de_toml_mantem_as_quebras_de_linha() {
+        let erro = erro_de_leitura("version = = 1\n");
+        assert!(erro.contains('\n'), "{erro:?}");
+    }
+
+    #[test]
+    fn erro_de_toml_sem_controle_sai_como_o_toml_o_escreveu() {
+        let texto = "version = = 1\nworkspace = \"/a\"\n";
+        let do_toml = toml::from_str::<toml::Table>(texto)
+            .unwrap_err()
+            .to_string();
+        let erro = erro_de_leitura(texto);
+        assert!(erro.contains(&do_toml), "{erro:?} não contém {do_toml:?}");
+    }
+
     #[test]
     fn read_recusa_conteudo_invalido_e_diz_o_arquivo() {
         let casos = [
