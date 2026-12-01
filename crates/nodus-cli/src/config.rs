@@ -5,7 +5,7 @@
 //! grava tudo de volta, para uma escrita não apagar os outros campos.
 
 use crate::history::check_file;
-use anyhow::{Context, Result, bail};
+use anyhow::{Context, Result, anyhow, bail};
 use nodus_core::dotfiles;
 use nodus_core::preset::{is_valid_flatpak_id, is_valid_pacman_name};
 use std::fs::{DirBuilder, File, OpenOptions};
@@ -85,8 +85,20 @@ pub fn read(path: &Path) -> Result<Config> {
     parse(&text).with_context(|| format!("lendo {}", path.display()))
 }
 
+/// A mensagem do `toml` copia a linha do arquivo, e um `ESC` ali chegaria ao terminal de quem lê o
+/// erro. Fica o `\n` (a mensagem tem várias linhas); o `\r` sai (um arquivo CRLF o deixa no fim de
+/// cada linha); o resto de `is_control` vira `?`. Mesma regra do erro de preset em `nodus-core`.
+fn toml_error(erro: &toml::de::Error) -> String {
+    erro.to_string()
+        .chars()
+        .filter(|c| *c != '\r')
+        .map(|c| if c.is_control() && c != '\n' { '?' } else { c })
+        .collect()
+}
+
 fn parse(text: &str) -> Result<Config> {
-    let table: toml::Table = toml::from_str(text).context("TOML inválido")?;
+    let table: toml::Table =
+        toml::from_str(text).map_err(|e| anyhow!("TOML inválido: {}", toml_error(&e)))?;
     if let Some(key) = table.keys().find(|key| {
         !matches!(
             key.as_str(),
