@@ -4,6 +4,7 @@ use crate::snapshot::Unreadable;
 use crate::workspace::{Report, Source};
 use nodus_core::compare::{Comparison, DotfilesComparison, ListComparison};
 use nodus_core::dotfiles::Entry;
+use nodus_core::health::{Health, KernelState};
 use nodus_core::history::{Action, ExecResult, HistoryEntry, Manager, format_utc};
 use nodus_core::inventory::Inventory;
 use nodus_core::preset::{Plan, PresetFile, Suggestions};
@@ -99,6 +100,70 @@ pub fn render_updates(updates: &Updates) -> String {
                 );
             }
         }
+    }
+    out
+}
+
+/// Cada achado diz o que o faz sumir; o nodus só relata e não executa nada. Tudo que vai para a
+/// tela passa por `plain` (o núcleo já valida os nomes; aqui é a última barreira).
+pub fn render_health(health: &Health) -> String {
+    let mut out = String::new();
+    match &health.kernel {
+        KernelState::NotNeeded => {
+            let _ = writeln!(out, "Reinicialização: não é preciso");
+        }
+        KernelState::Needed { running, installed } => {
+            let installed: Vec<String> = installed.iter().map(|name| plain(name)).collect();
+            let _ = writeln!(
+                out,
+                "Reinicialização: pendente (kernel em uso {}; instalado: {})",
+                plain(running),
+                installed.join(", ")
+            );
+            let _ = writeln!(
+                out,
+                "  O pacote do kernel foi atualizado e o antigo ainda está em uso: reinicie para carregar o novo."
+            );
+        }
+        KernelState::Unknown => {
+            let _ = writeln!(
+                out,
+                "Reinicialização: não deu para decidir (sem pasta de módulos legível em /usr/lib/modules ou nome de kernel fora do padrão)"
+            );
+        }
+    }
+    match &health.failed_units {
+        None => {
+            let _ = writeln!(
+                out,
+                "Serviços systemd: `systemctl` não encontrado neste sistema"
+            );
+        }
+        Some(units) if units.is_empty() => {
+            let _ = writeln!(out, "Serviços falhos: nenhum");
+        }
+        Some(units) => {
+            let _ = writeln!(out, "Serviços falhos ({}):", units.len());
+            for unit in units {
+                let _ = writeln!(out, "  {}  ({})", plain(&unit.name), plain(&unit.sub));
+            }
+            let _ = writeln!(
+                out,
+                "  Veja o motivo com `systemctl status <unidade>`; depois de corrigir, `systemctl reset-failed <unidade>` limpa a marca. O nodus não executa nada."
+            );
+        }
+    }
+    if health.orphans.is_empty() {
+        let _ = writeln!(out, "Pacotes órfãos: nenhum");
+    } else {
+        let _ = writeln!(out, "Pacotes órfãos ({}):", health.orphans.len());
+        for name in &health.orphans {
+            let _ = writeln!(out, "  {}", plain(name));
+        }
+        let _ = writeln!(
+            out,
+            "  Dependências que nenhum pacote exige mais; talvez você ainda as queira. Veja com `pacman -Qi <pacote>`. O nodus não remove nada."
+        );
     }
     out
 }
@@ -1284,6 +1349,107 @@ Informe a pasta: `nodusctl workspace <pasta>` ou a variável NODUS_WORKSPACE.\n"
         let mut up = atualizacoes(PacmanSource::Checkupdates);
         up.flatpak = None;
         assert!(render_updates(&up).ends_with("Flatpak: não instalado\n"));
+    }
+
+    fn unidade_falha(nome: &str) -> nodus_core::health::FailedUnit {
+        nodus_core::health::FailedUnit {
+            name: nome.into(),
+            sub: "failed".into(),
+        }
+    }
+
+    fn lista(itens: &[&str]) -> Vec<String> {
+        itens.iter().map(|s| s.to_string()).collect()
+    }
+
+    #[test]
+    fn health_texto_maquina_saudavel() {
+        let saude = Health {
+            failed_units: Some(vec![]),
+            kernel: nodus_core::health::KernelState::NotNeeded,
+            orphans: vec![],
+        };
+        assert_eq!(
+            render_health(&saude),
+            concat!(
+                "Reinicialização: não é preciso\n",
+                "Serviços falhos: nenhum\n",
+                "Pacotes órfãos: nenhum\n",
+            )
+        );
+    }
+
+    #[test]
+    fn health_texto_com_tudo_e_o_que_fazer_em_cada_achado() {
+        let saude = Health {
+            failed_units: Some(vec![unidade_falha("a.service"), unidade_falha("b.timer")]),
+            kernel: nodus_core::health::KernelState::Needed {
+                running: "7.3.5-arch1-1".into(),
+                installed: lista(&["6.12.5-lts", "7.3.6-arch1-2"]),
+            },
+            orphans: lista(&["foo", "bar"]),
+        };
+        assert_eq!(
+            render_health(&saude),
+            concat!(
+                "Reinicialização: pendente (kernel em uso 7.3.5-arch1-1; instalado: 6.12.5-lts, 7.3.6-arch1-2)\n",
+                "  O pacote do kernel foi atualizado e o antigo ainda está em uso: reinicie para carregar o novo.\n",
+                "Serviços falhos (2):\n",
+                "  a.service  (failed)\n",
+                "  b.timer  (failed)\n",
+                "  Veja o motivo com `systemctl status <unidade>`; depois de corrigir, `systemctl reset-failed <unidade>` limpa a marca. O nodus não executa nada.\n",
+                "Pacotes órfãos (2):\n",
+                "  foo\n",
+                "  bar\n",
+                "  Dependências que nenhum pacote exige mais; talvez você ainda as queira. Veja com `pacman -Qi <pacote>`. O nodus não remove nada.\n",
+            )
+        );
+    }
+
+    #[test]
+    fn health_texto_sem_systemd_e_kernel_indeciso() {
+        let saude = Health {
+            failed_units: None,
+            kernel: nodus_core::health::KernelState::Unknown,
+            orphans: vec![],
+        };
+        assert_eq!(
+            render_health(&saude),
+            concat!(
+                "Reinicialização: não deu para decidir (sem pasta de módulos legível em /usr/lib/modules ou nome de kernel fora do padrão)\n",
+                "Serviços systemd: `systemctl` não encontrado neste sistema\n",
+                "Pacotes órfãos: nenhum\n",
+            )
+        );
+    }
+
+    #[test]
+    fn health_texto_nao_deixa_controle_passar_em_nenhum_campo() {
+        // O núcleo já valida; o render é a última barreira antes do terminal.
+        let mut falhas = Vec::new();
+        for c in ['\u{1b}', '\u{7}', '\u{7f}', '\u{9b}'] {
+            let saude = Health {
+                failed_units: Some(vec![nodus_core::health::FailedUnit {
+                    name: format!("a{c}b.service"),
+                    sub: format!("fa{c}led"),
+                }]),
+                kernel: nodus_core::health::KernelState::Needed {
+                    running: format!("1{c}0"),
+                    installed: vec![format!("2{c}0")],
+                },
+                orphans: vec![format!("o{c}rfao")],
+            };
+            let texto = render_health(&saude);
+            if texto.chars().any(|ch| ch.is_control() && ch != '\n') {
+                falhas.push(format!("{c:?} chegou ao texto"));
+            }
+            for esperado in ["a?b.service", "(fa?led)", "1?0", "2?0", "o?rfao"] {
+                if !texto.contains(esperado) {
+                    falhas.push(format!("{c:?}: faltou {esperado:?}"));
+                }
+            }
+        }
+        assert!(falhas.is_empty(), "{falhas:?}");
     }
 
     #[test]

@@ -47,6 +47,7 @@ fn main() -> Result<()> {
     match Cli::parse().command {
         Command::Inventory { json } => inventory(json),
         Command::Updates { json } => updates(json),
+        Command::Health { json } => health(json),
         Command::Snapshot { name } => snapshot_command(name),
         Command::Compare { a, b, all, json } => match (a, b) {
             (Some(a), Some(b)) => compare_command(&a, &b, json),
@@ -794,6 +795,32 @@ fn updates(json: bool) -> Result<()> {
     Ok(())
 }
 
+/// Nomes das pastas em `dir` (`/usr/lib/modules`). Pasta ausente ou ilegível dá lista vazia (o
+/// núcleo decide "não deu para decidir"); arquivo, symlink e nome fora de UTF-8 ficam de fora.
+fn module_dir_names(dir: &std::path::Path) -> Vec<String> {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return Vec::new();
+    };
+    entries
+        .filter_map(Result::ok)
+        .filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_dir()))
+        .filter_map(|entry| entry.file_name().into_string().ok())
+        .collect()
+}
+
+fn health(json: bool) -> Result<()> {
+    let kernel = std::fs::read_to_string("/proc/sys/kernel/osrelease")
+        .context("lendo /proc/sys/kernel/osrelease")?;
+    let modules = module_dir_names(std::path::Path::new("/usr/lib/modules"));
+    let health = nodus_core::health::collect_health(&process::RealRunner, &kernel, &modules)?;
+    if json {
+        emit(&format!("{}\n", serde_json::to_string_pretty(&health)?))?;
+    } else {
+        emit(&render::render_health(&health))?;
+    }
+    Ok(())
+}
+
 /// Rótulo padrão: o hostname. Fora da regra do rótulo (maiúsculas, por exemplo), recusa e pede
 /// `--name`, em vez de trocar o nome em silêncio.
 fn default_snapshot_name() -> Result<String> {
@@ -920,5 +947,49 @@ mod hostname_tests {
                 "{ruim:?}: a mensagem deve citar o hostname recusado: {texto}"
             );
         }
+    }
+}
+
+#[cfg(test)]
+mod modules_tests {
+    use super::module_dir_names;
+    use crate::testutil::TmpDir;
+    use std::fs;
+
+    #[test]
+    fn lista_so_as_pastas_e_nao_os_arquivos() {
+        let tmp = TmpDir::novo();
+        fs::create_dir(tmp.path().join("7.3.6-arch1-2")).unwrap();
+        fs::create_dir(tmp.path().join("6.12.5-lts")).unwrap();
+        fs::write(tmp.path().join("6.6.6-arquivo"), "x").unwrap();
+        let mut nomes = module_dir_names(tmp.path());
+        nomes.sort();
+        assert_eq!(nomes, vec!["6.12.5-lts", "7.3.6-arch1-2"]);
+    }
+
+    #[test]
+    fn pasta_vazia_ou_ausente_da_lista_vazia() {
+        let tmp = TmpDir::novo();
+        assert!(module_dir_names(tmp.path()).is_empty());
+        assert!(module_dir_names(&tmp.path().join("nao-existe")).is_empty());
+    }
+
+    #[test]
+    fn symlink_para_pasta_nao_conta() {
+        let tmp = TmpDir::novo();
+        fs::create_dir(tmp.path().join("alvo")).unwrap();
+        fs::create_dir(tmp.path().join("modulos")).unwrap();
+        std::os::unix::fs::symlink(tmp.path().join("alvo"), tmp.path().join("modulos/7.9.9"))
+            .unwrap();
+        assert!(module_dir_names(&tmp.path().join("modulos")).is_empty());
+    }
+
+    #[test]
+    fn nome_fora_de_utf8_fica_de_fora() {
+        use std::os::unix::ffi::OsStrExt;
+        let tmp = TmpDir::novo();
+        fs::create_dir(tmp.path().join(std::ffi::OsStr::from_bytes(b"7.\xff.0"))).unwrap();
+        fs::create_dir(tmp.path().join("7.3.6-arch1-2")).unwrap();
+        assert_eq!(module_dir_names(tmp.path()), vec!["7.3.6-arch1-2"]);
     }
 }
