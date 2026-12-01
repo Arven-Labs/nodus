@@ -11,4 +11,14 @@ Trechos curtos de saída **real**, medidos em 2026-11-12 num Arch Linux (pacman 
 | `checkupdates.txt` | `checkupdates` | Mesmo formato, mas sincroniza uma cópia temporária do banco |
 | `pacman_q_edge.txt` | `pacman -Q` | Epoch (`1:`), `+` e `rc` na versão; `paru` e `kwin-x11` são pacotes "foreign" (`-Qm`) |
 
+### Saúde (`nodusctl health`, ADR 0035)
+
+Medido em 2026-12-01 num Arch Linux (systemd 262.2, pacman 7.x). Unidade criada de propósito no escopo do usuário (`systemd-run --user --unit=nodus-medida /bin/false`) e removida com `reset-failed`; o formato é o mesmo de `systemctl --failed` do sistema.
+
+| Arquivo | Comando | Observação |
+|---|---|---|
+| `systemctl_failed.txt` | `systemctl --failed --plain --no-legend --no-pager` | `unit load active sub descrição`, separados por espaço; a descrição tem espaços e é texto livre (ignorada). Sem unidade falha a saída é **vazia** e o código é 0. Sem `--plain` vem um `●` na frente; `--output=json` também funciona (não usado) |
+
+Medido sem amostra: `pacman -Qdtq` sai com **código 1 e saída vazia** quando não há órfão (a máquina não tinha nenhum); o formato com órfãos (`-q`: um nome por linha, como o `pacman -Qq`) **não foi capturado**. `/usr/lib/modules` tinha só `7.3.6-arch1-2` enquanto `uname -r` dava `7.3.5-arch1-1` (e `pacman -Q linux` dá `7.3.6.arch1-2`, com ponto).
+
 **Lacunas:** a amostra de `flatpak list --app` (medida em 2026-11-12, depois do spike) cobre só uma instalação `--user`; uma instalação de sistema (`system` na última coluna) **não foi medida**. O caso de versão vazia vem dos runtimes, não de um app.

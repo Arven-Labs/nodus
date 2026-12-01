@@ -2,6 +2,7 @@
 
 pub mod compare;
 pub mod dotfiles;
+pub mod health;
 pub mod history;
 pub mod inventory;
 pub mod preset;
