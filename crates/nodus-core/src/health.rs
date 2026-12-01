@@ -177,7 +177,7 @@ pub fn classify_config_file(path: &str) -> Option<ConfigFileKind> {
     let (stem, kind) = if let Some(stem) = name.strip_suffix(".pacnew") {
         (stem, ConfigFileKind::Pacnew)
     } else {
-        (name.strip_suffix(".pacsave")?, ConfigFileKind::Pacsave)
+        (name.strip_suffix(".pacsave")?, ConfigFileKind::Pacnew)
     };
     (!stem.is_empty()).then_some(kind)
 }
