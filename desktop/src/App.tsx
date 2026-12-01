@@ -510,7 +510,6 @@ function useTerminalAction(run: () => Promise<unknown>) {
   const busy = state.status === "running" || state.status === "launched";
 
   async function start() {
-    if (inFlight.current) return;
     inFlight.current = true;
     setState({ status: "running" });
     setCopyFailed(false);
