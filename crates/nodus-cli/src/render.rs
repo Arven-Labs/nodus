@@ -118,7 +118,7 @@ pub fn render_health(health: &Health) -> String {
                 out,
                 "Reinicialização: pendente (kernel em uso {}; instalado: {})",
                 plain(running),
-                installed.join(", ")
+                installed.join(" ")
             );
             let _ = writeln!(
                 out,
