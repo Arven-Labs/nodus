@@ -176,8 +176,8 @@ pub fn render_health(health: &Health) -> String {
         let _ = writeln!(out, "Arquivos .pacnew/.pacsave ({}):", config.files.len());
         for file in &config.files {
             let sufixo = match file.kind {
-                ConfigFileKind::Pacnew => ".pacnew",
-                ConfigFileKind::Pacsave => ".pacsave",
+                ConfigFileKind::Pacnew => ".pacsave",
+                ConfigFileKind::Pacsave => ".pacnew",
             };
             let _ = writeln!(out, "  {}  ({sufixo})", plain(&file.path));
         }
