@@ -144,15 +144,12 @@ pub fn collect_health(
     running_kernel: &str,
     modules_dirs: &[String],
 ) -> Result<Health, InventoryError> {
-    // Sem `systemctl` (sem systemd) é estado normal: `None`. Qualquer outra falha é erro, não
-    // "nenhuma unidade".
+    let orphans = parse_orphans(&run_or_empty(runner, "pacman", &["-Qdtq"], 1)?)?;
     let failed_units = match runner.run("systemctl", &SYSTEMCTL_FAILED) {
         Ok(output) => Some(parse_failed_units(&output)?),
         Err(RunnerError::NotFound { .. }) => None,
         Err(erro) => return Err(erro.into()),
     };
-    // `pacman -Qdtq` sai com 1 e saída vazia quando não há órfão (medido).
-    let orphans = parse_orphans(&run_or_empty(runner, "pacman", &["-Qdtq"], 1)?)?;
     Ok(Health {
         failed_units,
         kernel: kernel_state(running_kernel, modules_dirs),
