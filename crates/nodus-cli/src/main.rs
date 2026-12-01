@@ -798,9 +798,7 @@ fn updates(json: bool) -> Result<()> {
 /// Nomes das pastas em `dir` (`/usr/lib/modules`). Pasta ausente ou ilegível dá lista vazia (o
 /// núcleo decide "não deu para decidir"); arquivo, symlink e nome fora de UTF-8 ficam de fora.
 fn module_dir_names(dir: &std::path::Path) -> Vec<String> {
-    let Ok(entries) = std::fs::read_dir(dir) else {
-        return Vec::new();
-    };
+    let entries = std::fs::read_dir(dir).unwrap();
     entries
         .filter_map(Result::ok)
         .filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_dir()))
