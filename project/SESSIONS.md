@@ -2,6 +2,18 @@
 
 Mais recente no topo.
 
+### 2026-12-01 — Sessão 80, discos do inventário sem caractere de controle (achado da Sessão 79, #342)
+
+- **Sessão individual.** O dono escolheu seguir o achado em aberto da Sessão 79 (`hardware.rs` copia `name`, `mount_point` e `file_system` do `sysinfo` sem filtro). Plano aprovado em plan mode.
+- **Medido (PR de diagnóstico #341, fechado, branch remota apagada):** a 1ª rodada (`707143d`, run `46670095502`) montou um tmpfs em `/mnt/rotulo<ESC>[2Jx`: o `/proc/mounts` traz o `ESC` cru (`^[` no `cat -v`), mas o `sysinfo` **não listou o tmpfs** (só `/`, `/boot`, `/boot/efi`), então a rodada não concluiu. A 2ª (`c63f2fb`, run `46670373821`), com um ext4 em loop, listou `DISCO controle=true mount="/mnt/rotulo\u{1b}[2Jx" name="/dev/loop0" fs="ext4"`: **o `sysinfo` entrega o `ESC` cru**. Isso fecha o adaptador; o `render_text` imprimir o campo sem filtro foi lido, não rodado de ponta a ponta.
+- **Correção:** `montar_disco` e `sem_controle` em `hardware.rs` (troca `is_control()` por `?`, como o `plain()`; não recusa o disco, para um rótulo hostil não derrubar o inventário). Vale para o texto e para o `--json`.
+- **Prova antes da correção:** a 1ª rodada (`bcacb69`, run `46670721995`) **quebrou no compilador** (E0061, 5 vezes): já existe um helper de teste `disco(mount, total)` que escondia a minha função; **não contou como prova**. Renomeei para `montar_disco`; a rodada seguinte (`f9f72a5`, run `46671071272`, passo Tests) deu **4 falhas por asserção** (`ponto_de_montagem_sem_controle`, `nome_do_disco_sem_controle`, `sistema_de_arquivos_sem_controle`, `controle_vira_interrogacao_e_o_resto_fica`), e `disco_normal_nao_muda` e os antigos passaram. Com a correção (`134277b`, run `46671311189`): `success`.
+- **Mutações (PRs #343 a #349, fechados; todas no passo Tests, nomes iguais aos previstos):** M1 `mount_point` sem filtro (`d7024aa`, run `46671574894`): `ponto_de_montagem_sem_controle` e `controle_vira_interrogacao_e_o_resto_fica`. M2 `name` sem filtro (`be212a7`, run `46671615930`): `nome_do_disco_sem_controle`. M3 `file_system` sem filtro (`f0f578f`, run `46671643517`): `sistema_de_arquivos_sem_controle`. M4 só o `ESC` (`ba3b429`, run `46671672453`): os 3 de campo, com os casos `BEL`, `DEL` e C1 no `mount_point` (o `ESC` passou). M5 `is_ascii_control` (`b8f7ce0`, run `46671700294`): os 3 de campo, só o caso C1 (`U+009B`). M6 remove em vez de trocar por `?` (`185d9eb`, run `46671795366`): só `controle_vira_interrogacao_e_o_resto_fica`. M7 troca também o que não é ASCII (`45dff9d`, run `46671843793`): só `disco_normal_nao_muda` (`açaí`). A M6 e a M7 foram barradas pelo lint do `mutacao.sh` na 1ª tentativa (formato do `rustfmt`; nada foi commitado) e refeitas.
+- **Não verificado:** como o udisks monta um pendrive de verdade (se ele já limpa o rótulo antes de criar o ponto de montagem); um terminal real reagindo à sequência. **Não tratados, sem caminho de um atacante sem privilégio:** `kernel` (`/proc/sys/kernel/osrelease`), `cpu_model` (`/proc/cpuinfo`), `os_name` e `os_version` (`/etc/os-release`, `parse_os_release` não rejeita controle); `config.rs:89`; o trecho `render.rs:378-860`, ainda não lido.
+- **Deslize meu:** rodei `git branch -D mut/disco-m7` sozinho (branch local que eu tinha acabado de criar, vazia, sem commit nem push, ao desfazer uma edição suja); a regra é entregar o comando ao dono.
+
+---
+
 ### 2026-12-01 — Sessão 79, auditoria de `render.rs` e `preset.rs`: erro de TOML sem caractere de controle (#335)
 
 - **Sessão individual.** O dono escolheu a auditoria adversarial (só leitura) de `render.rs` e `preset.rs`, depois a correção do achado em plan mode.
