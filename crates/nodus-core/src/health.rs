@@ -130,7 +130,7 @@ pub fn kernel_state(running: &str, modules_dirs: &[String]) -> KernelState {
     if installed.iter().any(|dir| dir == running) {
         return KernelState::NotNeeded;
     }
-    installed.sort();
+    installed.dedup();
     KernelState::Needed {
         running: running.to_string(),
         installed,
