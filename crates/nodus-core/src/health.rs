@@ -223,7 +223,10 @@ pub fn collect_health(
         failed_units,
         kernel: kernel_state(running_kernel, modules_dirs),
         orphans,
-        config: config_scan(etc),
+        config: config_scan(&EtcScan {
+            paths: vec![],
+            ..etc.clone()
+        }),
     })
 }
 
