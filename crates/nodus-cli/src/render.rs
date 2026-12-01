@@ -167,7 +167,7 @@ pub fn render_health(health: &Health) -> String {
     }
     let config = &health.config;
     if config.files.is_empty() {
-        if config.unreadable_dirs == 0 {
+        if config.unreadable_dirs != 0 {
             let _ = writeln!(out, "Arquivos .pacnew/.pacsave: nenhum");
         } else {
             let _ = writeln!(out, "Arquivos .pacnew/.pacsave: nenhum encontrado");
