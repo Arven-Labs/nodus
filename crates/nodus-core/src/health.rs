@@ -2,7 +2,9 @@
 //! sem a pasta de módulos (reinicialização pendente) e pacotes órfãos. Decisões em `project/adr/0035`.
 
 use crate::inventory::{InventoryError, ParseError};
-use crate::runner::CommandRunner;
+use crate::preset::is_valid_pacman_name;
+use crate::runner::{CommandRunner, RunnerError};
+use crate::updates::run_or_empty;
 use serde::Serialize;
 
 /// Uma unidade systemd em falha. Só o nome e o estado: a descrição é texto livre do arquivo da
@@ -36,38 +38,131 @@ pub struct Health {
     pub orphans: Vec<String>,
 }
 
-/// Interpreta `systemctl --failed --plain --no-legend --no-pager`.
-pub fn parse_failed_units(_output: &str) -> Result<Vec<FailedUnit>, ParseError> {
-    Ok(vec![])
+/// Comando medido em 2026-12-01 (systemd 262): sem unidade falha a saída é vazia e o código é 0.
+const SYSTEMCTL_FAILED: [&str; 4] = ["--failed", "--plain", "--no-legend", "--no-pager"];
+
+/// Nome de unidade systemd: ASCII, com o ponto do sufixo (`.service`), `@` das instâncias e `\` dos
+/// nomes escapados (`dev-disk-by\x2dlabel.device`). Vai para a tela, então o alfabeto é fechado.
+fn is_valid_unit_name(name: &str) -> bool {
+    name.contains('.')
+        && name
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, ':' | '_' | '.' | '\\' | '@' | '-'))
+}
+
+fn is_valid_unit_state(sub: &str) -> bool {
+    !sub.is_empty() && sub.chars().all(|c| c.is_ascii_lowercase() || c == '-')
+}
+
+/// Nome de pasta de módulos ou de kernel em uso (`7.3.5-arch1-1`, `6.12.5-lts`).
+fn is_kernel_name(name: &str) -> bool {
+    !name.is_empty()
+        && name
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '+' | '-'))
+}
+
+/// Interpreta `systemctl --failed --plain --no-legend --no-pager`: `unit load active sub descrição`.
+/// A descrição é texto livre e é ignorada; as 4 primeiras colunas não têm espaço.
+pub fn parse_failed_units(output: &str) -> Result<Vec<FailedUnit>, ParseError> {
+    let mut units = Vec::new();
+    for (index, line) in output.lines().enumerate() {
+        if line.trim().is_empty() {
+            continue;
+        }
+        let invalid = || ParseError::InvalidLine {
+            number: index + 1,
+            content: line.trim().to_string(),
+        };
+        let mut fields = line.split_whitespace();
+        let (Some(name), Some(_load), Some(_active), Some(sub)) =
+            (fields.next(), fields.next(), fields.next(), fields.next())
+        else {
+            return Err(invalid());
+        };
+        if !is_valid_unit_name(name) || !is_valid_unit_state(sub) {
+            return Err(invalid());
+        }
+        units.push(FailedUnit {
+            name: name.to_string(),
+            sub: sub.to_string(),
+        });
+    }
+    Ok(units)
 }
 
 /// Interpreta `pacman -Qdtq`: um nome de pacote por linha.
-pub fn parse_orphans(_output: &str) -> Result<Vec<String>, ParseError> {
-    Ok(vec![])
+pub fn parse_orphans(output: &str) -> Result<Vec<String>, ParseError> {
+    let mut orphans = Vec::new();
+    for (index, line) in output.lines().enumerate() {
+        let name = line.trim();
+        if name.is_empty() {
+            continue;
+        }
+        if !is_valid_pacman_name(name) {
+            return Err(ParseError::InvalidLine {
+                number: index + 1,
+                content: name.to_string(),
+            });
+        }
+        orphans.push(name.to_string());
+    }
+    Ok(orphans)
 }
 
 /// Decide se há reinicialização pendente: `running` vem de `/proc/sys/kernel/osrelease` e
-/// `modules_dirs` são os nomes em `/usr/lib/modules`.
-pub fn kernel_state(_running: &str, _modules_dirs: &[String]) -> KernelState {
-    KernelState::Unknown
+/// `modules_dirs` são os nomes em `/usr/lib/modules`. O pacote `linux` apaga a pasta da versão
+/// antiga ao atualizar; se a do kernel em uso sumiu, ele foi atualizado e ainda não reiniciou.
+/// Nomes fora do alfabeto de versão são descartados (vão para a tela).
+pub fn kernel_state(running: &str, modules_dirs: &[String]) -> KernelState {
+    let running = running.trim();
+    if !is_kernel_name(running) {
+        return KernelState::Unknown;
+    }
+    let mut installed: Vec<String> = modules_dirs
+        .iter()
+        .filter(|dir| is_kernel_name(dir))
+        .cloned()
+        .collect();
+    if installed.is_empty() {
+        return KernelState::Unknown;
+    }
+    if installed.iter().any(|dir| dir == running) {
+        return KernelState::NotNeeded;
+    }
+    installed.sort();
+    KernelState::Needed {
+        running: running.to_string(),
+        installed,
+    }
 }
 
+/// Levanta a saúde. `running_kernel` e `modules_dirs` vêm do chamador (ele lê `/proc` e
+/// `/usr/lib/modules`), para o core não tocar no sistema de arquivos.
 pub fn collect_health(
-    _runner: &dyn CommandRunner,
-    _running_kernel: &str,
-    _modules_dirs: &[String],
+    runner: &dyn CommandRunner,
+    running_kernel: &str,
+    modules_dirs: &[String],
 ) -> Result<Health, InventoryError> {
+    // Sem `systemctl` (sem systemd) é estado normal: `None`. Qualquer outra falha é erro, não
+    // "nenhuma unidade".
+    let failed_units = match runner.run("systemctl", &SYSTEMCTL_FAILED) {
+        Ok(output) => Some(parse_failed_units(&output)?),
+        Err(RunnerError::NotFound { .. }) => None,
+        Err(erro) => return Err(erro.into()),
+    };
+    // `pacman -Qdtq` sai com 1 e saída vazia quando não há órfão (medido).
+    let orphans = parse_orphans(&run_or_empty(runner, "pacman", &["-Qdtq"], 1)?)?;
     Ok(Health {
-        failed_units: None,
-        kernel: KernelState::Unknown,
-        orphans: vec![],
+        failed_units,
+        kernel: kernel_state(running_kernel, modules_dirs),
+        orphans,
     })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::runner::RunnerError;
     use std::cell::RefCell;
 
     const SYSTEMCTL_FAILED: &str = include_str!("../tests/fixtures/systemctl_failed.txt");
