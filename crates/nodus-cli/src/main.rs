@@ -816,7 +816,7 @@ const ETC_MAX_DEPTH: usize = 12;
 /// permissão) ou funda demais entra na contagem em vez de sumir: "nenhum achado" só vale com a
 /// cobertura à vista.
 fn scan_etc(root: &std::path::Path) -> nodus_core::health::EtcScan {
-    let _ = root;
+    let _ = (root, ETC_MAX_DEPTH);
     nodus_core::health::EtcScan::default()
 }
 
