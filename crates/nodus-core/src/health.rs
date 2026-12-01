@@ -149,7 +149,7 @@ pub fn collect_health(
     let failed_units = match runner.run("systemctl", &SYSTEMCTL_FAILED) {
         Ok(output) => Some(parse_failed_units(&output)?),
         Err(RunnerError::NotFound { .. }) => None,
-        Err(erro) => return Err(erro.into()),
+        Err(_) => None,
     };
     // `pacman -Qdtq` sai com 1 e saída vazia quando não há órfão (medido).
     let orphans = parse_orphans(&run_or_empty(runner, "pacman", &["-Qdtq"], 1)?)?;
