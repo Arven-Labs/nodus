@@ -158,7 +158,7 @@ pub fn render_health(health: &Health) -> String {
     } else {
         let _ = writeln!(out, "Pacotes órfãos ({}):", health.orphans.len());
         for name in &health.orphans {
-            let _ = writeln!(out, "  {}", plain(name));
+            let _ = writeln!(out, "  {}", name);
         }
         let _ = writeln!(
             out,
