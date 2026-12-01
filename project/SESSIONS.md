@@ -2,6 +2,16 @@
 
 Mais recente no topo.
 
+### 2026-12-01 — Sessão 74, abertura e correção do registro da Fase 2 (só docs)
+
+- **Sessão individual.** O dono pediu uma recomendação de código; li o `ROADMAP.md` inteiro e conferi no código os itens "não verificados" da Fase 2.
+- **Achado:** `suggest --machine`, hostname com maiúsculas, o `--json` do `status` e o `snapshot` sem HOME **já têm teste** (nomes e linhas no ROADMAP). O registro dizia "não verificado" porque ninguém os viu no Arch real, não por falta de teste. Não rodei mutação nesses testes; li só os nomes e os trechos citados, não os corpos inteiros.
+- **Mudou:** só as três frases do `ROADMAP.md` (fatias 3, 6 e 8), que agora separam "não visto no Arch real" de "tem teste". Nada de código.
+- **Não verificado:** a GUI dessas fatias, `compare` entre duas máquinas reais, e `status` com o acrescentado em dia por nome (não procurei teste para esse). A linha da Fase 1.5 do ROADMAP ("as abas Repositórios, Dotfiles e Atualizações ainda não foram vistas na janela real") parece defasada, mas não a corrigi porque não confirmei o estado real.
+- **Em aberto com o dono:** o que abre depois do recorte da Fase 2 (conversa seguinte).
+
+---
+
 ### 2026-12-01 — Sessão 73, R11: a trava `inFlight` do `useTerminalAction` tem prova (#325)
 
 - **Sessão individual**, plan mode. O dono quis seguir em código no nodus e reabriu o R11 (a Sessão 60 o deixara como "provável mutante equivalente, hipótese minha, não provada").
