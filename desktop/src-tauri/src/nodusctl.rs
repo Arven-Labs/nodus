@@ -120,9 +120,8 @@ impl Allowed {
             | Self::PresetPlan
             | Self::PresetSuggest
             | Self::PresetStatus
-            | Self::CompareAll
-            | Self::Health => DEFAULT_TIMEOUT,
-            Self::Updates => NETWORK_TIMEOUT,
+            | Self::CompareAll => DEFAULT_TIMEOUT,
+            Self::Updates | Self::Health => NETWORK_TIMEOUT,
         }
     }
 }
