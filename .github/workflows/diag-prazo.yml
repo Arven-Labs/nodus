@@ -1,0 +1,27 @@
+name: Diag prazo do terminal
+
+# DESCARTÁVEL (P-20, ADR 0034): mede o que sobra depois do `kill` do `script`. Não vai para a main.
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  diag:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: ps antes
+        run: ps -eo pid,ppid,pgid,stat,cmd | grep -E 'PID|sleep|script' | grep -v grep
+      - name: programa mudo
+        run: timeout 120 cargo test --locked -p nodus-cli --test diag_prazo diag_programa_mudo -- --ignored --nocapture --exact
+      - name: descendente que ignora SIGHUP
+        if: always()
+        run: timeout 120 cargo test --locked -p nodus-cli --test diag_prazo diag_descendente_que_ignora_sighup -- --ignored --nocapture --exact
+      - name: ps depois
+        if: always()
+        run: ps -eo pid,ppid,pgid,stat,cmd | grep -E 'PID|sleep|script' | grep -v grep
