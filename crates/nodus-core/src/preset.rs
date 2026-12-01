@@ -196,7 +196,7 @@ pub fn parse_preset(input: &str) -> Result<Preset, PresetError> {
 }
 
 pub fn parse_preset_file(input: &str) -> Result<PresetFile, PresetError> {
-    let raw: RawPreset = toml::from_str(input).map_err(|e| PresetError::Toml(e.to_string()))?;
+    let raw: RawPreset = toml::from_str(input).map_err(|e| toml_error(&e))?;
     if raw.version != FORMAT_VERSION {
         return Err(PresetError::UnsupportedVersion(raw.version));
     }
@@ -258,6 +258,19 @@ pub fn parse_preset_file(input: &str) -> Result<PresetFile, PresetError> {
         },
         machines,
     })
+}
+
+/// A mensagem do `toml` copia a linha do arquivo, e o arquivo pode vir de outra máquina: um `ESC` ali
+/// chegaria ao terminal de quem lê o erro. Fica o `\n` (a mensagem tem várias linhas); o `\r` sai (um
+/// arquivo CRLF o deixa no fim de cada linha); o resto de `is_control` vira `?`.
+fn toml_error(erro: &toml::de::Error) -> PresetError {
+    let texto = erro
+        .to_string()
+        .chars()
+        .filter(|c| *c != '\r')
+        .map(|c| if c.is_control() && c != '\n' { '?' } else { c })
+        .collect();
+    PresetError::Toml(texto)
 }
 
 fn validate(
@@ -330,7 +343,7 @@ pub fn add_to_preset(
         return Ok(text.to_string());
     }
 
-    let raw: SpannedPreset = toml::from_str(text).map_err(|e| PresetError::Toml(e.to_string()))?;
+    let raw: SpannedPreset = toml::from_str(text).map_err(|e| toml_error(&e))?;
     let eol = if text.contains("\r\n") { "\r\n" } else { "\n" };
     let mut edits: Vec<(usize, String)> = Vec::new();
     let mut appended = String::new();
