@@ -179,7 +179,7 @@ pub fn render_health(health: &Health) -> String {
                 ConfigFileKind::Pacnew => ".pacnew",
                 ConfigFileKind::Pacsave => ".pacsave",
             };
-            let _ = writeln!(out, "  {}  ({sufixo})", plain(&file.path));
+            let _ = writeln!(out, "  {}  ({sufixo})", file.path);
         }
         if config
             .files
