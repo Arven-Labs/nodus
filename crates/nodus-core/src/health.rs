@@ -115,7 +115,7 @@ pub fn parse_orphans(output: &str) -> Result<Vec<String>, ParseError> {
 /// antiga ao atualizar; se a do kernel em uso sumiu, ele foi atualizado e ainda não reiniciou.
 /// Nomes fora do alfabeto de versão são descartados (vão para a tela).
 pub fn kernel_state(running: &str, modules_dirs: &[String]) -> KernelState {
-    let running = running.trim();
+    let running = running.trim_start();
     if !is_kernel_name(running) {
         return KernelState::Unknown;
     }
