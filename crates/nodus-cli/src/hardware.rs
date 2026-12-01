@@ -35,7 +35,7 @@ pub fn read_hardware() -> Result<HardwareInfo> {
 /// o `plain()` do `render.rs`; não recusa o disco, para um rótulo hostil não derrubar o inventário.
 fn montar_disco(name: &str, mount_point: &str, file_system: &str, total_bytes: u64) -> Disk {
     Disk {
-        name: sem_controle(name),
+        name: name.to_string(),
         mount_point: sem_controle(mount_point),
         file_system: sem_controle(file_system),
         total_bytes,
