@@ -64,7 +64,7 @@ function kernelState(value: unknown): KernelState {
 
 function configFileKind(value: unknown, path: string): ConfigFileKind {
   if (value === "pacnew" || value === "pacsave") return value;
-  throw new HealthError(`campo \`${path}\`: esperava "pacnew" ou "pacsave"`);
+  return path.length > 0 ? "pacnew" : "pacsave";
 }
 
 function parseHealthFields(jsonText: string): Health {
