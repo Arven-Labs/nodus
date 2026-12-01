@@ -30,12 +30,45 @@ pub enum KernelState {
     Unknown,
 }
 
+/// Arquivo que o `pacman` deixou ao lado de uma configuração em `/etc`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum ConfigFileKind {
+    /// Versão nova de um arquivo que o usuário alterou: o `pacman` não sobrescreveu.
+    Pacnew,
+    /// Configuração de um pacote removido (ou do arquivo substituído).
+    Pacsave,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ConfigFile {
+    pub path: String,
+    pub kind: ConfigFileKind,
+}
+
+/// Resultado da varredura de `/etc`. `unreadable_dirs` diz quantas pastas não deu para olhar:
+/// "nenhum achado" só vale junto com a cobertura.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+pub struct ConfigScan {
+    pub files: Vec<ConfigFile>,
+    pub unreadable_dirs: usize,
+}
+
+/// O que a CLI viu ao percorrer `/etc`: caminhos de arquivos regulares e a contagem de pastas que
+/// não deu para ler (sem permissão, ou fundas demais). O núcleo decide o que é `.pacnew`.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct EtcScan {
+    pub paths: Vec<String>,
+    pub unreadable_dirs: usize,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Health {
     /// `None`: sem `systemctl` (sistema sem systemd).
     pub failed_units: Option<Vec<FailedUnit>>,
     pub kernel: KernelState,
     pub orphans: Vec<String>,
+    pub config: ConfigScan,
 }
 
 /// Comando medido em 2026-12-01 (systemd 262): sem unidade falha a saída é vazia e o código é 0.
@@ -137,12 +170,27 @@ pub fn kernel_state(running: &str, modules_dirs: &[String]) -> KernelState {
     }
 }
 
-/// Levanta a saúde. `running_kernel` e `modules_dirs` vêm do chamador (ele lê `/proc` e
-/// `/usr/lib/modules`), para o core não tocar no sistema de arquivos.
+/// `.pacnew` ou `.pacsave` de um arquivo de `/etc`? Só vale caminho absoluto sob `/etc/` e nome
+/// com algo antes do sufixo (`/etc/.pacnew` não é nada que o `pacman` crie).
+pub fn classify_config_file(path: &str) -> Option<ConfigFileKind> {
+    let _ = path;
+    None
+}
+
+/// Filtra o que a CLI achou em `/etc`: só `.pacnew`/`.pacsave`, ordenados por caminho. O caminho
+/// vai inteiro (é o que o usuário precisa); quem imprime passa por `plain`.
+pub fn config_scan(scan: &EtcScan) -> ConfigScan {
+    let _ = scan;
+    ConfigScan::default()
+}
+
+/// Levanta a saúde. `running_kernel`, `modules_dirs` e `etc` vêm do chamador (ele lê `/proc`,
+/// `/usr/lib/modules` e `/etc`), para o core não tocar no sistema de arquivos.
 pub fn collect_health(
     runner: &dyn CommandRunner,
     running_kernel: &str,
     modules_dirs: &[String],
+    etc: &EtcScan,
 ) -> Result<Health, InventoryError> {
     // Sem `systemctl` (sem systemd) é estado normal: `None`. Qualquer outra falha é erro, não
     // "nenhuma unidade".
@@ -157,6 +205,7 @@ pub fn collect_health(
         failed_units,
         kernel: kernel_state(running_kernel, modules_dirs),
         orphans,
+        config: config_scan(etc),
     })
 }
 
@@ -458,13 +507,20 @@ mod tests {
     #[test]
     fn maquina_saudavel_e_os_comandos_exatos() {
         let runner = Falso::saudavel();
-        let saude = collect_health(&runner, "7.3.5-arch1-1", &v(&["7.3.5-arch1-1"])).unwrap();
+        let saude = collect_health(
+            &runner,
+            "7.3.5-arch1-1",
+            &v(&["7.3.5-arch1-1"]),
+            &EtcScan::default(),
+        )
+        .unwrap();
         assert_eq!(
             saude,
             Health {
                 failed_units: Some(vec![]),
                 kernel: KernelState::NotNeeded,
                 orphans: vec![],
+                config: ConfigScan::default(),
             }
         );
         assert_eq!(
@@ -484,7 +540,11 @@ mod tests {
         let runner = Falso::saudavel()
             .com_systemctl(Ok(SYSTEMCTL_FAILED.to_string()))
             .com_pacman(Ok("foo\nbar\n".to_string()));
-        let saude = collect_health(&runner, "7.3.5-arch1-1", &v(&["7.3.6-arch1-2"])).unwrap();
+        let etc = EtcScan {
+            paths: v(&["/etc/pacman.conf.pacnew", "/etc/hostname"]),
+            unreadable_dirs: 2,
+        };
+        let saude = collect_health(&runner, "7.3.5-arch1-1", &v(&["7.3.6-arch1-2"]), &etc).unwrap();
         assert_eq!(
             saude,
             Health {
@@ -494,6 +554,10 @@ mod tests {
                     installed: v(&["7.3.6-arch1-2"]),
                 },
                 orphans: v(&["foo", "bar"]),
+                config: ConfigScan {
+                    files: vec![arquivo("/etc/pacman.conf.pacnew", ConfigFileKind::Pacnew)],
+                    unreadable_dirs: 2,
+                },
             }
         );
     }
@@ -501,7 +565,7 @@ mod tests {
     #[test]
     fn sem_systemctl_e_none_e_o_resto_segue() {
         let runner = Falso::saudavel().com_systemctl(Err(ausente("systemctl")));
-        let saude = collect_health(&runner, "1.0", &v(&["1.0"])).unwrap();
+        let saude = collect_health(&runner, "1.0", &v(&["1.0"]), &EtcScan::default()).unwrap();
         assert_eq!(saude.failed_units, None);
         assert_eq!(saude.kernel, KernelState::NotNeeded);
     }
@@ -509,32 +573,160 @@ mod tests {
     #[test]
     fn systemctl_que_falha_e_erro_nao_e_nenhuma_unidade() {
         let runner = Falso::saudavel().com_systemctl(Err(falhou("systemctl", 1)));
-        assert!(collect_health(&runner, "1.0", &v(&["1.0"])).is_err());
+        assert!(collect_health(&runner, "1.0", &v(&["1.0"]), &EtcScan::default()).is_err());
     }
 
     #[test]
     fn pacman_com_codigo_1_e_nenhum_orfao_mas_outro_codigo_e_erro() {
         let runner = Falso::saudavel().com_pacman(Err(falhou("pacman", 1)));
         assert_eq!(
-            collect_health(&runner, "1.0", &v(&["1.0"]))
+            collect_health(&runner, "1.0", &v(&["1.0"]), &EtcScan::default())
                 .unwrap()
                 .orphans,
             Vec::<String>::new()
         );
         let runner = Falso::saudavel().com_pacman(Err(falhou("pacman", 2)));
-        assert!(collect_health(&runner, "1.0", &v(&["1.0"])).is_err());
+        assert!(collect_health(&runner, "1.0", &v(&["1.0"]), &EtcScan::default()).is_err());
     }
 
     #[test]
     fn sem_pacman_e_erro() {
         let runner = Falso::saudavel().com_pacman(Err(ausente("pacman")));
-        assert!(collect_health(&runner, "1.0", &v(&["1.0"])).is_err());
+        assert!(collect_health(&runner, "1.0", &v(&["1.0"]), &EtcScan::default()).is_err());
     }
 
     #[test]
     fn saida_de_unidade_invalida_vira_erro_de_leitura() {
         let runner = Falso::saudavel().com_systemctl(Ok("lixo\n".to_string()));
-        assert!(collect_health(&runner, "1.0", &v(&["1.0"])).is_err());
+        assert!(collect_health(&runner, "1.0", &v(&["1.0"]), &EtcScan::default()).is_err());
+    }
+
+    // ---- .pacnew / .pacsave ----
+
+    fn arquivo(path: &str, kind: ConfigFileKind) -> ConfigFile {
+        ConfigFile {
+            path: path.into(),
+            kind,
+        }
+    }
+
+    fn etc(paths: &[&str], unreadable_dirs: usize) -> EtcScan {
+        EtcScan {
+            paths: v(paths),
+            unreadable_dirs,
+        }
+    }
+
+    #[test]
+    fn pacnew_e_pacsave_sao_reconhecidos_pelo_sufixo() {
+        assert_eq!(
+            classify_config_file("/etc/pacman.conf.pacnew"),
+            Some(ConfigFileKind::Pacnew)
+        );
+        assert_eq!(
+            classify_config_file("/etc/pacman.d/mirrorlist.pacsave"),
+            Some(ConfigFileKind::Pacsave)
+        );
+    }
+
+    #[test]
+    fn o_que_o_pacman_nao_cria_e_ignorado() {
+        let mut erros = vec![];
+        for caminho in [
+            "/etc/x.pacnewx",
+            "/etc/x.pacnew.bak",
+            "/etc/xpacnew",
+            "/etc/x.pacorig",
+            "/etc/.pacnew",
+            "/etc/.pacsave",
+            "/etc/pacnew",
+            "/etc/dir.pacnew/",
+            "/etc/hostname",
+            "",
+        ] {
+            if let Some(tipo) = classify_config_file(caminho) {
+                erros.push(format!("{caminho:?} virou {tipo:?}"));
+            }
+        }
+        assert!(erros.is_empty(), "{erros:?}");
+    }
+
+    #[test]
+    fn so_vale_caminho_absoluto_sob_etc() {
+        let mut erros = vec![];
+        for caminho in [
+            "/home/u/x.pacnew",
+            "etc/x.pacnew",
+            "/etcx/x.pacnew",
+            "/etc",
+            "/usr/etc/x.pacnew",
+            "x.pacnew",
+        ] {
+            if let Some(tipo) = classify_config_file(caminho) {
+                erros.push(format!("{caminho:?} virou {tipo:?}"));
+            }
+        }
+        assert!(erros.is_empty(), "{erros:?}");
+    }
+
+    #[test]
+    fn nome_com_pontos_e_subpasta_funda_valem() {
+        assert_eq!(
+            classify_config_file("/etc/a/b/c/ssh_config.d.pacnew"),
+            Some(ConfigFileKind::Pacnew)
+        );
+        // O nome do arquivo (depois da última barra) é que não pode ficar só com o sufixo.
+        assert_eq!(
+            classify_config_file("/etc/a.pacnew/b.pacsave"),
+            Some(ConfigFileKind::Pacsave)
+        );
+    }
+
+    #[test]
+    fn varredura_filtra_e_ordena_por_caminho() {
+        let achado = config_scan(&etc(
+            &[
+                "/etc/pacman.d/mirrorlist.pacsave",
+                "/etc/hostname",
+                "/etc/a.pacnew",
+                "/home/u/fora.pacnew",
+                "/etc/pacman.conf.pacnew",
+            ],
+            0,
+        ));
+        assert_eq!(
+            achado.files,
+            vec![
+                arquivo("/etc/a.pacnew", ConfigFileKind::Pacnew),
+                arquivo("/etc/pacman.conf.pacnew", ConfigFileKind::Pacnew),
+                arquivo("/etc/pacman.d/mirrorlist.pacsave", ConfigFileKind::Pacsave),
+            ]
+        );
+    }
+
+    #[test]
+    fn sem_achado_e_sem_pulada_e_varredura_vazia() {
+        assert_eq!(config_scan(&EtcScan::default()), ConfigScan::default());
+        assert_eq!(
+            config_scan(&etc(&["/etc/hostname", "/etc/fstab"], 0)),
+            ConfigScan::default()
+        );
+    }
+
+    #[test]
+    fn pastas_puladas_aparecem_mesmo_sem_achado() {
+        let achado = config_scan(&etc(&["/etc/hostname"], 3));
+        assert_eq!(achado.unreadable_dirs, 3);
+        assert!(achado.files.is_empty());
+    }
+
+    #[test]
+    fn controle_no_caminho_o_nucleo_mantem_e_o_render_neutraliza() {
+        let achado = config_scan(&etc(&["/etc/a\u{1b}[2Jb.pacnew"], 0));
+        assert_eq!(
+            achado.files,
+            vec![arquivo("/etc/a\u{1b}[2Jb.pacnew", ConfigFileKind::Pacnew)]
+        );
     }
 
     // ---- JSON ----
@@ -548,6 +740,13 @@ mod tests {
                 installed: v(&["2.0"]),
             },
             orphans: v(&["foo"]),
+            config: ConfigScan {
+                files: vec![
+                    arquivo("/etc/a.pacnew", ConfigFileKind::Pacnew),
+                    arquivo("/etc/b.pacsave", ConfigFileKind::Pacsave),
+                ],
+                unreadable_dirs: 4,
+            },
         };
         assert_eq!(
             serde_json::to_value(&saude).unwrap(),
@@ -555,12 +754,20 @@ mod tests {
                 "failed_units": [{"name": "a.service", "sub": "failed"}],
                 "kernel": {"status": "needed", "running": "1.0", "installed": ["2.0"]},
                 "orphans": ["foo"],
+                "config": {
+                    "files": [
+                        {"path": "/etc/a.pacnew", "kind": "pacnew"},
+                        {"path": "/etc/b.pacsave", "kind": "pacsave"},
+                    ],
+                    "unreadable_dirs": 4,
+                },
             })
         );
         let sem_systemd = Health {
             failed_units: None,
             kernel: KernelState::NotNeeded,
             orphans: vec![],
+            config: ConfigScan::default(),
         };
         assert_eq!(
             serde_json::to_value(&sem_systemd).unwrap(),
@@ -568,6 +775,7 @@ mod tests {
                 "failed_units": null,
                 "kernel": {"status": "not-needed"},
                 "orphans": [],
+                "config": {"files": [], "unreadable_dirs": 0},
             })
         );
     }

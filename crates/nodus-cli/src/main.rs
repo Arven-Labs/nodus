@@ -812,7 +812,9 @@ fn health(json: bool) -> Result<()> {
     let kernel = std::fs::read_to_string("/proc/sys/kernel/osrelease")
         .context("lendo /proc/sys/kernel/osrelease")?;
     let modules = module_dir_names(std::path::Path::new("/usr/lib/modules"));
-    let health = nodus_core::health::collect_health(&process::RealRunner, &kernel, &modules)?;
+    // A varredura de /etc entra no PR 2; aqui o resultado é sempre vazio.
+    let etc = nodus_core::health::EtcScan::default();
+    let health = nodus_core::health::collect_health(&process::RealRunner, &kernel, &modules, &etc)?;
     if json {
         emit(&format!("{}\n", serde_json::to_string_pretty(&health)?))?;
     } else {

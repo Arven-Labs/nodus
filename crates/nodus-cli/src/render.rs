@@ -1368,6 +1368,7 @@ Informe a pasta: `nodusctl workspace <pasta>` ou a variável NODUS_WORKSPACE.\n"
             failed_units: Some(vec![]),
             kernel: nodus_core::health::KernelState::NotNeeded,
             orphans: vec![],
+            config: nodus_core::health::ConfigScan::default(),
         };
         assert_eq!(
             render_health(&saude),
@@ -1388,6 +1389,7 @@ Informe a pasta: `nodusctl workspace <pasta>` ou a variável NODUS_WORKSPACE.\n"
                 installed: lista(&["6.12.5-lts", "7.3.6-arch1-2"]),
             },
             orphans: lista(&["foo", "bar"]),
+            config: nodus_core::health::ConfigScan::default(),
         };
         assert_eq!(
             render_health(&saude),
@@ -1412,6 +1414,7 @@ Informe a pasta: `nodusctl workspace <pasta>` ou a variável NODUS_WORKSPACE.\n"
             failed_units: None,
             kernel: nodus_core::health::KernelState::Unknown,
             orphans: vec![],
+            config: nodus_core::health::ConfigScan::default(),
         };
         assert_eq!(
             render_health(&saude),
@@ -1438,6 +1441,7 @@ Informe a pasta: `nodusctl workspace <pasta>` ou a variável NODUS_WORKSPACE.\n"
                     installed: vec![format!("2{c}0")],
                 },
                 orphans: vec![format!("o{c}rfao")],
+                config: nodus_core::health::ConfigScan::default(),
             };
             let texto = render_health(&saude);
             if texto.chars().any(|ch| ch.is_control() && ch != '\n') {
