@@ -2,6 +2,14 @@
 
 Mais recente no topo.
 
+### 2026-12-01 — Sessão 73, R11: a trava `inFlight` do `useTerminalAction` tem prova (#325)
+
+- **Sessão individual**, plan mode. O dono quis seguir em código no nodus e reabriu o R11 (a Sessão 60 o deixara como "provável mutante equivalente, hipótese minha, não provada").
+- **Teste novo (#325, `desktop/e2e/repos-sync-action.test.mjs`):** `dois cliques na mesma tarefa abrem uma janela só`. O `dblclick` do Playwright separa os dois cliques em tarefas diferentes, então os 8 testes "clique duplo abre uma janela só" nunca exercitaram a trava; aqui os dois `click()` saem no mesmo `evaluate`, sem `await` entre eles. CI verde no SHA `2382d81` (run `CI Desktop` `46560394785`; o teste `✔`, e2e 248, 0 falhas; eram 247).
+- **Mutação (PR rascunho #326, fechado, branch apagada):** apagar só `if (inFlight.current) return;` (`App.tsx:513`), SHA `7e422bb`, run `46560717676`. Caiu no passo **e2e** (tsc, build e os 114 unitários passaram), **só o teste novo**: `2 !== 1` (`run_action` chamado 2 vezes). Previsão batida.
+- **Resultado:** a hipótese "mutante equivalente" estava **errada**: com os dois cliques na mesma tarefa o React ainda não renderizou o `disabled`, e só o `ref` barra a segunda janela. O R11 do ROADMAP e da Sessão 59 ("sobrevive") fica superado por esta entrada; não editei a linha da Fase 2 do `ROADMAP.md`.
+- **Não verificado:** o teste só roda na aba Repositórios; o hook é compartilhado pelas outras abas (mesma linha de código), mas não mutei por aba. Outro navegador além do Chromium do Playwright. A estabilidade do teste (uma rodada verde e uma vermelha; não repeti).
+
 ### 2026-11-30 — Sessão 72, abertura, triagem do que falta e correção do registro (só docs)
 
 - **Sessão individual**, sem código. Abertura com `/projeto nodus`: `main` limpa, nenhum PR aberto, nenhum alerta do Dependabot, sem worktree sobrando.
