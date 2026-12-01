@@ -152,7 +152,7 @@ pub fn collect_health(
         Err(erro) => return Err(erro.into()),
     };
     // `pacman -Qdtq` sai com 1 e saída vazia quando não há órfão (medido).
-    let orphans = parse_orphans(&run_or_empty(runner, "pacman", &["-Qdtq"], 1)?)?;
+    let orphans = parse_orphans(&run_or_empty(runner, "pacman", &["-Qdtq"], 2)?)?;
     Ok(Health {
         failed_units,
         kernel: kernel_state(running_kernel, modules_dirs),
