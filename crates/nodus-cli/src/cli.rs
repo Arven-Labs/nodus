@@ -23,6 +23,14 @@ pub enum Command {
         #[arg(long)]
         json: bool,
     },
+    /// Saúde da máquina (somente leitura, sem rede): serviços systemd falhos, reinicialização
+    /// pendente do kernel e pacotes órfãos. Só relata e não corrige nada: o código de saída diz
+    /// se o nodus funcionou, não se a máquina está saudável.
+    Health {
+        /// Emite JSON em vez de texto.
+        #[arg(long)]
+        json: bool,
+    },
     /// Grava um snapshot desta máquina (SO, capacidades, pacotes instalados de propósito e apps
     /// Flatpak) em `<dotfiles_dir>/.nodus/snapshots/<rótulo>.json`, para versionar no seu
     /// repositório e comparar máquinas. Sem segredos, hora ou versões. O nodus não roda git: o
@@ -314,6 +322,26 @@ mod tests {
     fn updates_com_json() {
         let cli = Cli::try_parse_from(["nodus", "updates", "--json"]).unwrap();
         assert!(matches!(cli.command, Command::Updates { json: true }));
+    }
+
+    #[test]
+    fn health_sem_flag_e_texto_e_com_json() {
+        let cli = Cli::try_parse_from(["nodus", "health"]).unwrap();
+        assert!(matches!(cli.command, Command::Health { json: false }));
+        let cli = Cli::try_parse_from(["nodus", "health", "--json"]).unwrap();
+        assert!(matches!(cli.command, Command::Health { json: true }));
+    }
+
+    #[test]
+    fn health_nao_aceita_argumento_nem_outra_flag() {
+        // Só leitura e sem rede: nada de `--fetch`, `--fix` nem pasta.
+        for args in [
+            ["nodus", "health", "--fix"],
+            ["nodus", "health", "--fetch"],
+            ["nodus", "health", "/tmp"],
+        ] {
+            assert!(Cli::try_parse_from(args).is_err(), "{args:?} foi aceito");
+        }
     }
 
     #[test]
