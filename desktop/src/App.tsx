@@ -1007,7 +1007,7 @@ function HealthResult({ health, onRefresh }: { health: Health; onRefresh: () => 
       <h2>{config.files.length === 0 ? "Arquivos .pacnew/.pacsave" : `Arquivos .pacnew/.pacsave (${config.files.length})`}</h2>
       <div data-testid="health-config">
         {config.files.length === 0 ? (
-          <p>{config.unreadableDirs === 0 ? "Nenhum .pacnew/.pacsave." : "Nenhum .pacnew/.pacsave encontrado."}</p>
+          <p>{config.unreadableDirs === 0 ? "Nenhum .pacnew/.pacsave." : "Nenhum .pacnew/.pacsave."}</p>
         ) : (
           <>
             <ul className="repos">
