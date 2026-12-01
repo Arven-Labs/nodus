@@ -44,10 +44,8 @@ const SYSTEMCTL_FAILED: [&str; 4] = ["--failed", "--plain", "--no-legend", "--no
 /// Nome de unidade systemd: ASCII, com o ponto do sufixo (`.service`), `@` das instâncias e `\` dos
 /// nomes escapados (`dev-disk-by\x2dlabel.device`). Vai para a tela, então o alfabeto é fechado.
 fn is_valid_unit_name(name: &str) -> bool {
-    name.contains('.')
-        && name
-            .chars()
-            .all(|c| c.is_ascii_alphanumeric() || matches!(c, ':' | '_' | '.' | '\\' | '@' | '-'))
+    name.chars()
+        .all(|c| c.is_ascii_alphanumeric() || matches!(c, ':' | '_' | '.' | '\\' | '@' | '-'))
 }
 
 fn is_valid_unit_state(sub: &str) -> bool {
