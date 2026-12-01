@@ -4,7 +4,7 @@ use crate::snapshot::Unreadable;
 use crate::workspace::{Report, Source};
 use nodus_core::compare::{Comparison, DotfilesComparison, ListComparison};
 use nodus_core::dotfiles::Entry;
-use nodus_core::health::{Health, KernelState};
+use nodus_core::health::{ConfigFileKind, Health, KernelState};
 use nodus_core::history::{Action, ExecResult, HistoryEntry, Manager, format_utc};
 use nodus_core::inventory::Inventory;
 use nodus_core::preset::{Plan, PresetFile, Suggestions};
@@ -163,6 +163,50 @@ pub fn render_health(health: &Health) -> String {
         let _ = writeln!(
             out,
             "  Dependências que nenhum pacote exige mais; talvez você ainda as queira. Veja com `pacman -Qi <pacote>`. O nodus não remove nada."
+        );
+    }
+    let config = &health.config;
+    if config.files.is_empty() {
+        if config.unreadable_dirs == 0 {
+            let _ = writeln!(out, "Arquivos .pacnew/.pacsave: nenhum");
+        } else {
+            let _ = writeln!(out, "Arquivos .pacnew/.pacsave: nenhum encontrado");
+        }
+    } else {
+        let _ = writeln!(out, "Arquivos .pacnew/.pacsave ({}):", config.files.len());
+        for file in &config.files {
+            let sufixo = match file.kind {
+                ConfigFileKind::Pacnew => ".pacnew",
+                ConfigFileKind::Pacsave => ".pacsave",
+            };
+            let _ = writeln!(out, "  {}  ({sufixo})", plain(&file.path));
+        }
+        if config
+            .files
+            .iter()
+            .any(|f| f.kind == ConfigFileKind::Pacnew)
+        {
+            let _ = writeln!(
+                out,
+                "  .pacnew: o pacote trouxe uma versão nova de um arquivo que você alterou; compare com o seu (`pacdiff`, do pacman-contrib, se instalado, ou `diff`) e apague o .pacnew ao terminar. O nodus não altera nada."
+            );
+        }
+        if config
+            .files
+            .iter()
+            .any(|f| f.kind == ConfigFileKind::Pacsave)
+        {
+            let _ = writeln!(
+                out,
+                "  .pacsave: sobra da configuração de um pacote removido; apague se não precisar mais. O nodus não altera nada."
+            );
+        }
+    }
+    if config.unreadable_dirs > 0 {
+        let _ = writeln!(
+            out,
+            "  {} pasta(s) de /etc não foram varridas (sem permissão de leitura ou fundas demais); só o root lê as sem permissão: `sudo nodusctl health` as inclui.",
+            config.unreadable_dirs
         );
     }
     out

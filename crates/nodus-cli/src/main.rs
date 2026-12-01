@@ -816,8 +816,34 @@ const ETC_MAX_DEPTH: usize = 12;
 /// permissão) ou funda demais entra na contagem em vez de sumir: "nenhum achado" só vale com a
 /// cobertura à vista.
 fn scan_etc(root: &std::path::Path) -> nodus_core::health::EtcScan {
-    let _ = (root, ETC_MAX_DEPTH);
-    nodus_core::health::EtcScan::default()
+    let mut scan = nodus_core::health::EtcScan::default();
+    let mut pilha = vec![(root.to_path_buf(), String::from("/etc"), 0usize)];
+    while let Some((dir, mostrado, fundura)) = pilha.pop() {
+        if fundura > ETC_MAX_DEPTH {
+            scan.unreadable_dirs += 1;
+            continue;
+        }
+        let Ok(entradas) = std::fs::read_dir(&dir) else {
+            scan.unreadable_dirs += 1;
+            continue;
+        };
+        for entrada in entradas.filter_map(Result::ok) {
+            let Ok(tipo) = entrada.file_type() else {
+                continue;
+            };
+            let Some(nome) = entrada.file_name().to_str().map(str::to_owned) else {
+                continue;
+            };
+            let caminho = format!("{mostrado}/{nome}");
+            if tipo.is_dir() {
+                pilha.push((entrada.path(), caminho, fundura + 1));
+            } else if tipo.is_file() && nodus_core::health::classify_config_file(&caminho).is_some()
+            {
+                scan.paths.push(caminho);
+            }
+        }
+    }
+    scan
 }
 
 fn health(json: bool) -> Result<()> {
