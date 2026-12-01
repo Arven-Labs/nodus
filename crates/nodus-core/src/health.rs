@@ -127,7 +127,7 @@ pub fn kernel_state(running: &str, modules_dirs: &[String]) -> KernelState {
     if installed.is_empty() {
         return KernelState::Unknown;
     }
-    if installed.iter().any(|dir| dir == running) {
+    if installed.iter().any(|dir| dir.starts_with(running)) {
         return KernelState::NotNeeded;
     }
     installed.sort();
