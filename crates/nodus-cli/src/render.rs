@@ -184,7 +184,7 @@ pub fn render_health(health: &Health) -> String {
         if config
             .files
             .iter()
-            .any(|f| f.kind == ConfigFileKind::Pacnew)
+            .any(|f| f.kind == ConfigFileKind::Pacnew || f.kind == ConfigFileKind::Pacsave)
         {
             let _ = writeln!(
                 out,
