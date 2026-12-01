@@ -59,7 +59,7 @@ function kernelState(value: unknown): KernelState {
       ),
     };
   }
-  throw new HealthError('campo `kernel.status`: esperava "not-needed", "needed" ou "unknown"');
+  return { status: "unknown" };
 }
 
 function configFileKind(value: unknown, path: string): ConfigFileKind {
