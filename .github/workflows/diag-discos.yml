@@ -1,0 +1,28 @@
+name: Diag discos com controle
+
+# DESCARTÁVEL (achado da Sessão 79): mede se o `sysinfo` entrega um ESC de ponto de montagem. Não vai para a main.
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  diag:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: monta um tmpfs num diretório com ESC no nome
+        run: |
+          p="/mnt/$(printf 'rotulo\033[2Jx')"
+          sudo mkdir -p "$p"
+          sudo mount -t tmpfs -o size=10m tmpfs "$p"
+          grep -a 'rotulo' /proc/mounts | cat -v
+      - name: o que o sysinfo entrega
+        run: timeout 120 cargo test --locked -p nodus-cli --bin nodusctl -- --ignored --nocapture --exact hardware::tests::diag_discos_com_controle
+      - name: desmonta
+        if: always()
+        run: sudo umount /mnt/rotulo* || true

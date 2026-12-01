@@ -73,4 +73,21 @@ mod tests {
         assert!(hw.memory_total_bytes > 0);
         assert!(hw.disks.iter().all(|d| d.total_bytes > 0));
     }
+
+    /// DIAGNÓSTICO DESCARTÁVEL (não entra na `main`): só roda pelo workflow `diag-discos`, que monta um
+    /// tmpfs num diretório com `ESC` no nome. Imprime o que o `sysinfo` entregou.
+    #[test]
+    #[ignore]
+    fn diag_discos_com_controle() {
+        let hw = read_hardware().unwrap();
+        for d in &hw.disks {
+            let com_controle = [&d.name, &d.mount_point, &d.file_system]
+                .iter()
+                .any(|campo| campo.chars().any(char::is_control));
+            println!(
+                "DISCO controle={com_controle} mount={:?} name={:?} fs={:?}",
+                d.mount_point, d.name, d.file_system
+            );
+        }
+    }
 }
