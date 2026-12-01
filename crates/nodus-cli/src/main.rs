@@ -837,8 +837,7 @@ fn scan_etc(root: &std::path::Path) -> nodus_core::health::EtcScan {
             let caminho = format!("{mostrado}/{nome}");
             if tipo.is_dir() {
                 pilha.push((entrada.path(), caminho, fundura + 1));
-            } else if tipo.is_file() && nodus_core::health::classify_config_file(&caminho).is_some()
-            {
+            } else if tipo.is_file() {
                 scan.paths.push(caminho);
             }
         }
