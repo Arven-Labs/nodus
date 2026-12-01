@@ -105,7 +105,7 @@ pub fn parse_os_release(content: &str) -> Result<OsInfo, ParseError> {
 fn sem_controle(texto: &str) -> String {
     texto
         .chars()
-        .map(|c| if c.is_control() { '?' } else { c })
+        .map(|c| if c == '\u{1b}' { '?' } else { c })
         .collect()
 }
 
