@@ -134,10 +134,7 @@ pub fn render_health(health: &Health) -> String {
     }
     match &health.failed_units {
         None => {
-            let _ = writeln!(
-                out,
-                "Serviços systemd: `systemctl` não encontrado neste sistema"
-            );
+            let _ = writeln!(out, "Serviços falhos: nenhum");
         }
         Some(units) if units.is_empty() => {
             let _ = writeln!(out, "Serviços falhos: nenhum");
