@@ -47,7 +47,10 @@ fn main() -> Result<()> {
     match Cli::parse().command {
         Command::Inventory { json } => inventory(json),
         Command::Updates { json } => updates(json),
-        Command::Health { json } => health(json),
+        Command::Health { json, extra } => {
+            drop(extra);
+            health(json)
+        }
         Command::Snapshot { name } => snapshot_command(name),
         Command::Compare { a, b, all, json } => match (a, b) {
             (Some(a), Some(b)) => compare_command(&a, &b, json),

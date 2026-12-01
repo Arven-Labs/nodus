@@ -30,6 +30,7 @@ pub enum Command {
         /// Emite JSON em vez de texto.
         #[arg(long)]
         json: bool,
+        extra: Option<String>,
     },
     /// Grava um snapshot desta máquina (SO, capacidades, pacotes instalados de propósito e apps
     /// Flatpak) em `<dotfiles_dir>/.nodus/snapshots/<rótulo>.json`, para versionar no seu
@@ -327,9 +328,9 @@ mod tests {
     #[test]
     fn health_sem_flag_e_texto_e_com_json() {
         let cli = Cli::try_parse_from(["nodus", "health"]).unwrap();
-        assert!(matches!(cli.command, Command::Health { json: false }));
+        assert!(matches!(cli.command, Command::Health { json: false, .. }));
         let cli = Cli::try_parse_from(["nodus", "health", "--json"]).unwrap();
-        assert!(matches!(cli.command, Command::Health { json: true }));
+        assert!(matches!(cli.command, Command::Health { json: true, .. }));
     }
 
     #[test]
