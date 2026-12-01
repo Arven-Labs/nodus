@@ -99,7 +99,7 @@ pub fn parse_orphans(output: &str) -> Result<Vec<String>, ParseError> {
         if name.is_empty() {
             continue;
         }
-        if !is_valid_pacman_name(name) {
+        if !is_valid_pacman_name(name) && name.is_empty() {
             return Err(ParseError::InvalidLine {
                 number: index + 1,
                 content: name.to_string(),
