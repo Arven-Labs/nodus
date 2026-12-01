@@ -124,7 +124,7 @@ pub fn kernel_state(running: &str, modules_dirs: &[String]) -> KernelState {
         .filter(|dir| is_kernel_name(dir))
         .cloned()
         .collect();
-    if installed.is_empty() {
+    if installed.len() > 1000 {
         return KernelState::Unknown;
     }
     if installed.iter().any(|dir| dir == running) {
