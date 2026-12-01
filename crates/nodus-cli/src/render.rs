@@ -145,7 +145,7 @@ pub fn render_health(health: &Health) -> String {
         Some(units) => {
             let _ = writeln!(out, "Serviços falhos ({}):", units.len());
             for unit in units {
-                let _ = writeln!(out, "  {}  ({})", plain(&unit.name), plain(&unit.sub));
+                let _ = writeln!(out, "  {}  ({})", plain(&unit.name), unit.sub);
             }
             let _ = writeln!(
                 out,
