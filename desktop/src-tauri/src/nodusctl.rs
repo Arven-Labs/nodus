@@ -65,6 +65,9 @@ pub enum Allowed {
     /// Só a comparação de todos os pares de snapshots (`compare --all`; só lê os arquivos da pasta-fonte). **Nenhum** argumento
     /// vem da tela, de `NODUS_PRESET` ou de `NODUS_MACHINE`: a CLI compara todos os pares, então a janela não escolhe rótulos.
     CompareAll,
+    /// Só o relatório de saúde (`health --json`: serviços falhos, reinicialização pendente, órfãos, `.pacnew`/`.pacsave`; ADR 0035
+    /// e 0036). Local, sem rede, sem argumento: `--fix` e `--fetch` não existem na CLI e não entram aqui.
+    Health,
 }
 
 /// Prazo do `updates`: consulta a rede (espelhos do pacman, Flathub), então demora mais que os comandos locais.
@@ -84,6 +87,7 @@ impl Allowed {
             "preset_suggest" => Some(Self::PresetSuggest),
             "preset_status" => Some(Self::PresetStatus),
             "compare_all" => Some(Self::CompareAll),
+            "health" => Some(Self::Health),
             _ => None,
         }
     }
@@ -101,6 +105,7 @@ impl Allowed {
             Self::PresetSuggest => vec!["preset", "suggest", "--json"],
             Self::PresetStatus => vec!["preset", "status", "--json"],
             Self::CompareAll => vec!["compare", "--all", "--json"],
+            Self::Health => vec!["health", "--json"],
         }
     }
 
@@ -115,7 +120,8 @@ impl Allowed {
             | Self::PresetPlan
             | Self::PresetSuggest
             | Self::PresetStatus
-            | Self::CompareAll => DEFAULT_TIMEOUT,
+            | Self::CompareAll
+            | Self::Health => DEFAULT_TIMEOUT,
             Self::Updates => NETWORK_TIMEOUT,
         }
     }
@@ -783,6 +789,40 @@ echo "argumentos inesperados: $*" >&2; exit 64
         let saida = ler(&bin, "updates", (0, 1, 0)).unwrap();
         assert_eq!(saida.trim(), r#"{"pacman":[]}"#);
         assert_eq!(chamadas(&dir), ["--version", "updates --json"]);
+    }
+
+    // --- health: só o relatório, sem argumento (ADR 0035 e 0036) ---
+
+    /// Exige exatamente `health --json` (2 argumentos): qualquer `--fix`, `--fetch` ou caminho a mais o derruba.
+    const HEALTH_FALSO: &str = r#"
+if [ "$1" = "--version" ]; then echo "nodusctl 0.1.4"; exit 0; fi
+if [ "$1" = "health" ] && [ "$2" = "--json" ] && [ -z "$3" ]; then echo '{"failed_units":[]}'; exit 0; fi
+echo "argumentos inesperados: $*" >&2; exit 64
+"#;
+
+    #[test]
+    fn health_e_local_com_30_segundos_e_so_o_relatorio() {
+        assert_eq!(Allowed::parse("health"), Some(Allowed::Health));
+        assert_eq!(Allowed::Health.timeout(), Duration::from_secs(30), "não usa a rede: o prazo é o dos comandos locais");
+        assert_eq!(Allowed::Health.args(), vec!["health", "--json"]);
+    }
+
+    #[test]
+    fn health_recusa_tudo_que_nao_e_o_nome_exato() {
+        for nome in [
+            "health --json", "health --fix", "health --fetch", "health /tmp", "Health", "HEALTH", "health ", " health", "health\n",
+            "health\0", "health;ls", "healths", "heal", "health_json", "health-check", "../health", "health_fix",
+        ] {
+            assert_eq!(Allowed::parse(nome), None, "{nome:?} não pode passar: a leitura é só o nome exato");
+        }
+    }
+
+    #[test]
+    fn le_o_json_de_health_sem_argumento_nenhum() {
+        let (dir, bin) = falso(HEALTH_FALSO);
+        let saida = ler(&bin, "health", (0, 1, 0)).unwrap();
+        assert_eq!(saida.trim(), r#"{"failed_units":[]}"#);
+        assert_eq!(chamadas(&dir), ["--version", "health --json"], "versão primeiro, depois o comando, nada mais");
     }
 
     // --- preset plan: o único comando de leitura com um argumento, e ele vem de NODUS_PRESET, nunca do frontend ---
