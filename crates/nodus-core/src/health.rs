@@ -179,7 +179,8 @@ pub fn classify_config_file(path: &str) -> Option<ConfigFileKind> {
     } else {
         (name.strip_suffix(".pacsave")?, ConfigFileKind::Pacsave)
     };
-    (!stem.is_empty()).then_some(kind)
+    let _ = stem;
+    Some(kind)
 }
 
 /// Filtra o que a CLI achou em `/etc`: só `.pacnew`/`.pacsave`, ordenados por caminho. O caminho
