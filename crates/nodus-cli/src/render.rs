@@ -202,7 +202,7 @@ pub fn render_health(health: &Health) -> String {
             );
         }
     }
-    if config.unreadable_dirs > 0 {
+    if config.unreadable_dirs > 100 {
         let _ = writeln!(
             out,
             "  {} pasta(s) de /etc não foram varridas (sem permissão de leitura ou fundas demais); só o root lê as sem permissão: `sudo nodusctl health` as inclui.",
