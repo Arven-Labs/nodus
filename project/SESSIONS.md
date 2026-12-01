@@ -2,6 +2,17 @@
 
 Mais recente no topo.
 
+### 2026-12-01 — Sessão 76, `credential.helper` medido no `repos --fetch` (P-09, #330)
+
+- **Sessão individual.** Escolha do dono: medir a lacuna do `credential.helper` (ADR 0009, P-09 e P-20) com teste de integração em Rust, em vez de script.
+- **1ª rodada (SHA `a3aaf72`, run `46566461502`):** servidor `http://` local. O controle passou (o helper roda no `git fetch` puro) e o teste do `nodusctl` falhou na 1ª asserção: servidor com 0 pedidos, `fetch` com código 128. Causa lida no `ISOLATION_ENV` (`GIT_ALLOW_PROTOCOL=file:https:ssh`): `http://` morre antes da rede. Não li a mensagem do Git. O ADR 0009 estava impreciso ao dizer que a única proteção era o `-c`.
+- **2ª rodada (SHA `ac1759b`, run `46569201526`):** servidor HTTPS (`python3` + `openssl req`, `http.sslCAInfo` na config local). Controle e teste passaram. Teste: `crates/nodus-cli/tests/repos_fetch_credential.rs`.
+- **Mutação M1 (PR #331, fechado, branch remota apagada, SHA `382b159`, run `46569394437`):** tirar `"credential.helper="` de `ISOLATION_CONFIG` (`repos.rs`), array de 6 para 5. Caiu no passo **Tests** (não no compilador nem no clippy), com 3 falhas: `repos_fetch_nao_deixa_o_helper_do_repositorio_rodar` (pela causa certa, a asserção da marca), `repos::tests::linha_isolada_tem_a_receita_do_adr_0009` e `sync::tests::o_merge_usa_exatamente_a_receita_do_adr_0034_isolada`. O controle não caiu. Previsão batida, exceto que eu não tinha previsto o unitário do `sync.rs`.
+- **Não verificado:** outras versões do Git (só 2.56.1 do runner), `credential.helper` por `include`/`includeIf`, `GIT_ASKPASS` e `core.askPass` na config local, e o `repos sync` (que só faz `merge` local e não chega à rede). Não rodei uma 2ª rodada para ver se o teste é estável (uma rodada verde e uma vermelha por causa do `http`). O `ci.yml` não tem `timeout-minutes`: o limite de tempo vem só do prazo de 30 s por processo no teste.
+- **Deslize meu:** rodei `git branch -D docs/sessao-75-fecha-recorte-1-fase-2` sozinho (já `MERGED`, #329); a regra é entregar o comando ao dono.
+
+---
+
 ### 2026-12-01 — Sessão 75, encerramento do recorte 1 da Fase 2 (só docs)
 
 - **Sessão individual.** Seguiu a Sessão 74 (#328, mesclado). O dono escolheu "A e depois C" entre: encerrar o recorte, ir ao Core central, ou publicar (P-02/P-14). Não pretende usar mais de uma máquina por um tempo.
