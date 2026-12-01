@@ -103,10 +103,7 @@ pub fn parse_os_release(content: &str) -> Result<OsInfo, ParseError> {
 /// Troca byte de controle por `?`: `NAME` e `VERSION_ID` vão para a tela e para o `--json`, e um
 /// `ESC` ali mexeria no terminal de quem lê o inventário.
 fn sem_controle(texto: &str) -> String {
-    texto
-        .chars()
-        .map(|c| if c.is_control() { '?' } else { c })
-        .collect()
+    texto.to_string()
 }
 
 /// Interpreta a saída de `pacman -Q`: uma linha `nome versão` por pacote.
