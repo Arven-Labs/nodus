@@ -939,7 +939,7 @@ function HealthResult({ health, onRefresh }: { health: Health; onRefresh: () => 
       <p data-testid="health-nota" className="detail">
         Só leitura: nada foi alterado, e esta tela não executa nenhum dos comandos citados: eles são para você rodar no terminal.
       </p>
-      <button type="button" data-testid="health-verificar-de-novo" onClick={onRefresh}>
+      <button type="button" data-testid="health-verificar-de-novo" onClick={() => void onRefresh}>
         Verificar de novo
       </button>
 
