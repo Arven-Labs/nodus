@@ -30,13 +30,23 @@ pub fn read_hardware() -> Result<HardwareInfo> {
     })
 }
 
+/// O `sysinfo` entrega o ponto de montagem como o kernel o tem, e o rótulo de um pendrive de terceiros
+/// pode trazer um `ESC` (medido: ext4 em loop em `/mnt/rotulo<ESC>[2Jx`). Troca controle por `?`, como
+/// o `plain()` do `render.rs`; não recusa o disco, para um rótulo hostil não derrubar o inventário.
 fn montar_disco(name: &str, mount_point: &str, file_system: &str, total_bytes: u64) -> Disk {
     Disk {
-        name: name.to_string(),
-        mount_point: mount_point.to_string(),
-        file_system: file_system.to_string(),
+        name: sem_controle(name),
+        mount_point: sem_controle(mount_point),
+        file_system: sem_controle(file_system),
         total_bytes,
     }
+}
+
+fn sem_controle(texto: &str) -> String {
+    texto
+        .chars()
+        .map(|c| if c.is_control() { '?' } else { c })
+        .collect()
 }
 
 /// Pseudo-sistemas de arquivos (`/proc`, `/sys`) vêm com tamanho 0; não são discos.
