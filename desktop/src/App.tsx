@@ -10,6 +10,7 @@ import { parsePresetPlan } from "./lib/preset";
 import { exceptionSnippet, type MachineStatus, parsePresetStatus } from "./lib/presetStatus";
 import { parsePresetSuggest } from "./lib/presetSuggest";
 import { parseRepos, type Repo } from "./lib/repos";
+import { parseHealth, type Health } from "./lib/health";
 import { parseUpdates, type Updates } from "./lib/updates";
 import { parseWorkspace, type WorkspaceSource } from "./lib/workspace";
 import "./App.css";
@@ -919,13 +920,136 @@ function CompareScreen({ onRefresh }: { onRefresh: () => void }) {
   );
 }
 
-type Tab = "inventory" | "repos" | "dotfiles" | "updates" | "workspace" | "history" | "preset" | "suggest" | "status" | "compare";
+/**
+ * A aba Saúde (ADR 0035 e 0036): só leitura, carrega ao abrir (o `health` é local, sem rede). Cada achado diz o que o faz sumir;
+ * a interface não executa nenhum desses comandos (ADR 0027 não ganha ação nova). Nomes e caminhos vêm do sistema: só texto.
+ */
+function HealthScreen({ onRefresh }: { onRefresh: () => void }) {
+  const state = useLoad("health", parseHealth);
+  if (state.status === "loading") return <p>Lendo a saúde…</p>;
+  if (state.status === "error") return <ErrorView {...state} what="a saúde" />;
+  return <HealthResult health={state.data} onRefresh={onRefresh} />;
+}
+
+function HealthResult({ health, onRefresh }: { health: Health; onRefresh: () => void }) {
+  const { failedUnits, kernel, orphans, config } = health;
+  return (
+    <section data-testid="health-resultado">
+      <h1>Saúde</h1>
+      <p data-testid="health-nota" className="detail">
+        Só leitura: nada foi alterado, e esta tela não executa nenhum dos comandos citados: eles são para você rodar no terminal.
+      </p>
+      <button type="button" data-testid="health-verificar-de-novo" onClick={onRefresh}>
+        Verificar de novo
+      </button>
+
+      <h2>Reinicialização</h2>
+      <div data-testid="health-kernel">
+        {kernel.status === "needed" ? (
+          <>
+            <p>{`Pendente: kernel em uso ${kernel.running}; instalado: ${kernel.installed.join(", ")}.`}</p>
+            <p className="detail">O pacote do kernel foi atualizado e o antigo ainda está em uso: reinicie para carregar o novo.</p>
+          </>
+        ) : kernel.status === "not-needed" ? (
+          <p>Não é preciso reiniciar.</p>
+        ) : (
+          <p>Não deu para decidir (sem pasta de módulos legível em /usr/lib/modules ou nome de kernel fora do padrão).</p>
+        )}
+      </div>
+
+      <h2>{failedUnits === null || failedUnits.length === 0 ? "Serviços" : `Serviços falhos (${failedUnits.length})`}</h2>
+      <div data-testid="health-servicos">
+        {failedUnits === null ? (
+          <p>{"`systemctl` não encontrado neste sistema (sem systemd)."}</p>
+        ) : failedUnits.length === 0 ? (
+          <p>Nenhum serviço falho.</p>
+        ) : (
+          <>
+            <ul className="repos">
+              {failedUnits.map((unit, i) => (
+                <li key={i} data-testid="health-unidade">
+                  <strong>{unit.name}</strong>
+                  {` (${unit.sub})`}
+                </li>
+              ))}
+            </ul>
+            <p className="detail">
+              {
+                "Veja o motivo com `systemctl status <unidade>`; depois de corrigir, `systemctl reset-failed <unidade>` limpa a marca."
+              }
+            </p>
+          </>
+        )}
+      </div>
+
+      <h2>{orphans.length === 0 ? "Pacotes órfãos" : `Pacotes órfãos (${orphans.length})`}</h2>
+      <div data-testid="health-orfaos">
+        {orphans.length === 0 ? (
+          <p>Nenhum pacote órfão.</p>
+        ) : (
+          <>
+            <ul className="repos">
+              {orphans.map((name, i) => (
+                <li key={i} data-testid="health-orfao">
+                  <strong>{name}</strong>
+                </li>
+              ))}
+            </ul>
+            <p className="detail">
+              {
+                "Dependências que nenhum pacote exige mais; talvez você ainda as queira. Veja com `pacman -Qi <pacote>`. Esta tela não remove nada."
+              }
+            </p>
+          </>
+        )}
+      </div>
+
+      <h2>{config.files.length === 0 ? "Arquivos .pacnew/.pacsave" : `Arquivos .pacnew/.pacsave (${config.files.length})`}</h2>
+      <div data-testid="health-config">
+        {config.files.length === 0 ? (
+          <p>{config.unreadableDirs === 0 ? "Nenhum .pacnew/.pacsave." : "Nenhum .pacnew/.pacsave encontrado."}</p>
+        ) : (
+          <>
+            <ul className="repos">
+              {config.files.map((file, i) => (
+                <li key={i} data-testid="health-config-arquivo">
+                  <strong>{file.path}</strong>
+                  {` (.${file.kind})`}
+                </li>
+              ))}
+            </ul>
+            {config.files.some((f) => f.kind === "pacnew") && (
+              <p className="detail" data-testid="health-dica-pacnew">
+                {
+                  ".pacnew: o pacote trouxe uma versão nova de um arquivo que você alterou; compare com o seu (`pacdiff`, do pacman-contrib, se instalado, ou `diff`) e apague o .pacnew ao terminar."
+                }
+              </p>
+            )}
+            {config.files.some((f) => f.kind === "pacsave") && (
+              <p className="detail" data-testid="health-dica-pacsave">
+                .pacsave: sobra da configuração de um pacote removido; apague se não precisar mais.
+              </p>
+            )}
+          </>
+        )}
+        {config.unreadableDirs > 0 && (
+          <p className="detail" data-testid="health-config-puladas">
+            {`${config.unreadableDirs} pasta(s) de /etc não foram varridas (sem permissão de leitura ou fundas demais); só o root lê as sem permissão: \`sudo nodusctl health\` as inclui.`}
+          </p>
+        )}
+      </div>
+    </section>
+  );
+}
+
+type Tab = "inventory" | "repos" | "dotfiles" | "updates" | "health" | "workspace" | "history" | "preset" | "suggest" | "status" | "compare";
 
 const TABS: { id: Tab; label: string }[] = [
   { id: "inventory", label: "Inventário" },
   { id: "repos", label: "Repositórios" },
   { id: "dotfiles", label: "Dotfiles" },
   { id: "updates", label: "Atualizações" },
+  { id: "health", label: "Saúde" },
   { id: "workspace", label: "Workspace" },
   { id: "history", label: "Histórico" },
   { id: "preset", label: "Preset" },
@@ -950,6 +1074,8 @@ export default function App() {
   const [reposKey, setReposKey] = useState(0);
   // E para o Compare (depois de a CLI gravar o snapshot no terminal).
   const [compareKey, setCompareKey] = useState(0);
+  // E para a Saúde ("Verificar de novo": o `health` é de leitura, então só relê).
+  const [healthKey, setHealthKey] = useState(0);
   return (
     <main>
       <nav className="tabs">
@@ -963,6 +1089,7 @@ export default function App() {
       {tab === "repos" && <ReposScreen key={reposKey} onRefresh={() => setReposKey((k) => k + 1)} />}
       {tab === "dotfiles" && <DotfilesScreen key={dotfilesKey} onRefresh={() => setDotfilesKey((k) => k + 1)} />}
       {tab === "updates" && <UpdatesScreen />}
+      {tab === "health" && <HealthScreen key={healthKey} onRefresh={() => setHealthKey((k) => k + 1)} />}
       {tab === "workspace" && <WorkspaceScreen key={workspaceKey} onRefresh={() => setWorkspaceKey((k) => k + 1)} />}
       {tab === "history" && <HistoryScreen key={historyKey} onRefresh={() => setHistoryKey((k) => k + 1)} />}
       {tab === "preset" && <PresetScreen key={presetKey} onRefresh={() => setPresetKey((k) => k + 1)} />}
