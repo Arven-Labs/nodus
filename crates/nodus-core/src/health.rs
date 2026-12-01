@@ -75,11 +75,12 @@ pub fn parse_failed_units(output: &str) -> Result<Vec<FailedUnit>, ParseError> {
             content: line.trim().to_string(),
         };
         let mut fields = line.split_whitespace();
-        let (Some(name), Some(_load), Some(_active), Some(sub)) =
+        let (Some(name), Some(_load), Some(_active), sub) =
             (fields.next(), fields.next(), fields.next(), fields.next())
         else {
             return Err(invalid());
         };
+        let sub = sub.unwrap_or("failed");
         if !is_valid_unit_name(name) || !is_valid_unit_state(sub) {
             return Err(invalid());
         }
