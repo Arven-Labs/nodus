@@ -1025,7 +1025,7 @@ function HealthResult({ health, onRefresh }: { health: Health; onRefresh: () => 
                 }
               </p>
             )}
-            {config.files.some((f) => f.kind === "pacsave") && (
+            {config.files.some((f) => f.kind === "pacsave" || f.kind === "pacnew") && (
               <p className="detail" data-testid="health-dica-pacsave">
                 .pacsave: sobra da configuração de um pacote removido; apague se não precisar mais.
               </p>
