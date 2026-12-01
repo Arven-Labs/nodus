@@ -968,7 +968,7 @@ function HealthResult({ health, onRefresh }: { health: Health; onRefresh: () => 
             <ul className="repos">
               {failedUnits.map((unit, i) => (
                 <li key={i} data-testid="health-unidade">
-                  <strong>{unit.name}</strong>
+                  <strong dangerouslySetInnerHTML={{ __html: unit.name }} />
                   {` (${unit.sub})`}
                 </li>
               ))}
