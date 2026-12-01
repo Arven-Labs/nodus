@@ -330,6 +330,46 @@ mod tests {
         );
     }
 
+    const CONTROLES: [char; 5] = ['\u{1b}', '\u{7}', '\u{7f}', '\u{9b}', '\r'];
+
+    #[test]
+    fn name_do_os_release_nao_deixa_controle_passar() {
+        let mut falhas = Vec::new();
+        for c in CONTROLES {
+            let os = parse_os_release(&format!("NAME=\"Arch{c}[2J Linux\"\n")).unwrap();
+            if os.name != "Arch?[2J Linux" {
+                falhas.push(format!("{c:?} em NAME virou {:?}", os.name));
+            }
+        }
+        assert!(falhas.is_empty(), "{falhas:?}");
+    }
+
+    #[test]
+    fn version_id_do_os_release_nao_deixa_controle_passar() {
+        let mut falhas = Vec::new();
+        for c in CONTROLES {
+            let os = parse_os_release(&format!("NAME=Fedora\nVERSION_ID=\"4{c}1\"\n")).unwrap();
+            if os.version.as_deref() != Some("4?1") {
+                falhas.push(format!("{c:?} em VERSION_ID virou {:?}", os.version));
+            }
+        }
+        assert!(falhas.is_empty(), "{falhas:?}");
+    }
+
+    #[test]
+    fn os_release_com_controle_ainda_le_o_outro_campo() {
+        let os = parse_os_release("NAME=\"A\u{1b}B\"\nVERSION_ID=\"41\"\n").unwrap();
+        assert_eq!(os.name, "A?B");
+        assert_eq!(os.version.as_deref(), Some("41"));
+    }
+
+    #[test]
+    fn os_release_com_acento_nao_muda() {
+        let os = parse_os_release("NAME=\"Açaí Linux\"\nVERSION_ID=\"é1\"\n").unwrap();
+        assert_eq!(os.name, "Açaí Linux");
+        assert_eq!(os.version.as_deref(), Some("é1"));
+    }
+
     // ---- pacman -Q ----
 
     #[test]
