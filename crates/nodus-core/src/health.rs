@@ -173,7 +173,7 @@ pub fn kernel_state(running: &str, modules_dirs: &[String]) -> KernelState {
 /// `.pacnew` ou `.pacsave` de um arquivo de `/etc`? Só vale caminho absoluto sob `/etc/` e nome
 /// com algo antes do sufixo (`/etc/.pacnew` não é nada que o `pacman` crie).
 pub fn classify_config_file(path: &str) -> Option<ConfigFileKind> {
-    let name = path.strip_prefix("/etc/")?.rsplit('/').next()?;
+    let name = path.strip_prefix("/etc/")?;
     let (stem, kind) = if let Some(stem) = name.strip_suffix(".pacnew") {
         (stem, ConfigFileKind::Pacnew)
     } else {
