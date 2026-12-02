@@ -1,7 +1,7 @@
 # 0037: `nodusctl updates apply`: atualizar o sistema pela CLI, com `sudo pacman -Syu` fixo e confirmação dupla
 
 **Data:** 2026-12-02
-**Estado:** decidido, **ainda não implementado** (a implementação é o PR 1 da Sessão 88; a GUI é o PR 2). Texto escrito por IA, revisado só pelo dono.
+**Estado:** decidido e implementado (CLI no #497; botão da GUI no PR da Sessão 88). **Nenhuma atualização real foi executada**: ver "Não verificado" e o P-26. Texto escrito por IA, revisado só pelo dono.
 
 ## Contexto
 O `nodusctl updates` (ADR 0008) só lista o que há para atualizar (`checkupdates` com fallback `pacman -Qu`, e `flatpak remote-ls --updates`). A SPEC §6.7 prevê "atualizar" e "nunca reiniciar sem consentimento", e a aba Atualizações da GUI mostra a lista sem poder agir. Pelo ADR 0027, a GUI só abre um terminal com um subcomando do `nodusctl`, então a ação precisa existir primeiro na CLI.

@@ -11,7 +11,7 @@ import { exceptionSnippet, type MachineStatus, parsePresetStatus } from "./lib/p
 import { parsePresetSuggest } from "./lib/presetSuggest";
 import { parseRepos, type Repo } from "./lib/repos";
 import { parseHealth, type Health } from "./lib/health";
-import { parseUpdates, type Updates } from "./lib/updates";
+import { hasUpdates, parseUpdates, type Updates } from "./lib/updates";
 import { parseWorkspace, type WorkspaceSource } from "./lib/workspace";
 import "./App.css";
 
@@ -281,6 +281,12 @@ function useRunOnDemand<T>(command: Command, parse: (text: string) => T): { stat
 function UpdatesScreen() {
   const { state, run } = useRunOnDemand("updates", parseUpdates);
   const loading = state.status === "loading";
+  // O botão de atualizar fica no pai, e não dentro do resultado, de propósito: reler a lista desmonta o resultado, e com ele a
+  // memória de que o terminal já foi aberto. A GUI não sabe quando o `sudo pacman -Syu` termina; se a releitura (com o `-Syu` ainda
+  // rodando) devolvesse o botão habilitado, um clique abriria um segundo `-Syu`. Por isso o botão só é desmontado (e o estado volta ao
+  // zero) quando uma verificação concluída não acha mais nada a atualizar; durante a releitura e depois de um erro ele continua lá.
+  const [aplicavel, setAplicavel] = useState(false);
+  if (state.status === "ok" && aplicavel !== hasUpdates(state.data)) setAplicavel(hasUpdates(state.data));
 
   return (
     <section>
@@ -291,6 +297,22 @@ function UpdatesScreen() {
       {state.status === "idle" && <p>Consulta a rede (espelhos do pacman e Flathub). Clique em Verificar.</p>}
       {loading && <p data-testid="updates-carregando">Verificando… pode levar até 2 minutos.</p>}
       {state.status === "error" && <ErrorView {...state} what="as atualizações" />}
+      {/* Sem argumento da tela: o `updates apply` refaz a lista, mostra o plano e pergunta `[s/N]` no terminal; o `-Syu` e o `[Y/n]` do
+          pacman também são de lá. O botão some quando a verificação seguinte não acha nada (ou fica até lá, se ela falhar). */}
+      {aplicavel && (
+        <TerminalAction
+          prefix="updates-aplicar"
+          buttonId="updates-aplicar"
+          label="Atualizar no terminal"
+          confirmWhat="a atualização"
+          run={() => runAction("updates_apply")}
+          onRefresh={run}
+          refreshLabel="Verificar de novo"
+          refreshDisabled={loading}
+          launchedNote="O terminal pode pedir a senha do sudo e mais de uma confirmação (o pacman atualiza o sistema inteiro, não só os itens da lista)."
+          fallbackNote="Depois de rodar, clique em Verificar de novo."
+        />
+      )}
       {state.status === "ok" && <UpdatesResult updates={state.data} />}
     </section>
   );
@@ -549,6 +571,10 @@ function TerminalAction({
   confirmWhat,
   run,
   onRefresh,
+  refreshLabel = "Atualizar",
+  refreshDisabled = false,
+  launchedNote,
+  fallbackNote,
 }: {
   prefix: string;
   buttonId: string;
@@ -557,6 +583,14 @@ function TerminalAction({
   confirmWhat?: string;
   run: () => Promise<unknown>;
   onRefresh: () => void;
+  /** O nome do botão que refaz a leitura. Onde "Atualizar" soaria como a ação em si (a aba Atualizações), vira "Verificar de novo". */
+  refreshLabel?: string;
+  /** `true` enquanto a leitura que o `onRefresh` pede está em andamento. */
+  refreshDisabled?: boolean;
+  /** Frase a mais no aviso de "terminal aberto" (por exemplo, que o terminal pode pedir a senha do `sudo`). */
+  launchedNote?: string;
+  /** Frase a mais no fallback (sem terminal): o que fazer depois de colar o comando. */
+  fallbackNote?: string;
 }) {
   const { state, copyFailed, busy, start, copy } = useTerminalAction(run);
   return (
@@ -568,11 +602,13 @@ function TerminalAction({
         <>
           <p data-testid={`${prefix}-acao-ok`}>
             {confirmWhat === undefined
-              ? "Terminal aberto. O nodusctl roda lá e mostra o resultado. Quando terminar, clique em Atualizar."
-              : `Terminal aberto. Confirme ${confirmWhat} lá: o nodusctl mostra o comando e pergunta antes. Quando terminar, clique em Atualizar.`}
+              ? "Terminal aberto. O nodusctl roda lá e mostra o resultado."
+              : `Terminal aberto. Confirme ${confirmWhat} lá: o nodusctl mostra o comando e pergunta antes.`}
+            {launchedNote === undefined ? "" : ` ${launchedNote}`}
+            {` Quando terminar, clique em ${refreshLabel}.`}
           </p>
-          <button type="button" data-testid={`${prefix}-atualizar`} onClick={onRefresh}>
-            Atualizar
+          <button type="button" data-testid={`${prefix}-atualizar`} disabled={refreshDisabled} onClick={onRefresh}>
+            {refreshLabel}
           </button>
         </>
       )}
@@ -584,6 +620,7 @@ function TerminalAction({
             Copiar
           </button>
           {copyFailed && <p data-testid={`${prefix}-copiar-erro`}>Não consegui copiar: selecione o texto acima e copie à mão.</p>}
+          {fallbackNote !== undefined && <p>{fallbackNote}</p>}
         </div>
       )}
       {state.status === "error" && <p data-testid={`${prefix}-acao-erro`}>{state.message}</p>}

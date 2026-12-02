@@ -5,7 +5,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { parseUpdates } from "../src/lib/updates.ts";
+import { hasUpdates, parseUpdates } from "../src/lib/updates.ts";
 
 const fixture = () => JSON.parse(readFileSync(new URL("./fixtures/updates.json", import.meta.url), "utf8"));
 const parse = (value) => parseUpdates(typeof value === "string" ? value : JSON.stringify(value));
@@ -99,6 +99,17 @@ test("tipo errado é erro", () => {
     quebra(data);
     rejects(data);
   }
+});
+
+test("`hasUpdates`: há algo a atualizar se o pacman ou o Flatpak tem item; Flatpak ausente ou vazio não conta", () => {
+  const base = { pacmanSource: "checkupdates", pacman: [], flatpak: null };
+  const pacote = { name: "alpha-lib", oldVersion: "1.0-1", newVersion: "1.1-1" };
+  const app = { application: "org.exemplo.App", version: null, branch: "stable" };
+  assert.equal(hasUpdates(base), false, "nada de pacman e Flatpak ausente");
+  assert.equal(hasUpdates({ ...base, flatpak: [] }), false, "nada de pacman e Flatpak vazio");
+  assert.equal(hasUpdates({ ...base, pacman: [pacote] }), true, "só pacman");
+  assert.equal(hasUpdates({ ...base, flatpak: [app] }), true, "só Flatpak");
+  assert.equal(hasUpdates({ ...base, pacman: [pacote], flatpak: [app] }), true, "os dois");
 });
 
 test("raiz que não é objeto, ou texto que não é JSON, é erro", () => {
