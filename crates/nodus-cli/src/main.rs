@@ -846,16 +846,19 @@ fn scan_etc(root: &std::path::Path) -> nodus_core::health::EtcScan {
     scan
 }
 
-/// Teto do `files` de um pacote no banco do `pacman` (achado B-4). Esqueleto: ainda não é usado.
-#[allow(dead_code)]
+/// Teto do `files` de um pacote no banco do `pacman` (achado B-4). Medido em 2026-12-02: o maior
+/// dos 350 pacotes tem 606 KB; 16 MiB é ~26x isso. Acima dele o pacote conta como não varrido; se
+/// um dia um `files` real passar do teto, o aviso vira permanente e a saída é subir esta constante.
 const FILES_MAX_BYTES: u64 = 16 * 1024 * 1024;
 
 /// Backups do `pacman` fora de `/etc`, pelo banco local (`db`, em produção
 /// `/var/lib/pacman/local`): para cada caminho de `%BACKUP%`, vê se existe `.pacnew`/`.pacsave` ao
 /// lado, sob `root` (em produção `/`). Só arquivo regular conta (symlink e pasta com nome de
-/// `.pacnew` não). Banco que não abre, `files` que não abre, ou pasta do backup sem permissão de
-/// atravessar entram em `unreadable_dirs`: "nenhum achado" só vale com a cobertura à vista. Pacote sem `files` e arquivo solto no banco são
-/// normais e não contam.
+/// `.pacnew` não). Entram em `unreadable_dirs` (a cobertura fica à vista: "nenhum achado" só vale
+/// com ela): banco que não abre, entrada do banco que é symlink (não é seguida), `files` que não
+/// abre, que não é arquivo regular ou que passa de `FILES_MAX_BYTES` (olha o tipo antes de abrir:
+/// um FIFO travaria o `open`), e pasta do backup sem permissão de atravessar. Pacote sem `files` e
+/// arquivo solto no banco são normais e não contam.
 fn scan_backup_outside_etc(
     db: &std::path::Path,
     root: &std::path::Path,
@@ -867,12 +870,29 @@ fn scan_backup_outside_etc(
     };
     let mut candidatos = std::collections::BTreeSet::new();
     for pacote in pacotes.filter_map(Result::ok) {
-        if !pacote.file_type().is_ok_and(|tipo| tipo.is_dir()) {
-            continue;
+        match pacote.file_type() {
+            Ok(tipo) if tipo.is_dir() => {}
+            Ok(tipo) if tipo.is_symlink() => {
+                scan.unreadable_dirs += 1;
+                continue;
+            }
+            _ => continue,
         }
-        match std::fs::read_to_string(pacote.path().join("files")) {
+        let arquivo = pacote.path().join("files");
+        match std::fs::symlink_metadata(&arquivo) {
+            Err(erro) if erro.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(_) => {
+                scan.unreadable_dirs += 1;
+                continue;
+            }
+            Ok(meta) if !meta.is_file() || meta.len() > FILES_MAX_BYTES => {
+                scan.unreadable_dirs += 1;
+                continue;
+            }
+            Ok(_) => {}
+        }
+        match std::fs::read_to_string(&arquivo) {
             Ok(texto) => candidatos.extend(nodus_core::health::parse_backup_outside_etc(&texto)),
-            Err(erro) if erro.kind() == std::io::ErrorKind::NotFound => {}
             Err(_) => scan.unreadable_dirs += 1,
         }
     }

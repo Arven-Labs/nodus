@@ -210,7 +210,7 @@ pub fn config_scan(scan: &EtcScan) -> ConfigScan {
 /// Caminhos de backup de um pacote (seção `%BACKUP%` do arquivo `files` do banco local do
 /// `pacman`, linhas `caminho<TAB>md5`) que ficam fora de `/etc`, como caminhos absolutos. Só a
 /// seção `%BACKUP%` conta (termina na próxima linha `%...%`). Linha ruim (vazia, absoluta, com
-/// `..`, com caractere de controle) é ignorada sem perder as vizinhas.
+/// componente `.`, vazio ou `..`, com caractere de controle) é ignorada sem perder as vizinhas.
 pub fn parse_backup_outside_etc(files: &str) -> Vec<String> {
     let mut na_secao = false;
     let mut caminhos = Vec::new();
@@ -223,12 +223,15 @@ pub fn parse_backup_outside_etc(files: &str) -> Vec<String> {
             continue;
         }
         let relativo = linha.split('\t').next().unwrap_or("");
-        let invalido = relativo.is_empty()
-            || relativo.starts_with('/')
-            || relativo == "etc"
+        // Componente vazio, `.` ou `..` cobre: linha vazia, caminho absoluto (começa com `/`),
+        // `//`, barra no fim, `./x` e `x/../y`. O libalpm grava caminhos canônicos, então qualquer
+        // um deles é anomalia e a linha é ignorada (achado B-3).
+        let invalido = relativo == "etc"
             || relativo.starts_with("etc/")
             || relativo.chars().any(char::is_control)
-            || relativo.split('/').any(|parte| parte == "..");
+            || relativo
+                .split('/')
+                .any(|parte| matches!(parte, "" | "." | ".."));
         if !invalido {
             caminhos.push(format!("/{relativo}"));
         }
