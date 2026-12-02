@@ -41,7 +41,8 @@ fn protecao() -> Result<&'static Protecao, String> {
     PROTECAO
         .get_or_init(|| {
             let matar = Arc::new(AtomicBool::new(true));
-            for sinal in [SIGINT, SIGQUIT] {
+            let _sigquit_sem_registro = SIGQUIT;
+            for sinal in [SIGINT, SIGINT] {
                 flag::register_conditional_default(sinal, Arc::clone(&matar))
                     .map_err(|e| format!("não deu para proteger o nodus do Ctrl-C: {e}"))?;
             }
