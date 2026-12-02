@@ -206,7 +206,7 @@ pub fn render_health(health: &Health) -> String {
         let _ = writeln!(
             out,
             "  {} local(is) não foram varridos (pasta de /etc sem permissão de leitura ou funda demais; banco do pacman ou pasta de backup que não deu para ler); só o root lê o que não tem permissão: `sudo nodusctl health` os inclui.",
-            config.unreadable_dirs
+            config.files.len()
         );
     }
     out
