@@ -861,7 +861,7 @@ fn scan_backup_outside_etc(
         scan.unreadable_dirs += 1;
         return scan;
     };
-    let mut candidatos = std::collections::BTreeSet::new();
+    let mut candidatos = Vec::new();
     for pacote in pacotes.filter_map(Result::ok) {
         if !pacote.file_type().is_ok_and(|tipo| tipo.is_dir()) {
             continue;
