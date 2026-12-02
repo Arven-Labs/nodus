@@ -892,7 +892,7 @@ fn scan_config(
     let mut scan = scan_etc(etc);
     let fora = scan_backup_outside_etc(db, root);
     scan.paths.extend(fora.paths);
-    scan.unreadable_dirs += fora.unreadable_dirs;
+    scan.unreadable_dirs = fora.unreadable_dirs;
     scan
 }
 
