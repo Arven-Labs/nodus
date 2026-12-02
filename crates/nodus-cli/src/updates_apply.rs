@@ -28,7 +28,7 @@ pub enum Outcome {
 
 /// O pacman sempre atualiza o sistema inteiro: `-Sy` sozinho (ou com pacote) é atualização parcial.
 /// Sem `--noconfirm`: o `[Y/n]` do próprio pacman fica com o usuário (ADR 0037).
-const PACMAN_COMMAND: [&str; 3] = ["sudo", "pacman", "-Syu"];
+const PACMAN_COMMAND: [&str; 3] = ["sudo", "pacman", "-Sy"];
 const FLATPAK_COMMAND: [&str; 2] = ["flatpak", "update"];
 
 /// Mostra o plano e, com terminal, pergunta e roda um passo por vez: pacman, depois Flatpak. Recusar
