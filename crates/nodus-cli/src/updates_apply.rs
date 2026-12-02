@@ -41,7 +41,7 @@ pub fn run(
     output: &mut impl Write,
     mut exec: impl FnMut(&[String]) -> Result<()>,
 ) -> Result<Outcome> {
-    if req.json {
+    if req.json && !req.interactive {
         writeln!(output, "{}", serde_json::to_string_pretty(updates)?)?;
         return Ok(Outcome::PlanOnly);
     }
