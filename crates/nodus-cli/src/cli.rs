@@ -188,7 +188,7 @@ pub enum UpdatesAction {
     /// (ADR 0037). Uma atualização feita não se desfaz por aqui.
     Apply {
         /// Só mostra o plano em JSON e não executa nada.
-        #[arg(long)]
+        #[arg(long, alias = "noconfirm")]
         json: bool,
     },
 }
