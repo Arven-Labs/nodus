@@ -170,10 +170,15 @@ pub fn kernel_state(running: &str, modules_dirs: &[String]) -> KernelState {
     }
 }
 
-/// `.pacnew` ou `.pacsave` de um arquivo de `/etc`? Só vale caminho absoluto sob `/etc/` e nome
-/// com algo antes do sufixo (`/etc/.pacnew` não é nada que o `pacman` crie).
+/// `.pacnew` ou `.pacsave`? Só vale caminho absoluto, sem `..`, e nome com algo antes do sufixo
+/// (`/etc/.pacnew` não é nada que o `pacman` crie). O `pacman` os cria ao lado de qualquer arquivo
+/// de `backup=`, não só em `/etc`.
 pub fn classify_config_file(path: &str) -> Option<ConfigFileKind> {
-    let name = path.strip_prefix("/etc/")?.rsplit('/').next()?;
+    let relativo = path.strip_prefix('/')?;
+    if relativo.split('/').any(|parte| parte == "..") {
+        return None;
+    }
+    let name = relativo.rsplit('/').next()?;
     let (stem, kind) = if let Some(stem) = name.strip_suffix(".pacnew") {
         (stem, ConfigFileKind::Pacnew)
     } else {
@@ -203,9 +208,32 @@ pub fn config_scan(scan: &EtcScan) -> ConfigScan {
 }
 
 /// Caminhos de backup de um pacote (seção `%BACKUP%` do arquivo `files` do banco local do
-/// `pacman`) que ficam fora de `/etc`, como caminhos absolutos. Esqueleto: ainda não lê nada.
-pub fn parse_backup_outside_etc(_files: &str) -> Vec<String> {
-    Vec::new()
+/// `pacman`, linhas `caminho<TAB>md5`) que ficam fora de `/etc`, como caminhos absolutos. Só a
+/// seção `%BACKUP%` conta (termina na próxima linha `%...%`). Linha ruim (vazia, absoluta, com
+/// `..`, com caractere de controle) é ignorada sem perder as vizinhas.
+pub fn parse_backup_outside_etc(files: &str) -> Vec<String> {
+    let mut na_secao = false;
+    let mut caminhos = Vec::new();
+    for linha in files.lines() {
+        if linha.starts_with('%') {
+            na_secao = linha == "%BACKUP%";
+            continue;
+        }
+        if !na_secao {
+            continue;
+        }
+        let relativo = linha.split('\t').next().unwrap_or("");
+        let invalido = relativo.is_empty()
+            || relativo.starts_with('/')
+            || relativo == "etc"
+            || relativo.starts_with("etc/")
+            || relativo.chars().any(char::is_control)
+            || relativo.split('/').any(|parte| parte == "..");
+        if !invalido {
+            caminhos.push(format!("/{relativo}"));
+        }
+    }
+    caminhos
 }
 
 /// Levanta a saúde. `running_kernel`, `modules_dirs` e `etc` vêm do chamador (ele lê `/proc`,
@@ -788,7 +816,7 @@ mod tests {
             "usr/lib/..\t00",
             "/usr/lib/absoluto\t00",
             "usr/lib/a\u{1b}b\t00",
-            "usr/lib/a\nb",
+            "usr/lib/a\rb\t00",
             "\t00",
             "etc\t00",
             "",
