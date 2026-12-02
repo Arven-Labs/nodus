@@ -882,7 +882,6 @@ fn scan_backup_outside_etc(
         match std::fs::symlink_metadata(&arquivo) {
             Err(erro) if erro.kind() == std::io::ErrorKind::NotFound => continue,
             Err(_) => {
-                scan.unreadable_dirs += 1;
                 continue;
             }
             Ok(meta) if !meta.is_file() || meta.len() > FILES_MAX_BYTES => {
