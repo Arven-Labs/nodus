@@ -35,3 +35,16 @@ Lido em 2026-12-02 (`cli.rs`, `apply.rs`, `repos_sync.rs`, `process.rs`): `prese
 - A saída e o código de saída do `pacman -Syu` respondendo `n`: a VM não tem `sudo` com terminal. Verificação no PC do dono.
 - O escopo do `flatpak update` (hipótese da decisão 4), e o `flatpak update` com atualizações reais.
 - `-Syu` interrompido no meio (rede, Ctrl-C) e o estado em que deixa o sistema: é do pacman, não foi provocado.
+
+## Emenda de 2026-12-02: Ctrl-C no `run_interactive` (P-26 I-1, #526)
+**Decisão:** `process::run_interactive` (usado por `updates apply`, `preset apply`, `undo` e o `undo` do Flatpak) sobrevive a SIGINT e SIGQUIT enquanto o filho roda, espera o filho e devolve o status dele, como o `system(3)`. Handlers condicionais de `signal-hook` 0.4.6 (sem features padrão), instalados uma vez; um contador de execuções ativas liga e desliga a flag `matar`, e com `matar` verdadeiro o handler emula a ação padrão. O `unregister` do `signal-hook` **não** restaura o padrão (doc do `signal-hook-registry`), por isso handlers permanentes com condição, e não registro por chamada. `libc`/`nix` direto foi descartado: exigem `unsafe`, e o workspace tem `unsafe_code = "forbid"`; o `unsafe` fica dentro do `signal-hook`.
+
+**Limites conhecidos (auditoria do #526, só leitura de código, nada reproduzido):**
+- **A proteção acaba quando `run_interactive` retorna.** `apply.rs` e `undo.rs` ainda rodam `after()` (`pacman -Q` e outros) e só depois `history::append`; um 2º Ctrl-C nessa janela mata o nodus antes de gravar o histórico. Corrigir pede segurar a `Guarda` até o `append` (muda os chamadores). **Decisão do dono em 2026-12-02: ficar como limite**; item novo no P-26.
+- SIGTERM e SIGHUP (fechar o terminal) continuam matando o nodus com o filho vivo.
+- Se o filho ignorar o SIGINT, o Ctrl-C não aborta o nodus durante a execução (é o comportamento do `system(3)`); sai por `kill` de outro terminal.
+- Se o nodus nascer com SIGINT/SIGQUIT em `SIG_IGN` (script com `&`, alguns supervisores), a 1ª chamada troca isso pelo handler. Hipótese de borda, sem prova.
+- Há janelas de microssegundos (entre `Guarda::nova` e o `spawn`, entre o `waitpid` e o `Drop`) em que o Ctrl-C é engolido sem efeito.
+- **Premissa não medida:** "o filho recebe o Ctrl-C do terminal". Vale para `pacman` e `flatpak` no mesmo grupo de processos; com `sudo` usando pty o `^C` pode chegar como byte, e o bug original só apareceria na janela do prompt de senha. Verificação: `sudo -V` e um `nodusctl updates apply` real com Ctrl-C no PC do dono.
+- Falha ao registrar o handler: o programa **não** executa (erro `Spawn`), e `apply`/`undo` gravam essa tentativa no histórico como falha, igual a qualquer erro de início.
+- Dependência nova: `signal-hook` 0.4.6 (MIT OR Apache-2.0), mais `signal-hook-registry` 1.4.8 e `errno` 0.3.15 no `Cargo.lock`. Medido: crates.io (mantenedor `vorner`, release de 2026-10-31) e OSV sem aviso para as duas versões do `signal-hook*`; `cargo-deny` verde no CI. Não medido: `cargo audit` local (proibido na VM).
