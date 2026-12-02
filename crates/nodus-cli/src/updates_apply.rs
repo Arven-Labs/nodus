@@ -81,7 +81,7 @@ pub fn run(
             writeln!(output, "Nada foi executado.")?;
         }
     }
-    if flatpak_pending {
+    if updates.flatpak.is_some() {
         writeln!(output, "Comando: {}", FLATPAK_COMMAND.join(" "))?;
         if crate::apply::confirm(input, output)? {
             exec(&owned(&FLATPAK_COMMAND))
