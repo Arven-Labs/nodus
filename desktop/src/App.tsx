@@ -1034,7 +1034,7 @@ function HealthResult({ health, onRefresh }: { health: Health; onRefresh: () => 
         )}
         {config.unreadableDirs > 0 && (
           <p className="detail" data-testid="health-config-puladas">
-            {`${config.unreadableDirs} local(is) não foram varridos (pasta de /etc sem permissão de leitura ou funda demais; banco do pacman ou pasta de backup que não deu para ler); só o root lê o que não tem permissão: \`sudo nodusctl health\` os inclui.`}
+            {`${config.unreadableDirs} local(is) não foram varridos (pasta de /etc sem permissão de leitura ou funda demais); só o root lê o que não tem permissão: \`sudo nodusctl health\` os inclui.`}
           </p>
         )}
       </div>
