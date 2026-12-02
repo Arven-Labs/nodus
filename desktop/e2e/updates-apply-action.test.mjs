@@ -106,8 +106,56 @@ test("terminal aberto: manda confirmar lá (o `updates apply` mostra o plano e p
   const texto = await page.getByTestId(`${BOTAO}-acao-ok`).innerText();
   assert.match(texto, /terminal/i);
   assert.match(texto, /confirme a atualização/i);
-  assert.match(texto, /atualizar/i);
+  assert.match(texto, /sudo/i, "avisa que o terminal pode pedir a senha do sudo");
+  assert.match(texto, /clique em verificar de novo/i, "o refresh se chama 'Verificar de novo', não 'Atualizar' (que é o botão que aplica)");
+  assert.equal(await page.getByTestId(`${BOTAO}-atualizar`).innerText(), "Verificar de novo");
   assert.equal(await page.getByTestId(BOTAO).isDisabled(), true);
+  await close();
+});
+
+// A GUI não sabe quando o terminal termina. Reler a lista com o `-Syu` ainda rodando devolve os mesmos itens; o botão não pode voltar
+// habilitado (um segundo clique abriria outro `sudo pacman -Syu`), e a mensagem de "terminal aberto" tem de sobreviver à releitura.
+test("terminal aberto e a lista relida igual: o botão continua desabilitado e o aviso continua na tela", async () => {
+  const { page, calls, close } = await openApp(browser, app, { handlers: handlers() });
+  await verificar(page);
+  await page.getByTestId(BOTAO).click();
+  await page.getByTestId(`${BOTAO}-atualizar`).click();
+  await page.getByTestId("updates-resultado").waitFor();
+  assert.deepEqual(leituras(calls), ["inventory", "updates", "updates"]);
+  assert.equal(await page.getByTestId(BOTAO).count(), 1);
+  assert.equal(await page.getByTestId(BOTAO).isDisabled(), true, "o terminal pode ainda estar rodando");
+  await page.getByTestId(`${BOTAO}-acao-ok`).waitFor();
+  await page.getByTestId("updates-verificar").click();
+  await page.getByTestId("updates-resultado").waitFor();
+  assert.equal(await page.getByTestId(BOTAO).isDisabled(), true, "o 'Verificar de novo' do topo também não destrava");
+  assert.equal(acoes(calls).length, 1, "nenhuma segunda janela");
+  await close();
+});
+
+test("a lista esvaziou: o botão some; se aparecer atualização de novo, volta habilitado e sem o aviso antigo", async () => {
+  const reads = [updatesText, semAtualizacao([]), updatesText];
+  const { page, calls, close } = await openApp(browser, app, { handlers: handlers({ reads }) });
+  await verificar(page);
+  await page.getByTestId(BOTAO).click();
+  await page.getByTestId(`${BOTAO}-atualizar`).click();
+  await page.waitForFunction(
+    () => document.querySelector('[data-testid="updates-resultado"]') !== null && document.querySelectorAll('[data-testid="update-pacman"]').length === 0,
+  );
+  assert.equal(await page.getByTestId(BOTAO).count(), 0);
+  await page.getByTestId("updates-verificar").click();
+  await page.getByTestId(BOTAO).waitFor();
+  assert.equal(await page.getByTestId(BOTAO).isDisabled(), false);
+  assert.equal(await page.getByTestId(`${BOTAO}-acao-ok`).count(), 0, "o aviso do terminal anterior não volta");
+  assert.deepEqual(leituras(calls), ["inventory", "updates", "updates", "updates"]);
+  await close();
+});
+
+test("sem terminal: o texto manda verificar de novo depois de colar o comando", async () => {
+  const { page, close } = await openApp(browser, app, { handlers: handlers({ action: { launched: false, command: "nodusctl updates apply" } }) });
+  await verificar(page);
+  await page.getByTestId(BOTAO).click();
+  await page.getByTestId(`${BOTAO}-sem-terminal`).waitFor();
+  assert.match(await page.getByTestId(`${BOTAO}-sem-terminal`).innerText(), /verificar de novo/i);
   await close();
 });
 
