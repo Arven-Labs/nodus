@@ -1312,6 +1312,25 @@ mod backup_tests {
     }
 
     #[test]
+    fn pasta_do_caminho_sem_permissao_conta_uma_nao_varrida_e_o_resto_segue() {
+        // Achado I-1 do auditor: sem atravessar `usr/lib/avahi`, o `stat` do `.pacnew` dá
+        // "permissão negada", e isso não pode virar "nenhum". É UMA pasta (o backup tem dois
+        // sufixos a olhar), e o `.pacsave` do krb5, que é legível, continua saindo.
+        use std::os::unix::fs::PermissionsExt;
+        let tmp = cenario(&[("avahi-1:0.9rc5-2", AVAHI), ("krb5-1.22.2-2", KRB5)]);
+        escreve(&tmp, "var/lib/krb5kdc/kdc.conf.pacsave");
+        escreve(&tmp, "usr/lib/avahi/service-types.db.pacnew");
+        let fechada = tmp.path().join("root/usr/lib/avahi");
+        fs::set_permissions(&fechada, fs::Permissions::from_mode(0o000)).unwrap();
+        let resultado = acha(&tmp);
+        fs::set_permissions(&fechada, fs::Permissions::from_mode(0o755)).unwrap();
+        assert_eq!(
+            resultado,
+            (vec!["/var/lib/krb5kdc/kdc.conf.pacsave".into()], 1)
+        );
+    }
+
+    #[test]
     fn o_mesmo_backup_em_dois_pacotes_conta_uma_vez() {
         let tmp = cenario(&[("avahi-a", AVAHI), ("avahi-b", AVAHI)]);
         escreve(&tmp, "usr/lib/avahi/service-types.db.pacnew");
