@@ -29,7 +29,7 @@ export interface Health {
   failedUnits: FailedUnit[] | null;
   kernel: KernelState;
   orphans: string[];
-  /** `unreadableDirs`: pastas de `/etc` que a CLI não pôde varrer (sem permissão ou fundas demais). */
+  /** `unreadableDirs`: locais que a CLI não pôde varrer (pasta de `/etc` sem permissão ou funda demais; banco do pacman ou pasta de backup ilegível). */
   config: { files: ConfigFile[]; unreadableDirs: number };
 }
 
