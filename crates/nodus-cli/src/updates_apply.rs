@@ -69,8 +69,16 @@ pub fn run(
     if pacman_pending {
         writeln!(output, "Comando: {}", PACMAN_COMMAND.join(" "))?;
         if crate::apply::confirm(input, output)? {
+            let flatpak_nota = if flatpak_pending {
+                " O Flatpak não foi tocado."
+            } else {
+                ""
+            };
             exec(&owned(&PACMAN_COMMAND)).map_err(|erro| {
-                anyhow!("o pacman não concluiu: {erro}. O Flatpak não foi tocado.")
+                anyhow!(
+                    "`{}` não concluiu: {erro}.{flatpak_nota}",
+                    PACMAN_COMMAND.join(" ")
+                )
             })?;
             pacman_ran = true;
             writeln!(
@@ -84,8 +92,17 @@ pub fn run(
     if flatpak_pending {
         writeln!(output, "Comando: {}", FLATPAK_COMMAND.join(" "))?;
         if crate::apply::confirm(input, output)? {
-            exec(&owned(&FLATPAK_COMMAND))
-                .map_err(|erro| anyhow!("o flatpak não concluiu: {erro}"))?;
+            let pacman_nota = if pacman_ran {
+                " O pacman já foi atualizado."
+            } else {
+                ""
+            };
+            exec(&owned(&FLATPAK_COMMAND)).map_err(|erro| {
+                anyhow!(
+                    "`{}` não concluiu: {erro}.{pacman_nota}",
+                    FLATPAK_COMMAND.join(" ")
+                )
+            })?;
             flatpak_ran = true;
         } else {
             writeln!(output, "Nada foi executado.")?;
