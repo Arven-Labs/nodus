@@ -2,6 +2,18 @@
 
 Mais recente no topo.
 
+### 2026-12-02 — Sessão 88, `nodusctl updates apply` (ADR 0037; #496 e #497)
+
+- **Sessão individual, plan mode** (o dono pediu "por onde continuamos em código?", escolheu "subcomando novo na CLI" entre mostrar o comando e abrir `pacman` direto da GUI, e aprovou o texto do ADR e a tabela de testes). Antes disso a equipe foi descartada: o que sobrava do P-25 era verificação no PC do dono, e as tarefas de código eram em série e nos mesmos arquivos. **Etapa 0 medida (nesta máquina):** o Flatpak 1.18.6 não tem remote nem app (escopo do `flatpak update` **não medido**), e `sudo pacman -Syu` com `n` não rodou (a VM não tem `sudo` com terminal). O `-Syu` sincroniza o banco **antes** do `[Y/n]`: responder `n` e instalar algo com `-S` depois é atualização parcial.
+- **ADR 0037 (#496, só docs)** e emenda ao ADR 0027: `sudo pacman -Syu` com argv fixo (nunca `-Sy`, nunca `--noconfirm`), `[s/N]` do nodus mais o `[Y/n]` do pacman, `flatpak update` em passo separado (sem flag de escopo, hipótese), para no erro do pacman, sem histórico nesta fatia.
+- **PR 1 (#497, `nodus-cli/src/updates_apply.rs`, `cli.rs`, `main.rs`):** `nodusctl updates apply [--json]`. Prova antes (`5f9aa77`, run `46852696726`, passo Tests, compilou): 12 falhas por asserção; os 2 testes de parse do clap passaram com o esqueleto (o subcomando já existia nele). Verde `47a9024`. Auditor (`security-auditor`, só leitura): nada crítico, nenhum argumento externo chega ao argv, nenhum caminho executa sem confirmação. **Mudança minha, fora do plano, reversível:** B-1 e B-2 (texto dos erros: o do pacman cita o comando inteiro e só fala do Flatpak se há passo Flatpak; o do Flatpak diz "O pacman já foi atualizado" só quando rodou). Testes só-de-teste em `06e87db` (run `46854943619`, 4 falhas por asserção) e correção em `8fbf19a`; **CI: verde em `8fbf19a` (run `46855372915`)**. O delta é só texto de mensagem de falha, então não houve segunda revisão.
+- **Mutações M1 a M11 (#498 a #508, fechados, todas no passo Tests, nomes iguais à previsão):** M1 `-Syu`→`-Sy` (5 testes), M2 pacman roda com `n` (2), M3 falha do pacman ignorada (1), M4 Flatpak roda com `n` (1), M5 alias `--noconfirm` no clap (`cli::tests::updates_apply_nao_tem_flag_que_pule_a_confirmacao`), M6 sem terminal não recusa (1), M7 `--json` com terminal executa (1), M8 "nada a atualizar" só olha o pacman (1), M9 Flatpak perguntado com lista vazia (1), M10 dica aponta o comando errado e M11 some o aviso de histórico (o mesmo teste, que confere os dois textos). A M11 original caiu no `fmt` antes de empurrar e foi refeita. **Provadas sobre `47a9024`; a correção B-1/B-2 só mexeu em texto de erro e não foi mutada.**
+- **Não verificado:** `-Syu` e `flatpak update` reais; a saída e o código de saída do pacman respondendo `n`; Ctrl-C no meio do `-Syu`; o escopo do `flatpak update` contra o `remote-ls --updates` do plano; a fiação de `main.rs` (`updates_apply_command`), que o CI não exercita; a mutação do texto B-1/B-2.
+- **Pendências novas:** P-26 (abaixo no PENDING). Botão da GUI ("Atualizar no terminal") é o PR 2, depois do merge do #497. Estado dos PRs: aguardando merge, CI verde, mesclar #496 e depois #497.
+- **Incidentes:** nenhum além da M11 barrada pelo `fmt`.
+
+---
+
 ### 2026-12-02 — Sessão 87, achados baixos da auditoria do #457 (P-25; #483)
 
 - **Sessão individual, plan mode** (o dono pediu "vamos nos achados da auditoria"). **Etapa 0 medida (leitura, nesta máquina):** `/var/lib/pacman/local` com 350 pacotes, 0 sem `files`, 0 symlinks, maior `files` 606.398 bytes, 0 não-UTF-8, 0 CRLF, 147 linhas de backup e 0 não canônicas. Escopo decidido pelo dono (B-2): só a parte do symlink; B-3 e B-4 entram. Não entram: B-2 (a), (c) e (d) (ver P-25).

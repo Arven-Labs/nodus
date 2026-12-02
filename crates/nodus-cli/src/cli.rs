@@ -17,11 +17,14 @@ pub enum Command {
         #[arg(long)]
         json: bool,
     },
-    /// Lista atualizações pendentes de pacman e Flatpak (somente leitura, usa a rede).
+    /// Lista atualizações pendentes de pacman e Flatpak (somente leitura, usa a rede). `apply`
+    /// atualiza o sistema depois de mostrar o plano e pedir confirmação.
     Updates {
-        /// Emite JSON em vez de texto.
+        /// Emite JSON em vez de texto (só vale para a listagem; o `apply` tem o seu).
         #[arg(long)]
         json: bool,
+        #[command(subcommand)]
+        action: Option<UpdatesAction>,
     },
     /// Saúde da máquina (somente leitura, sem rede): serviços systemd falhos, reinicialização
     /// pendente do kernel e pacotes órfãos. Só relata e não corrige nada: o código de saída diz
@@ -178,6 +181,19 @@ pub enum WorkspaceAction {
 }
 
 #[derive(Subcommand, Debug)]
+pub enum UpdatesAction {
+    /// Mostra o que há para atualizar e, depois de um `[s/N]` por passo, roda `sudo pacman -Syu` e
+    /// `flatpak update`. O `-Syu` é sempre completo (nunca `-Sy` sozinho) e o `[Y/n]` do pacman
+    /// continua sendo seu: o nodus não passa `--noconfirm`, não reinicia e não grava no histórico
+    /// (ADR 0037). Uma atualização feita não se desfaz por aqui.
+    Apply {
+        /// Só mostra o plano em JSON e não executa nada.
+        #[arg(long)]
+        json: bool,
+    },
+}
+
+#[derive(Subcommand, Debug)]
 pub enum HistoryAction {
     /// Remove (`sudo pacman -Rs`) os pacotes que a entrada `n` instalou e ainda estão instalados
     /// de propósito, depois de simular, mostrar o plano e pedir confirmação.
@@ -315,13 +331,55 @@ mod tests {
     #[test]
     fn updates_sem_flag_e_texto() {
         let cli = Cli::try_parse_from(["nodus", "updates"]).unwrap();
-        assert!(matches!(cli.command, Command::Updates { json: false }));
+        assert!(matches!(
+            cli.command,
+            Command::Updates {
+                json: false,
+                action: None
+            }
+        ));
     }
 
     #[test]
     fn updates_com_json() {
         let cli = Cli::try_parse_from(["nodus", "updates", "--json"]).unwrap();
-        assert!(matches!(cli.command, Command::Updates { json: true }));
+        assert!(matches!(
+            cli.command,
+            Command::Updates {
+                json: true,
+                action: None
+            }
+        ));
+    }
+
+    #[test]
+    fn updates_apply_sem_flag_e_com_json() {
+        let cli = Cli::try_parse_from(["nodus", "updates", "apply"]).unwrap();
+        assert!(matches!(
+            cli.command,
+            Command::Updates {
+                action: Some(UpdatesAction::Apply { json: false }),
+                ..
+            }
+        ));
+        let cli = Cli::try_parse_from(["nodus", "updates", "apply", "--json"]).unwrap();
+        assert!(matches!(
+            cli.command,
+            Command::Updates {
+                action: Some(UpdatesAction::Apply { json: true }),
+                ..
+            }
+        ));
+    }
+
+    #[test]
+    fn updates_apply_nao_tem_flag_que_pule_a_confirmacao() {
+        for flag in ["--noconfirm", "--yes", "-y", "--assumeyes"] {
+            assert!(
+                Cli::try_parse_from(["nodus", "updates", "apply", flag]).is_err(),
+                "{flag} não pode existir no updates apply"
+            );
+        }
     }
 
     #[test]
