@@ -51,7 +51,7 @@ pub fn run(
         .flatpak
         .as_ref()
         .is_some_and(|apps| !apps.is_empty());
-    if !pacman_pending && !flatpak_pending {
+    if !pacman_pending {
         writeln!(output, "Nada a atualizar.")?;
         return Ok(Outcome::NothingToDo);
     }
