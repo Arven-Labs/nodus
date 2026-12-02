@@ -113,7 +113,7 @@ impl Action {
             Self::Snapshot => vec!["snapshot".into()],
             Self::PresetUnignore(name) => vec!["preset".into(), "unignore".into(), "--".into(), name.clone()],
             Self::ReposSync => vec!["repos".into(), "sync".into()],
-            Self::UpdatesApply => vec!["updates".into(), "apply".into()],
+            Self::UpdatesApply => vec!["updates".into(), "apply".into(), "--json".into()],
         }
     }
 }
