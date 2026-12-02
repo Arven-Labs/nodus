@@ -876,7 +876,8 @@ fn scan_backup_outside_etc(
         for sufixo in [".pacnew", ".pacsave"] {
             let no_disco = root.join(format!("{}{sufixo}", caminho.trim_start_matches('/')));
             if std::fs::symlink_metadata(no_disco).is_ok_and(|meta| meta.is_file()) {
-                scan.paths.push(format!("{caminho}{sufixo}"));
+                scan.paths
+                    .push(format!("{}{sufixo}", caminho.trim_start_matches('/')));
             }
         }
     }
