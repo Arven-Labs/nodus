@@ -299,7 +299,7 @@ function UpdatesScreen() {
       {state.status === "error" && <ErrorView {...state} what="as atualizações" />}
       {/* Sem argumento da tela: o `updates apply` refaz a lista, mostra o plano e pergunta `[s/N]` no terminal; o `-Syu` e o `[Y/n]` do
           pacman também são de lá. O botão some quando a verificação seguinte não acha nada (ou fica até lá, se ela falhar). */}
-      {aplicavel && (
+      {aplicavel && state.status !== "error" && (
         <TerminalAction
           prefix="updates-aplicar"
           buttonId="updates-aplicar"
