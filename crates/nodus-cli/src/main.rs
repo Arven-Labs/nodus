@@ -868,7 +868,7 @@ fn scan_backup_outside_etc(
         }
         match std::fs::read_to_string(pacote.path().join("files")) {
             Ok(texto) => candidatos.extend(nodus_core::health::parse_backup_outside_etc(&texto)),
-            Err(erro) if erro.kind() == std::io::ErrorKind::NotFound => {}
+            Err(erro) if erro.kind() == std::io::ErrorKind::NotFound => scan.unreadable_dirs += 1,
             Err(_) => scan.unreadable_dirs += 1,
         }
     }
