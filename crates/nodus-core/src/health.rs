@@ -216,7 +216,7 @@ pub fn parse_backup_outside_etc(files: &str) -> Vec<String> {
     let mut caminhos = Vec::new();
     for linha in files.lines() {
         if linha.starts_with('%') {
-            na_secao = linha == "%BACKUP%";
+            na_secao = na_secao || linha == "%BACKUP%";
             continue;
         }
         if !na_secao {
