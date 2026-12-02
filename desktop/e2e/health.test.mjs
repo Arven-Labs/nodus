@@ -165,7 +165,9 @@ test("pastas não varridas: o número, o motivo e como incluí-las", async () =>
   const { page, close } = await abrir();
   await page.getByTestId("health-resultado").waitFor();
   const puladas = await texto(page, "health-config-puladas");
-  assert.match(puladas, /3 pasta\(s\) de \/etc não foram varridas/);
+  assert.match(puladas, /3 local\(is\) não foram varridos/);
+  assert.match(puladas, /pasta de \/etc/);
+  assert.match(puladas, /banco do pacman/);
   assert.match(puladas, /só o root lê/i);
   assert.match(puladas, /sudo nodusctl health/);
   await close();

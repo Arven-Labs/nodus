@@ -205,7 +205,7 @@ pub fn render_health(health: &Health) -> String {
     if config.unreadable_dirs > 0 {
         let _ = writeln!(
             out,
-            "  {} pasta(s) de /etc não foram varridas (sem permissão de leitura ou fundas demais); só o root lê as sem permissão: `sudo nodusctl health` as inclui.",
+            "  {} local(is) não foram varridos (pasta de /etc sem permissão de leitura ou funda demais; banco do pacman ou pasta de backup que não deu para ler); só o root lê o que não tem permissão: `sudo nodusctl health` os inclui.",
             config.unreadable_dirs
         );
     }
@@ -1469,7 +1469,7 @@ Informe a pasta: `nodusctl workspace <pasta>` ou a variável NODUS_WORKSPACE.\n"
                 "  /etc/b.pacsave  (.pacsave)\n",
                 "  .pacnew: o pacote trouxe uma versão nova de um arquivo que você alterou; compare com o seu (`pacdiff`, do pacman-contrib, se instalado, ou `diff`) e apague o .pacnew ao terminar. O nodus não altera nada.\n",
                 "  .pacsave: sobra da configuração de um pacote removido; apague se não precisar mais. O nodus não altera nada.\n",
-                "  2 pasta(s) de /etc não foram varridas (sem permissão de leitura ou fundas demais); só o root lê as sem permissão: `sudo nodusctl health` as inclui.\n",
+                "  2 local(is) não foram varridos (pasta de /etc sem permissão de leitura ou funda demais; banco do pacman ou pasta de backup que não deu para ler); só o root lê o que não tem permissão: `sudo nodusctl health` os inclui.\n",
             )
         );
     }
@@ -1491,7 +1491,7 @@ Informe a pasta: `nodusctl workspace <pasta>` ou a variável NODUS_WORKSPACE.\n"
         let texto = render_health(&saude);
         assert!(texto.contains("  .pacnew: o pacote trouxe"), "{texto}");
         assert!(!texto.contains(".pacsave: sobra"), "{texto}");
-        assert!(!texto.contains("não foram varridas"), "{texto}");
+        assert!(!texto.contains("não foram varridos"), "{texto}");
 
         let saude = Health {
             config: ConfigScan {
@@ -1523,7 +1523,7 @@ Informe a pasta: `nodusctl workspace <pasta>` ou a variável NODUS_WORKSPACE.\n"
         assert!(
             texto.ends_with(concat!(
                 "Arquivos .pacnew/.pacsave: nenhum encontrado\n",
-                "  3 pasta(s) de /etc não foram varridas (sem permissão de leitura ou fundas demais); só o root lê as sem permissão: `sudo nodusctl health` as inclui.\n",
+                "  3 local(is) não foram varridos (pasta de /etc sem permissão de leitura ou funda demais; banco do pacman ou pasta de backup que não deu para ler); só o root lê o que não tem permissão: `sudo nodusctl health` os inclui.\n",
             )),
             "{texto}"
         );
