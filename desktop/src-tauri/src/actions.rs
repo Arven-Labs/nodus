@@ -88,10 +88,10 @@ impl Action {
             ("dotfiles_link_all", None) => Ok(Self::DotfilesLinkAll),
             ("snapshot", None) => Ok(Self::Snapshot),
             ("repos_sync", None) => Ok(Self::ReposSync),
-            ("updates_apply", None) => Ok(Self::UpdatesApply),
+            ("updates_apply", _) => Ok(Self::UpdatesApply),
             ("history_undo", Some(n)) if n >= 1 => Ok(Self::HistoryUndo(n)),
             // `workspace_set` sem caminho (ou com `n`): a ação não existe sem o caminho, que entra por `parse_path`.
-            ("preset_apply" | "preset_adopt" | "workspace_unset" | "workspace_set" | "dotfiles_adopt" | "dotfiles_link" | "dotfiles_link_all" | "snapshot" | "repos_sync" | "updates_apply" | "preset_unignore" | "history_undo", _) => {
+            ("preset_apply" | "preset_adopt" | "workspace_unset" | "workspace_set" | "dotfiles_adopt" | "dotfiles_link" | "dotfiles_link_all" | "snapshot" | "repos_sync" | "preset_unignore" | "history_undo", _) => {
                 Err(CmdError::new("invalid_argument", format!("argumento inválido para a ação {name:?}: {n:?}")))
             }
             _ => Err(CmdError::new("not_allowed", format!("ação não permitida: {name:?}"))),
