@@ -848,23 +848,52 @@ fn scan_etc(root: &std::path::Path) -> nodus_core::health::EtcScan {
 
 /// Backups do `pacman` fora de `/etc`, pelo banco local (`db`, em produção
 /// `/var/lib/pacman/local`): para cada caminho de `%BACKUP%`, vê se existe `.pacnew`/`.pacsave` ao
-/// lado, sob `root` (em produção `/`). Esqueleto: ainda não lê nada.
+/// lado, sob `root` (em produção `/`). Só arquivo regular conta (symlink e pasta com nome de
+/// `.pacnew` não). Banco que não abre, ou `files` que não abre, entra em `unreadable_dirs`: "nenhum
+/// achado" só vale com a cobertura à vista. Pacote sem `files` e arquivo solto no banco são
+/// normais e não contam.
 fn scan_backup_outside_etc(
-    _db: &std::path::Path,
-    _root: &std::path::Path,
+    db: &std::path::Path,
+    root: &std::path::Path,
 ) -> nodus_core::health::EtcScan {
-    nodus_core::health::EtcScan::default()
+    let mut scan = nodus_core::health::EtcScan::default();
+    let Ok(pacotes) = std::fs::read_dir(db) else {
+        scan.unreadable_dirs += 1;
+        return scan;
+    };
+    let mut candidatos = std::collections::BTreeSet::new();
+    for pacote in pacotes.filter_map(Result::ok) {
+        if !pacote.file_type().is_ok_and(|tipo| tipo.is_dir()) {
+            continue;
+        }
+        match std::fs::read_to_string(pacote.path().join("files")) {
+            Ok(texto) => candidatos.extend(nodus_core::health::parse_backup_outside_etc(&texto)),
+            Err(erro) if erro.kind() == std::io::ErrorKind::NotFound => {}
+            Err(_) => scan.unreadable_dirs += 1,
+        }
+    }
+    for caminho in candidatos {
+        for sufixo in [".pacnew", ".pacsave"] {
+            let no_disco = root.join(format!("{}{sufixo}", caminho.trim_start_matches('/')));
+            if std::fs::symlink_metadata(no_disco).is_ok_and(|meta| meta.is_file()) {
+                scan.paths.push(format!("{caminho}{sufixo}"));
+            }
+        }
+    }
+    scan
 }
 
 /// `/etc` (varredura) mais os backups de fora dele (banco do `pacman`), numa contagem só.
-/// Esqueleto: ainda só olha `/etc`.
 fn scan_config(
     etc: &std::path::Path,
     db: &std::path::Path,
     root: &std::path::Path,
 ) -> nodus_core::health::EtcScan {
-    let _ = scan_backup_outside_etc(db, root);
-    scan_etc(etc)
+    let mut scan = scan_etc(etc);
+    let fora = scan_backup_outside_etc(db, root);
+    scan.paths.extend(fora.paths);
+    scan.unreadable_dirs += fora.unreadable_dirs;
+    scan
 }
 
 fn health(json: bool) -> Result<()> {
