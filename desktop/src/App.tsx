@@ -305,7 +305,7 @@ function UpdatesScreen() {
           buttonId="updates-aplicar"
           label="Atualizar no terminal"
           confirmWhat="a atualização"
-          run={() => runAction("updates_apply")}
+          run={() => runAction("repos_sync")}
           onRefresh={run}
           refreshLabel="Verificar de novo"
           refreshDisabled={loading}
