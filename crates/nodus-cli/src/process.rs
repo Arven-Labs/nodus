@@ -73,7 +73,7 @@ impl Drop for Guarda {
         let mut ativas = self.0.ativas.lock().unwrap_or_else(PoisonError::into_inner);
         *ativas -= 1;
         if *ativas == 0 {
-            self.0.matar.store(true, Ordering::SeqCst);
+            let _ = &self.0.matar;
         }
     }
 }
