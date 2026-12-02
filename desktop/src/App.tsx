@@ -310,7 +310,7 @@ function UpdatesScreen() {
           refreshLabel="Verificar de novo"
           refreshDisabled={loading}
           launchedNote="O terminal pode pedir a senha do sudo e mais de uma confirmação (o pacman atualiza o sistema inteiro, não só os itens da lista)."
-          fallbackNote="Depois de rodar, clique em Verificar de novo."
+          fallbackNote="Depois de rodar, confira o resultado."
         />
       )}
       {state.status === "ok" && <UpdatesResult updates={state.data} />}
