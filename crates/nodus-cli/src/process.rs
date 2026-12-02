@@ -261,6 +261,40 @@ mod tests {
         }
     }
 
+    // Depois da última execução o Ctrl-C volta a matar o nodus. Precisa de processo próprio: o teste
+    // se reexecuta (`current_exe`) com `NODUS_TESTE_FILHO_CTRL_C` e confere que o filho morreu por SIGINT.
+    const FILHO_CTRL_C: &str = "NODUS_TESTE_FILHO_CTRL_C";
+
+    #[test]
+    fn filho_do_teste_de_ctrl_c_depois_da_execucao() {
+        if std::env::var_os(FILHO_CTRL_C).is_none() {
+            return; // rodando como teste normal: quem importa é o teste abaixo
+        }
+        assert_eq!(run_interactive("true", &[]), Ok(()));
+        let _ = Command::new("kill")
+            .args(["-INT", &std::process::id().to_string()])
+            .status();
+        std::thread::sleep(std::time::Duration::from_secs(2)); // se sobreviver, sai com 0
+    }
+
+    #[test]
+    fn depois_da_ultima_execucao_o_ctrl_c_volta_a_matar_o_nodus() {
+        use std::os::unix::process::ExitStatusExt;
+        let status = Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "process::tests::filho_do_teste_de_ctrl_c_depois_da_execucao",
+            ])
+            .env(FILHO_CTRL_C, "1")
+            .status()
+            .unwrap();
+        assert_eq!(
+            status.signal(),
+            Some(2),
+            "o filho devia morrer por SIGINT: {status:?}"
+        );
+    }
+
     // --- run_capture: stdout capturado mesmo na falha; stderr herdado (não entra na captura) ---
 
     #[test]
