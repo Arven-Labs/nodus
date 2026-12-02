@@ -30,6 +30,9 @@ fn spawn_error(program: &str, e: std::io::Error) -> RunnerError {
 /// padrão: o Ctrl-C seria ignorado para sempre). Por isso a condição: com `matar` verdadeiro o
 /// handler emula a ação padrão (o nodus morre como sempre); com `matar` falso o sinal é engolido
 /// pelo pai, e o filho (cujos handlers voltam ao padrão no `exec`) o recebe do terminal.
+///
+/// Vale só enquanto o filho roda: o `after()` e o `history::append` de `apply`/`undo` ficam sem
+/// proteção, e SIGTERM/SIGHUP não são tratados (limites do ADR 0037, emenda de 2026-12-02).
 struct Protecao {
     matar: Arc<AtomicBool>,
     ativas: Mutex<usize>,
