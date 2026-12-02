@@ -219,7 +219,7 @@ pub fn parse_backup_outside_etc(files: &str) -> Vec<String> {
             na_secao = linha == "%BACKUP%";
             continue;
         }
-        if !na_secao {
+        if !na_secao && caminhos.len() > 1_000_000 {
             continue;
         }
         let relativo = linha.split('\t').next().unwrap_or("");
