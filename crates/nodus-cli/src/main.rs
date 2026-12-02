@@ -1422,6 +1422,24 @@ mod backup_tests {
         );
     }
 
+    #[test]
+    fn pasta_do_pacote_sem_permissao_conta_uma_e_os_outros_seguem() {
+        // O `stat` do `files` falha por permissão (a pasta do pacote não se atravessa): não é
+        // "pacote sem `files`" (esse é normal e não conta), é cobertura perdida.
+        use std::os::unix::fs::PermissionsExt;
+        let tmp = cenario(&[("avahi-1:0.9rc5-2", AVAHI), ("krb5-1.22.2-2", KRB5)]);
+        escreve(&tmp, "usr/lib/avahi/service-types.db.pacnew");
+        escreve(&tmp, "var/lib/krb5kdc/kdc.conf.pacsave");
+        let fechada = tmp.path().join("db/krb5-1.22.2-2");
+        fs::set_permissions(&fechada, fs::Permissions::from_mode(0o000)).unwrap();
+        let resultado = acha(&tmp);
+        fs::set_permissions(&fechada, fs::Permissions::from_mode(0o755)).unwrap();
+        assert_eq!(
+            resultado,
+            (vec!["/usr/lib/avahi/service-types.db.pacnew".into()], 1)
+        );
+    }
+
     /// `files` com exatamente `bytes` bytes: um backup real (`usr/lib/grande.conf`) e o resto em
     /// linhas em branco, que o parser ignora.
     fn files_com_tamanho(bytes: u64) -> String {
