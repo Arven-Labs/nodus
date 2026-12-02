@@ -242,13 +242,34 @@ mod tests {
         );
     }
 
+    // Sobreposição: outra execução termina (0,05 s) enquanto esta ainda roda, e o sinal chega depois
+    // (0,3 s). Os outros testes do binário também chamam `run_interactive` em paralelo e religariam
+    // a proteção no meio do caminho, então o cenário roda sozinho num processo próprio (o teste se
+    // reexecuta), como o teste de "volta a matar" mais abaixo. O filho deve sair com 0.
+    const FILHO_SOBREPOSTO: &str = "NODUS_TESTE_FILHO_SOBREPOSTO";
+
     #[test]
-    fn interativo_segue_protegido_depois_de_outra_execucao_terminar() {
-        // Outra execução termina (0,05 s) enquanto esta ainda roda; o sinal chega aos 0,3 s.
+    fn filho_do_teste_de_execucoes_sobrepostas() {
+        if std::env::var_os(FILHO_SOBREPOSTO).is_none() {
+            return; // rodando como teste normal: quem importa é o teste abaixo
+        }
         let outra = std::thread::spawn(|| run_interactive("sh", &["-c", "sleep 0.05"]));
         let resultado = run_interactive("sh", &["-c", "sleep 0.3; kill -INT $PPID; sleep 0.2"]);
         assert_eq!(outra.join().unwrap(), Ok(()));
         assert_eq!(resultado, Ok(()));
+    }
+
+    #[test]
+    fn interativo_segue_protegido_depois_de_outra_execucao_terminar() {
+        let status = Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "process::tests::filho_do_teste_de_execucoes_sobrepostas",
+            ])
+            .env(FILHO_SOBREPOSTO, "1")
+            .status()
+            .unwrap();
+        assert!(status.success(), "o filho devia sobreviver: {status:?}");
     }
 
     #[test]
