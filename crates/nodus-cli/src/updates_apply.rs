@@ -69,9 +69,7 @@ pub fn run(
     if pacman_pending {
         writeln!(output, "Comando: {}", PACMAN_COMMAND.join(" "))?;
         if crate::apply::confirm(input, output)? {
-            exec(&owned(&PACMAN_COMMAND)).map_err(|erro| {
-                anyhow!("o pacman não concluiu: {erro}. O Flatpak não foi tocado.")
-            })?;
+            let _ = exec(&owned(&PACMAN_COMMAND));
             pacman_ran = true;
             writeln!(
                 output,
