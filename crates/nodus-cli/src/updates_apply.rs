@@ -161,8 +161,13 @@ mod tests {
         comandos: Vec<Vec<String>>,
     }
 
-    /// `pacman_falha`: o `sudo pacman` sai com erro (o Flatpak, se rodar, sai bem).
-    fn rodar(updates: &Updates, req: &Request, entrada: &str, pacman_falha: bool) -> Rodada {
+    /// `falha_em`: o programa (`sudo` ou `flatpak`) cujo comando sai com erro; os outros saem bem.
+    fn rodar_falhando(
+        updates: &Updates,
+        req: &Request,
+        entrada: &str,
+        falha_em: Option<&str>,
+    ) -> Rodada {
         let mut comandos: Vec<Vec<String>> = Vec::new();
         let mut saida = Vec::new();
         let resultado = run(
@@ -172,8 +177,8 @@ mod tests {
             &mut saida,
             |comando| {
                 comandos.push(comando.to_vec());
-                if pacman_falha && comando[0] == "sudo" {
-                    bail!("`sudo` saiu com código 1");
+                if falha_em == Some(comando[0].as_str()) {
+                    bail!("`{}` saiu com código 1", comando[0]);
                 }
                 Ok(())
             },
@@ -183,6 +188,11 @@ mod tests {
             saida: String::from_utf8(saida).unwrap(),
             comandos,
         }
+    }
+
+    /// `pacman_falha`: o `sudo pacman` sai com erro (o Flatpak, se rodar, sai bem).
+    fn rodar(updates: &Updates, req: &Request, entrada: &str, pacman_falha: bool) -> Rodada {
+        rodar_falhando(updates, req, entrada, pacman_falha.then_some("sudo"))
     }
 
     fn pacman_cmd() -> Vec<String> {
@@ -278,11 +288,39 @@ mod tests {
     fn pacman_que_falha_para_e_nao_pergunta_do_flatpak() {
         let r = rodar(&os_dois(), &TERMINAL, "s\ns\n", true);
         let erro = r.resultado.unwrap_err().to_string();
-        assert!(erro.contains("o pacman não concluiu"), "{erro}");
-        assert!(erro.contains("Flatpak"), "{erro}");
+        assert!(erro.contains("`sudo pacman -Syu` não concluiu"), "{erro}");
+        assert!(erro.contains("O Flatpak não foi tocado"), "{erro}");
         assert_eq!(r.comandos, vec![pacman_cmd()]);
         assert_eq!(perguntas(&r.saida), 1);
         assert!(!r.saida.contains("nodusctl health"), "{}", r.saida);
+    }
+
+    #[test]
+    fn pacman_que_falha_sem_flatpak_pendente_nao_cita_o_flatpak() {
+        let r = rodar(&so_pacman(), &TERMINAL, "s\n", true);
+        let erro = r.resultado.unwrap_err().to_string();
+        assert!(erro.contains("`sudo pacman -Syu` não concluiu"), "{erro}");
+        assert!(erro.contains("código 1"), "{erro}");
+        assert!(!erro.contains("Flatpak"), "{erro}");
+    }
+
+    #[test]
+    fn flatpak_que_falha_depois_do_pacman_diz_que_o_pacman_ja_atualizou() {
+        let r = rodar_falhando(&os_dois(), &TERMINAL, "s\ns\n", Some("flatpak"));
+        let erro = r.resultado.unwrap_err().to_string();
+        assert!(erro.contains("`flatpak update` não concluiu"), "{erro}");
+        assert!(erro.contains("O pacman já foi atualizado"), "{erro}");
+        assert_eq!(r.comandos, vec![pacman_cmd(), flatpak_cmd()]);
+    }
+
+    #[test]
+    fn flatpak_que_falha_sem_o_pacman_ter_rodado_nao_diz_que_o_pacman_atualizou() {
+        for (updates, entrada) in [(so_flatpak(), "s\n"), (os_dois(), "n\ns\n")] {
+            let r = rodar_falhando(&updates, &TERMINAL, entrada, Some("flatpak"));
+            let erro = r.resultado.unwrap_err().to_string();
+            assert!(erro.contains("`flatpak update` não concluiu"), "{erro}");
+            assert!(!erro.contains("pacman"), "{erro}");
+        }
     }
 
     #[test]
