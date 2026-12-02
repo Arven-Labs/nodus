@@ -227,7 +227,6 @@ pub fn parse_backup_outside_etc(files: &str) -> Vec<String> {
             || relativo.starts_with('/')
             || relativo == "etc"
             || relativo.starts_with("etc/")
-            || relativo.chars().any(char::is_control)
             || relativo.split('/').any(|parte| parte == "..");
         if !invalido {
             caminhos.push(format!("/{relativo}"));
