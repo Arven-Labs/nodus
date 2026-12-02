@@ -846,11 +846,36 @@ fn scan_etc(root: &std::path::Path) -> nodus_core::health::EtcScan {
     scan
 }
 
+/// Backups do `pacman` fora de `/etc`, pelo banco local (`db`, em produção
+/// `/var/lib/pacman/local`): para cada caminho de `%BACKUP%`, vê se existe `.pacnew`/`.pacsave` ao
+/// lado, sob `root` (em produção `/`). Esqueleto: ainda não lê nada.
+fn scan_backup_outside_etc(
+    _db: &std::path::Path,
+    _root: &std::path::Path,
+) -> nodus_core::health::EtcScan {
+    nodus_core::health::EtcScan::default()
+}
+
+/// `/etc` (varredura) mais os backups de fora dele (banco do `pacman`), numa contagem só.
+/// Esqueleto: ainda só olha `/etc`.
+fn scan_config(
+    etc: &std::path::Path,
+    db: &std::path::Path,
+    root: &std::path::Path,
+) -> nodus_core::health::EtcScan {
+    let _ = scan_backup_outside_etc(db, root);
+    scan_etc(etc)
+}
+
 fn health(json: bool) -> Result<()> {
     let kernel = std::fs::read_to_string("/proc/sys/kernel/osrelease")
         .context("lendo /proc/sys/kernel/osrelease")?;
     let modules = module_dir_names(std::path::Path::new("/usr/lib/modules"));
-    let etc = scan_etc(std::path::Path::new("/etc"));
+    let etc = scan_config(
+        std::path::Path::new("/etc"),
+        std::path::Path::new("/var/lib/pacman/local"),
+        std::path::Path::new("/"),
+    );
     let health = nodus_core::health::collect_health(&process::RealRunner, &kernel, &modules, &etc)?;
     if json {
         emit(&format!("{}\n", serde_json::to_string_pretty(&health)?))?;
@@ -1142,5 +1167,208 @@ mod modules_tests {
         fs::create_dir(tmp.path().join(std::ffi::OsStr::from_bytes(b"7.\xff.0"))).unwrap();
         fs::create_dir(tmp.path().join("7.3.6-arch1-2")).unwrap();
         assert_eq!(module_dir_names(tmp.path()), vec!["7.3.6-arch1-2"]);
+    }
+}
+
+#[cfg(test)]
+mod backup_tests {
+    use super::{scan_backup_outside_etc, scan_config};
+    use crate::testutil::TmpDir;
+    use std::fs;
+    use std::path::Path;
+
+    /// `files` de `avahi` (cópia enxuta do banco real, 2026-12-02): um backup em `/etc` e um fora.
+    const AVAHI: &str = "%FILES%\nusr/lib/avahi/service-types.db\n\n%BACKUP%\n\
+        etc/avahi/hosts\t186990ae1edac95a88dbef6a36a07716\n\
+        usr/lib/avahi/service-types.db\ta227bb9772db69a92f7998db6a58e597\n\n";
+    /// O de `krb5`: `var/lib/krb5kdc/kdc.conf`.
+    const KRB5: &str = "%FILES%\nvar/lib/krb5kdc/kdc.conf\n\n%BACKUP%\nvar/lib/krb5kdc/kdc.conf\t31d9294b735f6ac0c94efd549ff0516e\n\n";
+
+    /// Banco em `tmp/db` e raiz do sistema em `tmp/root`.
+    fn cenario(pacotes: &[(&str, &str)]) -> TmpDir {
+        let tmp = TmpDir::novo();
+        fs::create_dir_all(tmp.path().join("root")).unwrap();
+        for (nome, files) in pacotes {
+            let dir = tmp.path().join("db").join(nome);
+            fs::create_dir_all(&dir).unwrap();
+            fs::write(dir.join("files"), files).unwrap();
+        }
+        fs::create_dir_all(tmp.path().join("db")).unwrap();
+        tmp
+    }
+
+    fn escreve(tmp: &TmpDir, relativo: &str) {
+        let caminho = tmp.path().join("root").join(relativo);
+        fs::create_dir_all(caminho.parent().unwrap()).unwrap();
+        fs::write(caminho, "x").unwrap();
+    }
+
+    fn acha(tmp: &TmpDir) -> (Vec<String>, usize) {
+        let mut scan = scan_backup_outside_etc(&tmp.path().join("db"), &tmp.path().join("root"));
+        scan.paths.sort();
+        (scan.paths, scan.unreadable_dirs)
+    }
+
+    #[test]
+    fn acha_o_pacnew_ao_lado_de_um_backup_fora_de_etc() {
+        let tmp = cenario(&[("avahi-1:0.9rc5-2", AVAHI)]);
+        escreve(&tmp, "usr/lib/avahi/service-types.db.pacnew");
+        assert_eq!(
+            acha(&tmp),
+            (vec!["/usr/lib/avahi/service-types.db.pacnew".into()], 0)
+        );
+    }
+
+    #[test]
+    fn acha_pacnew_e_pacsave_de_pacotes_diferentes() {
+        let tmp = cenario(&[("avahi-1:0.9rc5-2", AVAHI), ("krb5-1.22.2-2", KRB5)]);
+        escreve(&tmp, "usr/lib/avahi/service-types.db.pacnew");
+        escreve(&tmp, "var/lib/krb5kdc/kdc.conf.pacsave");
+        assert_eq!(
+            acha(&tmp),
+            (
+                vec![
+                    "/usr/lib/avahi/service-types.db.pacnew".into(),
+                    "/var/lib/krb5kdc/kdc.conf.pacsave".into()
+                ],
+                0
+            )
+        );
+    }
+
+    #[test]
+    fn sem_pacnew_ao_lado_nao_acha_nada() {
+        // O avahi tem só o arquivo e um `.pacnew` de outro nome (nada a achar); o krb5 tem o seu
+        // `.pacsave`, para o efeito existir e o teste não passar sobre um achador vazio.
+        let tmp = cenario(&[("avahi-1:0.9rc5-2", AVAHI), ("krb5-1.22.2-2", KRB5)]);
+        escreve(&tmp, "usr/lib/avahi/service-types.db");
+        escreve(&tmp, "usr/lib/avahi/outro.pacnew");
+        escreve(&tmp, "var/lib/krb5kdc/kdc.conf.pacsave");
+        assert_eq!(
+            acha(&tmp),
+            (vec!["/var/lib/krb5kdc/kdc.conf.pacsave".into()], 0)
+        );
+    }
+
+    #[test]
+    fn backup_dentro_de_etc_fica_para_a_varredura_de_etc() {
+        let tmp = cenario(&[("avahi-1:0.9rc5-2", AVAHI)]);
+        escreve(&tmp, "etc/avahi/hosts.pacnew");
+        escreve(&tmp, "usr/lib/avahi/service-types.db.pacnew");
+        assert_eq!(
+            acha(&tmp),
+            (vec!["/usr/lib/avahi/service-types.db.pacnew".into()], 0)
+        );
+    }
+
+    #[test]
+    fn symlink_ou_pasta_com_nome_de_pacnew_nao_conta() {
+        // O terceiro pacote tem um `.pacnew` de verdade: só ele deve aparecer.
+        let tmp = cenario(&[
+            ("avahi-1:0.9rc5-2", AVAHI),
+            ("krb5-1.22.2-2", KRB5),
+            ("ok", "%BACKUP%\nusr/lib/ok.conf\t00\n"),
+        ]);
+        escreve(&tmp, "usr/lib/ok.conf.pacnew");
+        escreve(&tmp, "alvo");
+        fs::create_dir_all(tmp.path().join("root/usr/lib/avahi")).unwrap();
+        std::os::unix::fs::symlink(
+            tmp.path().join("root/alvo"),
+            tmp.path()
+                .join("root/usr/lib/avahi/service-types.db.pacnew"),
+        )
+        .unwrap();
+        fs::create_dir_all(tmp.path().join("root/var/lib/krb5kdc/kdc.conf.pacsave")).unwrap();
+        assert_eq!(acha(&tmp), (vec!["/usr/lib/ok.conf.pacnew".into()], 0));
+    }
+
+    #[test]
+    fn o_mesmo_backup_em_dois_pacotes_conta_uma_vez() {
+        let tmp = cenario(&[("avahi-a", AVAHI), ("avahi-b", AVAHI)]);
+        escreve(&tmp, "usr/lib/avahi/service-types.db.pacnew");
+        assert_eq!(
+            acha(&tmp),
+            (vec!["/usr/lib/avahi/service-types.db.pacnew".into()], 0)
+        );
+    }
+
+    #[test]
+    fn caminho_com_ponto_ponto_no_banco_nao_sai_da_raiz() {
+        // O banco lista um backup válido e um que tenta sair da raiz; só o válido vale, e o
+        // `.pacnew` fora da raiz (em `tmp/fora/x.pacnew`) não é visto.
+        let malicioso = "%BACKUP%\nusr/lib/ok.conf\t00\n../fora/x\t00\n";
+        let tmp = cenario(&[("p", malicioso)]);
+        escreve(&tmp, "usr/lib/ok.conf.pacnew");
+        fs::create_dir_all(tmp.path().join("fora")).unwrap();
+        fs::write(tmp.path().join("fora/x.pacnew"), "x").unwrap();
+        assert_eq!(acha(&tmp), (vec!["/usr/lib/ok.conf.pacnew".into()], 0));
+    }
+
+    #[test]
+    fn banco_inexistente_conta_uma_e_nao_acha_nada() {
+        let tmp = TmpDir::novo();
+        let scan = scan_backup_outside_etc(&tmp.path().join("nao-existe"), tmp.path());
+        assert!(scan.paths.is_empty());
+        assert_eq!(scan.unreadable_dirs, 1);
+    }
+
+    #[test]
+    fn pacote_sem_files_e_arquivo_solto_no_banco_nao_contam() {
+        let tmp = cenario(&[("avahi-1:0.9rc5-2", AVAHI)]);
+        fs::create_dir_all(tmp.path().join("db/sem-files")).unwrap();
+        fs::write(tmp.path().join("db/ALPM_DB_VERSION"), "9\n").unwrap();
+        escreve(&tmp, "usr/lib/avahi/service-types.db.pacnew");
+        assert_eq!(
+            acha(&tmp),
+            (vec!["/usr/lib/avahi/service-types.db.pacnew".into()], 0)
+        );
+    }
+
+    #[test]
+    fn files_ilegivel_conta_uma_e_os_outros_pacotes_seguem() {
+        use std::os::unix::fs::PermissionsExt;
+        let tmp = cenario(&[("avahi-1:0.9rc5-2", AVAHI), ("krb5-1.22.2-2", KRB5)]);
+        escreve(&tmp, "usr/lib/avahi/service-types.db.pacnew");
+        escreve(&tmp, "var/lib/krb5kdc/kdc.conf.pacsave");
+        let fechado = tmp.path().join("db/krb5-1.22.2-2/files");
+        fs::set_permissions(&fechado, fs::Permissions::from_mode(0o000)).unwrap();
+        let resultado = acha(&tmp);
+        fs::set_permissions(&fechado, fs::Permissions::from_mode(0o644)).unwrap();
+        assert_eq!(
+            resultado,
+            (vec!["/usr/lib/avahi/service-types.db.pacnew".into()], 1)
+        );
+    }
+
+    #[test]
+    fn scan_config_junta_etc_e_banco_e_soma_as_nao_varridas() {
+        let tmp = cenario(&[("avahi-1:0.9rc5-2", AVAHI)]);
+        escreve(&tmp, "usr/lib/avahi/service-types.db.pacnew");
+        fs::create_dir_all(tmp.path().join("etc/a")).unwrap();
+        fs::write(tmp.path().join("etc/a/b.pacsave"), "x").unwrap();
+        let mut scan = scan_config(
+            &tmp.path().join("etc"),
+            &tmp.path().join("db"),
+            &tmp.path().join("root"),
+        );
+        scan.paths.sort();
+        assert_eq!(
+            (scan.paths, scan.unreadable_dirs),
+            (
+                vec![
+                    "/etc/a/b.pacsave".into(),
+                    "/usr/lib/avahi/service-types.db.pacnew".into()
+                ],
+                0
+            )
+        );
+        // Raiz de `/etc` e banco ausentes: cada um conta uma pasta não varrida.
+        let sem_nada = scan_config(
+            &tmp.path().join("sem-etc"),
+            &tmp.path().join("sem-db"),
+            Path::new("/nao-existe"),
+        );
+        assert!(sem_nada.paths.is_empty());
+        assert_eq!(sem_nada.unreadable_dirs, 2);
     }
 }
