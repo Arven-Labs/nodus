@@ -80,3 +80,8 @@ function parseUpdatesFields(jsonText: string): Updates {
           }),
   };
 }
+
+/** Esqueleto: a implementação diz se há algo a atualizar (pacman ou Flatpak), que é quando o botão "Atualizar no terminal" aparece. */
+export function hasUpdates(_updates: Updates): boolean {
+  return false;
+}

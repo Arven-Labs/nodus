@@ -1,0 +1,205 @@
+// A ação "Atualizar no terminal" na aba Atualizações num navegador, com o backend de mentira (ADR 0027, ADR 0037). Prova que o botão
+// só existe depois de "Verificar" e só com algo a atualizar (pacman ou Flatpak), que há UM botão, que o clique manda só o NOME da
+// ação (sem caminho e sem número: o `sudo pacman -Syu` e as confirmações são da CLI, no terminal), que o texto manda confirmar lá, que
+// não abre duas janelas por clique duplo, que "Atualizar" refaz a verificação, o fallback, o erro e que comando hostil vira texto.
+// Dados inventados.
+
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { after, before, test } from "node:test";
+import { launchBrowser, openApp, serveDist } from "./harness.mjs";
+
+const inventoryText = readFileSync(new URL("../tests/fixtures/inventory.json", import.meta.url), "utf8");
+const updatesText = readFileSync(new URL("../tests/fixtures/updates.json", import.meta.url), "utf8");
+const updatesFixture = () => JSON.parse(updatesText);
+
+let app;
+let browser;
+before(async () => {
+  app = await serveDist();
+  browser = await launchBrowser();
+});
+after(async () => {
+  await browser?.close();
+  await app?.stop();
+});
+
+const COMANDO = "/usr/bin/nodusctl updates apply";
+const BOTAO = "updates-aplicar";
+
+/** `reads`: o que cada chamada sucessiva de `updates` devolve (a última se repete). `action`: o que `run_action` devolve. */
+const handlers = ({ reads = [updatesText], action = { launched: true, command: COMANDO } } = {}) => {
+  let n = 0;
+  return {
+    read_nodusctl: ({ command }) => {
+      if (command === "inventory") return inventoryText;
+      if (command === "updates") return reads[Math.min(n++, reads.length - 1)];
+      return { __error: { kind: "not_allowed", message: command } };
+    },
+    run_action: typeof action === "function" ? action : () => action,
+  };
+};
+const leituras = (calls) => calls.filter((c) => c.cmd === "read_nodusctl").map((c) => c.args.command);
+const acoes = (calls) => calls.filter((c) => c.cmd === "run_action");
+
+async function verificar(page) {
+  await page.getByTestId("system").waitFor();
+  await page.getByTestId("tab-updates").click();
+  await page.getByTestId("updates-verificar").click();
+  await page.getByTestId("updates-resultado").waitFor();
+}
+
+const semAtualizacao = (flatpak) => JSON.stringify({ ...updatesFixture(), pacman: [], flatpak });
+const soFlatpak = JSON.stringify({ ...updatesFixture(), pacman: [] });
+const soPacman = JSON.stringify({ ...updatesFixture(), flatpak: null });
+
+test("antes de verificar não há botão: a lista ainda não existe", async () => {
+  const { page, calls, close } = await openApp(browser, app, { handlers: handlers() });
+  await page.getByTestId("system").waitFor();
+  await page.getByTestId("tab-updates").click();
+  await page.getByTestId("updates-verificar").waitFor();
+  assert.equal(await page.getByTestId(BOTAO).count(), 0);
+  assert.equal(acoes(calls).length, 0);
+  await close();
+});
+
+test("com atualizações há um botão só, e ainda nada foi lançado", async () => {
+  const { page, calls, close } = await openApp(browser, app, { handlers: handlers() });
+  await verificar(page);
+  assert.equal(await page.getByTestId(BOTAO).count(), 1);
+  assert.equal(acoes(calls).length, 0, "só o clique lança");
+  await close();
+});
+
+test("sem nada a atualizar (pacman vazio e Flatpak vazio ou ausente): sem botão", async () => {
+  for (const flatpak of [[], null]) {
+    const { page, close } = await openApp(browser, app, { handlers: handlers({ reads: [semAtualizacao(flatpak)] }) });
+    await verificar(page);
+    assert.equal(await page.getByTestId(BOTAO).count(), 0, `flatpak=${JSON.stringify(flatpak)}`);
+    await close();
+  }
+});
+
+test("só o pacman ou só o Flatpak com item já mostram o botão", async () => {
+  for (const lista of [soPacman, soFlatpak]) {
+    const { page, close } = await openApp(browser, app, { handlers: handlers({ reads: [lista] }) });
+    await verificar(page);
+    assert.equal(await page.getByTestId(BOTAO).count(), 1);
+    await close();
+  }
+});
+
+test("o clique manda só o nome da ação: sem caminho e sem número", async () => {
+  const { page, calls, errors, close } = await openApp(browser, app, { handlers: handlers() });
+  await verificar(page);
+  await page.getByTestId(BOTAO).click();
+  await page.getByTestId(`${BOTAO}-acao-ok`).waitFor();
+  assert.deepEqual(acoes(calls).map((c) => c.args), [{ command: "updates_apply" }]);
+  assert.deepEqual(errors, []);
+  await close();
+});
+
+test("terminal aberto: manda confirmar lá (o `updates apply` mostra o plano e pergunta), e o botão fica desabilitado até 'Atualizar'", async () => {
+  const { page, close } = await openApp(browser, app, { handlers: handlers() });
+  await verificar(page);
+  await page.getByTestId(BOTAO).click();
+  const texto = await page.getByTestId(`${BOTAO}-acao-ok`).innerText();
+  assert.match(texto, /terminal/i);
+  assert.match(texto, /confirme a atualização/i);
+  assert.match(texto, /atualizar/i);
+  assert.equal(await page.getByTestId(BOTAO).isDisabled(), true);
+  await close();
+});
+
+test("clique duplo abre uma janela só", async () => {
+  const lento = async () => {
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    return { launched: true, command: COMANDO };
+  };
+  const { page, calls, close } = await openApp(browser, app, { handlers: handlers({ action: lento }) });
+  await verificar(page);
+  await page.getByTestId(BOTAO).dblclick();
+  await page.getByTestId(`${BOTAO}-acao-ok`).waitFor();
+  assert.equal(acoes(calls).length, 1);
+  await close();
+});
+
+// Os dois cliques na MESMA tarefa, sem `await` entre eles, antes de qualquer renderização: só a trava do `ref` do
+// `useTerminalAction` impede a segunda janela (o `dblclick` do Playwright não a exerce; ver o teste do `repos sync`).
+test("dois cliques na mesma tarefa abrem uma janela só", async () => {
+  const lento = async () => {
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    return { launched: true, command: COMANDO };
+  };
+  const { page, calls, close } = await openApp(browser, app, { handlers: handlers({ action: lento }) });
+  await verificar(page);
+  await page.getByTestId(BOTAO).evaluate((botao) => {
+    botao.click();
+    botao.click();
+  });
+  await page.getByTestId(`${BOTAO}-acao-ok`).waitFor();
+  assert.equal(acoes(calls).length, 1);
+  await close();
+});
+
+test("'Atualizar' refaz a verificação e mostra a lista nova (o botão some se não sobrou nada)", async () => {
+  const { page, calls, close } = await openApp(browser, app, { handlers: handlers({ reads: [updatesText, semAtualizacao([])] }) });
+  await verificar(page);
+  await page.getByTestId(BOTAO).click();
+  await page.getByTestId(`${BOTAO}-atualizar`).click();
+  await page.waitForFunction(
+    () => document.querySelector('[data-testid="updates-resultado"]') !== null && document.querySelectorAll('[data-testid="update-pacman"]').length === 0,
+  );
+  assert.deepEqual(leituras(calls), ["inventory", "updates", "updates"]);
+  assert.equal(await page.getByTestId(BOTAO).count(), 0, "sem o que atualizar, sem botão");
+  await close();
+});
+
+test("sem terminal: mostra o comando exato como texto, com Copiar, e não diz que abriu nada", async () => {
+  const comando = "nodusctl updates apply";
+  const { page, close } = await openApp(browser, app, { handlers: handlers({ action: { launched: false, command: comando } }) });
+  await verificar(page);
+  await page.getByTestId(BOTAO).click();
+  await page.getByTestId(`${BOTAO}-comando`).waitFor();
+  assert.equal(await page.getByTestId(`${BOTAO}-comando`).innerText(), comando);
+  assert.match(await page.getByTestId(`${BOTAO}-sem-terminal`).innerText(), /nenhum terminal/i);
+  assert.equal(await page.getByTestId(`${BOTAO}-acao-ok`).count(), 0);
+  assert.equal(await page.getByTestId(BOTAO).isDisabled(), false, "nada foi aberto: pode tentar de novo");
+  await close();
+});
+
+test("erro do backend aparece com a mensagem dele, e o botão volta a poder ser usado", async () => {
+  const erro = { __error: { kind: "version_mismatch", message: "o nodusctl é de outra versão" } };
+  const { page, errors, close } = await openApp(browser, app, { handlers: handlers({ action: erro }) });
+  await verificar(page);
+  await page.getByTestId(BOTAO).click();
+  await page.getByTestId(`${BOTAO}-acao-erro`).waitFor();
+  assert.match(await page.getByTestId(`${BOTAO}-acao-erro`).innerText(), /outra versão/);
+  assert.equal(await page.getByTestId(BOTAO).isDisabled(), false);
+  assert.equal(await page.getByTestId("updates-resultado").count(), 1, "a lista continua na tela");
+  assert.deepEqual(errors, []);
+  await close();
+});
+
+test("comando hostil devolvido pelo backend vira texto: nada é executado nem vira elemento", async () => {
+  const hostil = '<img src=x onerror="window.__pwned=1">';
+  const { page, errors, close } = await openApp(browser, app, { handlers: handlers({ action: { launched: false, command: hostil } }) });
+  await verificar(page);
+  await page.getByTestId(BOTAO).click();
+  await page.getByTestId(`${BOTAO}-comando`).waitFor();
+  await page.waitForTimeout(200);
+  assert.equal(await page.evaluate(() => window.__pwned), undefined);
+  assert.equal(await page.locator("img").count(), 0);
+  assert.equal(await page.getByTestId(`${BOTAO}-comando`).innerText(), hostil);
+  assert.deepEqual(errors, []);
+  await close();
+});
+
+test("a tela só fala com o backend por `read_nodusctl` e `run_action`", async () => {
+  const { page, calls, close } = await openApp(browser, app, { handlers: handlers() });
+  await verificar(page);
+  await page.getByTestId(BOTAO).click();
+  await page.getByTestId(`${BOTAO}-acao-ok`).waitFor();
+  assert.deepEqual([...new Set(calls.map((c) => c.cmd))].sort(), ["read_nodusctl", "run_action"]);
+  await close();
+});
