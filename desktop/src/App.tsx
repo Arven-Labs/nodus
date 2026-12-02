@@ -308,7 +308,7 @@ function UpdatesScreen() {
           run={() => runAction("updates_apply")}
           onRefresh={run}
           refreshLabel="Verificar de novo"
-          refreshDisabled={loading}
+          refreshDisabled={false}
           launchedNote="O terminal pode pedir a senha do sudo e mais de uma confirmação (o pacman atualiza o sistema inteiro, não só os itens da lista)."
           fallbackNote="Depois de rodar, clique em Verificar de novo."
         />
