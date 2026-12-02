@@ -146,6 +146,56 @@ mod tests {
         );
     }
 
+    // --- run_interactive e Ctrl-C (P-26 I-1): o terminal manda SIGINT/SIGQUIT ao grupo todo; o nodus
+    // não pode morrer enquanto o filho (sudo/pacman) segue. O filho manda o sinal ao nodus (`$PPID`):
+    // sem a correção o processo de teste morre ali, então "chegar ao assert" já é parte da prova. ---
+
+    #[test]
+    fn interativo_sobrevive_a_sigint_e_espera_o_filho() {
+        let inicio = std::time::Instant::now();
+        let resultado = run_interactive("sh", &["-c", "kill -INT $PPID; sleep 0.2"]);
+        assert_eq!(resultado, Ok(()));
+        assert!(inicio.elapsed() >= std::time::Duration::from_millis(200));
+    }
+
+    #[test]
+    fn interativo_sobrevive_a_sigquit() {
+        assert_eq!(
+            run_interactive("sh", &["-c", "kill -QUIT $PPID; sleep 0.2"]),
+            Ok(())
+        );
+    }
+
+    #[test]
+    fn interativo_apos_sigint_devolve_o_status_do_filho_e_nao_o_do_sinal() {
+        assert_eq!(
+            run_interactive("sh", &["-c", "kill -INT $PPID; sleep 0.2; exit 3"]),
+            Err(RunnerError::Failed {
+                program: "sh".into(),
+                code: Some(3)
+            })
+        );
+    }
+
+    #[test]
+    fn interativo_segue_protegido_depois_de_outra_execucao_terminar() {
+        // Outra execução termina (0,05 s) enquanto esta ainda roda; o sinal chega aos 0,3 s.
+        let outra = std::thread::spawn(|| run_interactive("sh", &["-c", "sleep 0.05"]));
+        let resultado = run_interactive("sh", &["-c", "sleep 0.3; kill -INT $PPID; sleep 0.2"]);
+        assert_eq!(outra.join().unwrap(), Ok(()));
+        assert_eq!(resultado, Ok(()));
+    }
+
+    #[test]
+    fn interativo_protege_de_novo_numa_segunda_chamada() {
+        for _ in 0..2 {
+            assert_eq!(
+                run_interactive("sh", &["-c", "kill -INT $PPID; sleep 0.1"]),
+                Ok(())
+            );
+        }
+    }
+
     // --- run_capture: stdout capturado mesmo na falha; stderr herdado (não entra na captura) ---
 
     #[test]
