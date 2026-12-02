@@ -849,8 +849,8 @@ fn scan_etc(root: &std::path::Path) -> nodus_core::health::EtcScan {
 /// Backups do `pacman` fora de `/etc`, pelo banco local (`db`, em produção
 /// `/var/lib/pacman/local`): para cada caminho de `%BACKUP%`, vê se existe `.pacnew`/`.pacsave` ao
 /// lado, sob `root` (em produção `/`). Só arquivo regular conta (symlink e pasta com nome de
-/// `.pacnew` não). Banco que não abre, ou `files` que não abre, entra em `unreadable_dirs`: "nenhum
-/// achado" só vale com a cobertura à vista. Pacote sem `files` e arquivo solto no banco são
+/// `.pacnew` não). Banco que não abre, `files` que não abre, ou pasta do backup sem permissão de
+/// atravessar entram em `unreadable_dirs`: "nenhum achado" só vale com a cobertura à vista. Pacote sem `files` e arquivo solto no banco são
 /// normais e não contam.
 fn scan_backup_outside_etc(
     db: &std::path::Path,
@@ -873,11 +873,21 @@ fn scan_backup_outside_etc(
         }
     }
     for caminho in candidatos {
+        let mut sem_permissao = false;
         for sufixo in [".pacnew", ".pacsave"] {
             let no_disco = root.join(format!("{}{sufixo}", caminho.trim_start_matches('/')));
-            if std::fs::symlink_metadata(no_disco).is_ok_and(|meta| meta.is_file()) {
-                scan.paths.push(format!("{caminho}{sufixo}"));
+            match std::fs::symlink_metadata(no_disco) {
+                Ok(meta) if meta.is_file() => scan.paths.push(format!("{caminho}{sufixo}")),
+                // Sem atravessar a pasta do backup não dá para dizer que não há `.pacnew`: conta
+                // uma vez por backup (são dois sufixos). Outros erros (ausente etc.) são "não há".
+                Err(erro) if erro.kind() == std::io::ErrorKind::PermissionDenied => {
+                    sem_permissao = true;
+                }
+                _ => {}
             }
+        }
+        if sem_permissao {
+            scan.unreadable_dirs += 1;
         }
     }
     scan
