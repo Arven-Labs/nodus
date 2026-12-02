@@ -739,6 +739,8 @@ mod tests {
             ),
             ("/etcx/x.pacnew", ConfigFileKind::Pacnew),
             ("/usr/etc/x.pacsave", ConfigFileKind::Pacsave),
+            // `..` só recusa quando é uma parte inteira do caminho, não dentro de um nome.
+            ("/usr/lib/a..b.conf.pacnew", ConfigFileKind::Pacnew),
         ] {
             let tipo = classify_config_file(caminho);
             if tipo != Some(esperado) {
@@ -832,10 +834,10 @@ mod tests {
 
     #[test]
     fn linha_sem_tab_vale_pelo_caminho_inteiro_e_etcx_nao_e_etc() {
-        let files = "%BACKUP%\nusr/lib/sem-md5\netcx/y\t00\n";
+        let files = "%BACKUP%\nusr/lib/sem-md5\netcx/y\t00\nusr/lib/a..b.conf\t00\n";
         assert_eq!(
             parse_backup_outside_etc(files),
-            v(&["/usr/lib/sem-md5", "/etcx/y"])
+            v(&["/usr/lib/sem-md5", "/etcx/y", "/usr/lib/a..b.conf"])
         );
     }
 
