@@ -60,10 +60,7 @@ pub fn run(
             "`updates apply` precisa de terminal interativo para confirmar (não há modo automático)"
         );
     }
-    writeln!(
-        output,
-        "O nodus não grava esta atualização no histórico e não a desfaz."
-    )?;
+    writeln!(output, "O nodus não grava esta atualização e não a desfaz.")?;
     let mut pacman_ran = false;
     let mut flatpak_ran = false;
     if pacman_pending {
