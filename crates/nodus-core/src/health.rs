@@ -170,10 +170,15 @@ pub fn kernel_state(running: &str, modules_dirs: &[String]) -> KernelState {
     }
 }
 
-/// `.pacnew` ou `.pacsave` de um arquivo de `/etc`? Só vale caminho absoluto sob `/etc/` e nome
-/// com algo antes do sufixo (`/etc/.pacnew` não é nada que o `pacman` crie).
+/// `.pacnew` ou `.pacsave`? Só vale caminho absoluto, sem `..`, e nome com algo antes do sufixo
+/// (`/etc/.pacnew` não é nada que o `pacman` crie). O `pacman` os cria ao lado de qualquer arquivo
+/// de `backup=`, não só em `/etc`.
 pub fn classify_config_file(path: &str) -> Option<ConfigFileKind> {
-    let name = path.strip_prefix("/etc/")?.rsplit('/').next()?;
+    let relativo = path.strip_prefix('/')?;
+    if relativo.split('/').any(|parte| parte == "..") {
+        return None;
+    }
+    let name = relativo.rsplit('/').next()?;
     let (stem, kind) = if let Some(stem) = name.strip_suffix(".pacnew") {
         (stem, ConfigFileKind::Pacnew)
     } else {
@@ -200,6 +205,35 @@ pub fn config_scan(scan: &EtcScan) -> ConfigScan {
         files,
         unreadable_dirs: scan.unreadable_dirs,
     }
+}
+
+/// Caminhos de backup de um pacote (seção `%BACKUP%` do arquivo `files` do banco local do
+/// `pacman`, linhas `caminho<TAB>md5`) que ficam fora de `/etc`, como caminhos absolutos. Só a
+/// seção `%BACKUP%` conta (termina na próxima linha `%...%`). Linha ruim (vazia, absoluta, com
+/// `..`, com caractere de controle) é ignorada sem perder as vizinhas.
+pub fn parse_backup_outside_etc(files: &str) -> Vec<String> {
+    let mut na_secao = false;
+    let mut caminhos = Vec::new();
+    for linha in files.lines() {
+        if linha.starts_with('%') {
+            na_secao = linha == "%BACKUP%";
+            continue;
+        }
+        if !na_secao {
+            continue;
+        }
+        let relativo = linha.split('\t').next().unwrap_or("");
+        let invalido = relativo.is_empty()
+            || relativo.starts_with('/')
+            || relativo == "etc"
+            || relativo.starts_with("etc/")
+            || relativo.chars().any(char::is_control)
+            || relativo.split('/').any(|parte| parte == "..");
+        if !invalido {
+            caminhos.push(format!("/{relativo}"));
+        }
+    }
+    caminhos
 }
 
 /// Levanta a saúde. `running_kernel`, `modules_dirs` e `etc` vêm do chamador (ele lê `/proc`,
@@ -672,21 +706,139 @@ mod tests {
     }
 
     #[test]
-    fn so_vale_caminho_absoluto_sob_etc() {
+    fn so_vale_caminho_absoluto_e_sem_ponto_ponto() {
         let mut erros = vec![];
         for caminho in [
-            "/home/u/x.pacnew",
             "etc/x.pacnew",
-            "/etcx/x.pacnew",
-            "/etc",
-            "/usr/etc/x.pacnew",
             "x.pacnew",
+            "./x.pacnew",
+            "/etc",
+            "/usr/../etc/x.pacnew",
+            "/usr/x/../y.pacnew",
+            "/../x.pacnew",
         ] {
             if let Some(tipo) = classify_config_file(caminho) {
                 erros.push(format!("{caminho:?} virou {tipo:?}"));
             }
         }
         assert!(erros.is_empty(), "{erros:?}");
+    }
+
+    #[test]
+    fn fora_de_etc_vale_se_for_absoluto() {
+        let mut erros = vec![];
+        for (caminho, esperado) in [
+            (
+                "/usr/share/icons/default/index.theme.pacnew",
+                ConfigFileKind::Pacnew,
+            ),
+            ("/var/lib/krb5kdc/kdc.conf.pacsave", ConfigFileKind::Pacsave),
+            (
+                "/usr/lib/avahi/service-types.db.pacnew",
+                ConfigFileKind::Pacnew,
+            ),
+            ("/etcx/x.pacnew", ConfigFileKind::Pacnew),
+            ("/usr/etc/x.pacsave", ConfigFileKind::Pacsave),
+            // `..` só recusa quando é uma parte inteira do caminho, não dentro de um nome.
+            ("/usr/lib/a..b.conf.pacnew", ConfigFileKind::Pacnew),
+        ] {
+            let tipo = classify_config_file(caminho);
+            if tipo != Some(esperado) {
+                erros.push(format!("{caminho:?} deu {tipo:?}, esperado {esperado:?}"));
+            }
+        }
+        assert!(erros.is_empty(), "{erros:?}");
+    }
+
+    // ---- lista de backup do banco do pacman ----
+
+    /// Cópia do `files` real de `avahi` (Arch, 2026-12-02), enxuta: o início de `%FILES%` e o fim
+    /// de `%BACKUP%`, com a linha de fora de `/etc` no meio dos de dentro (valores copiados de
+    /// `/var/lib/pacman/local/avahi-1:0.9rc5-2/files`).
+    const FILES_AVAHI: &str = "%FILES%\n\
+        etc/\n\
+        etc/avahi/\n\
+        usr/lib/avahi/\n\
+        usr/lib/avahi/service-types.db\n\
+        \n\
+        %BACKUP%\n\
+        etc/avahi/hosts\t186990ae1edac95a88dbef6a36a07716\n\
+        etc/avahi/avahi-dnsconfd.action\tc5f1d00d1c40604d91dabd4d1aa7e7ab\n\
+        usr/lib/avahi/service-types.db\ta227bb9772db69a92f7998db6a58e597\n\
+        \n";
+
+    #[test]
+    fn backup_fora_de_etc_vem_como_caminho_absoluto() {
+        assert_eq!(
+            parse_backup_outside_etc(FILES_AVAHI),
+            v(&["/usr/lib/avahi/service-types.db"])
+        );
+    }
+
+    #[test]
+    fn varios_fora_de_etc_saem_na_ordem_do_arquivo() {
+        let files = "%BACKUP%\n\
+            usr/share/icons/default/index.theme\t1a9667ab2fb40b97c346b46ca5abc49c\n\
+            etc/x\t00\n\
+            var/lib/krb5kdc/kdc.conf\t31d9294b735f6ac0c94efd549ff0516e\n";
+        assert_eq!(
+            parse_backup_outside_etc(files),
+            v(&[
+                "/usr/share/icons/default/index.theme",
+                "/var/lib/krb5kdc/kdc.conf"
+            ])
+        );
+    }
+
+    #[test]
+    fn so_com_backup_dentro_de_etc_nao_sobra_nada() {
+        let files = "%FILES%\nusr/lib/x\n\n%BACKUP%\netc/avahi/hosts\t00\n";
+        assert!(parse_backup_outside_etc(files).is_empty());
+        // O controle: o mesmo arquivo com uma linha de fora de `/etc` devolve essa linha.
+        let com_fora = format!("{files}usr/lib/x\t00\n");
+        assert_eq!(parse_backup_outside_etc(&com_fora), v(&["/usr/lib/x"]));
+    }
+
+    #[test]
+    fn so_a_secao_backup_conta() {
+        // `%FILES%` lista `usr/lib/avahi/service-types.db` e não é backup; outra seção depois do
+        // `%BACKUP%` também não é.
+        let files = "%FILES%\nusr/lib/a\n\n%BACKUP%\nusr/lib/b\t00\n\n%OUTRA%\nusr/lib/c\t00\n";
+        assert_eq!(parse_backup_outside_etc(files), v(&["/usr/lib/b"]));
+        assert!(parse_backup_outside_etc("%FILES%\nusr/lib/a\n").is_empty());
+        assert!(parse_backup_outside_etc("").is_empty());
+    }
+
+    #[test]
+    fn linha_de_backup_invalida_e_ignorada_e_as_validas_ficam() {
+        let mut erros = vec![];
+        for ruim in [
+            "../etc/passwd\t00",
+            "usr/../etc/x\t00",
+            "usr/lib/..\t00",
+            "/usr/lib/absoluto\t00",
+            "usr/lib/a\u{1b}b\t00",
+            "usr/lib/a\rb\t00",
+            "\t00",
+            "etc\t00",
+            "",
+        ] {
+            let files = format!("%BACKUP%\nusr/lib/ok1\t00\n{ruim}\nusr/lib/ok2\t00\n");
+            let achado = parse_backup_outside_etc(&files);
+            if achado != v(&["/usr/lib/ok1", "/usr/lib/ok2"]) {
+                erros.push(format!("{ruim:?} deu {achado:?}"));
+            }
+        }
+        assert!(erros.is_empty(), "{erros:?}");
+    }
+
+    #[test]
+    fn linha_sem_tab_vale_pelo_caminho_inteiro_e_etcx_nao_e_etc() {
+        let files = "%BACKUP%\nusr/lib/sem-md5\netcx/y\t00\nusr/lib/a..b.conf\t00\n";
+        assert_eq!(
+            parse_backup_outside_etc(files),
+            v(&["/usr/lib/sem-md5", "/etcx/y", "/usr/lib/a..b.conf"])
+        );
     }
 
     #[test]
@@ -709,7 +861,9 @@ mod tests {
                 "/etc/pacman.d/mirrorlist.pacsave",
                 "/etc/hostname",
                 "/etc/a.pacnew",
-                "/home/u/fora.pacnew",
+                "fora.pacnew",
+                "/usr/../etc/b.pacnew",
+                "/usr/lib/avahi/service-types.db.pacnew",
                 "/etc/pacman.conf.pacnew",
             ],
             0,
@@ -720,6 +874,10 @@ mod tests {
                 arquivo("/etc/a.pacnew", ConfigFileKind::Pacnew),
                 arquivo("/etc/pacman.conf.pacnew", ConfigFileKind::Pacnew),
                 arquivo("/etc/pacman.d/mirrorlist.pacsave", ConfigFileKind::Pacsave),
+                arquivo(
+                    "/usr/lib/avahi/service-types.db.pacnew",
+                    ConfigFileKind::Pacnew
+                ),
             ]
         );
     }
