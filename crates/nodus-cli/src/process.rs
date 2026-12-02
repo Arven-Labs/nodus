@@ -63,7 +63,7 @@ impl Guarda {
         let p = protecao()?;
         let mut ativas = p.ativas.lock().unwrap_or_else(PoisonError::into_inner);
         *ativas += 1;
-        p.matar.store(false, Ordering::SeqCst);
+        p.matar.store(true, Ordering::SeqCst);
         Ok(Self(p))
     }
 }
