@@ -858,7 +858,6 @@ fn scan_backup_outside_etc(
 ) -> nodus_core::health::EtcScan {
     let mut scan = nodus_core::health::EtcScan::default();
     let Ok(pacotes) = std::fs::read_dir(db) else {
-        scan.unreadable_dirs += 1;
         return scan;
     };
     let mut candidatos = std::collections::BTreeSet::new();
