@@ -210,7 +210,7 @@ pub fn config_scan(scan: &EtcScan) -> ConfigScan {
 /// Caminhos de backup de um pacote (seção `%BACKUP%` do arquivo `files` do banco local do
 /// `pacman`, linhas `caminho<TAB>md5`) que ficam fora de `/etc`, como caminhos absolutos. Só a
 /// seção `%BACKUP%` conta (termina na próxima linha `%...%`). Linha ruim (vazia, absoluta, com
-/// `..`, com caractere de controle) é ignorada sem perder as vizinhas.
+/// componente `.`, vazio ou `..`, com caractere de controle) é ignorada sem perder as vizinhas.
 pub fn parse_backup_outside_etc(files: &str) -> Vec<String> {
     let mut na_secao = false;
     let mut caminhos = Vec::new();
@@ -223,12 +223,15 @@ pub fn parse_backup_outside_etc(files: &str) -> Vec<String> {
             continue;
         }
         let relativo = linha.split('\t').next().unwrap_or("");
-        let invalido = relativo.is_empty()
-            || relativo.starts_with('/')
-            || relativo == "etc"
+        // Componente vazio, `.` ou `..` cobre: linha vazia, caminho absoluto (começa com `/`),
+        // `//`, barra no fim, `./x` e `x/../y`. O libalpm grava caminhos canônicos, então qualquer
+        // um deles é anomalia e a linha é ignorada (achado B-3).
+        let invalido = relativo == "etc"
             || relativo.starts_with("etc/")
             || relativo.chars().any(char::is_control)
-            || relativo.split('/').any(|parte| parte == "..");
+            || relativo
+                .split('/')
+                .any(|parte| matches!(parte, "" | "." | ".."));
         if !invalido {
             caminhos.push(format!("/{relativo}"));
         }
@@ -816,6 +819,14 @@ mod tests {
             "../etc/passwd\t00",
             "usr/../etc/x\t00",
             "usr/lib/..\t00",
+            // Caminho não canônico (achado B-3): o libalpm os normaliza, então são anomalia, e
+            // `./etc/foo` não pode passar por "fora de /etc" nem duplicar o achado de `/etc`.
+            "./etc/foo\t00",
+            "./usr/lib/x\t00",
+            "usr/./lib/x\t00",
+            "usr//lib/x\t00",
+            "usr/lib/x/\t00",
+            ".\t00",
             "/usr/lib/absoluto\t00",
             "usr/lib/a\u{1b}b\t00",
             "usr/lib/a\rb\t00",
@@ -834,10 +845,18 @@ mod tests {
 
     #[test]
     fn linha_sem_tab_vale_pelo_caminho_inteiro_e_etcx_nao_e_etc() {
-        let files = "%BACKUP%\nusr/lib/sem-md5\netcx/y\t00\nusr/lib/a..b.conf\t00\n";
+        // `.keep` e `a.b` têm ponto no nome, mas não são o componente `.`: valem (B-3 só recusa
+        // `.` e vazio como componente inteiro).
+        let files = "%BACKUP%\nusr/lib/sem-md5\netcx/y\t00\nusr/lib/a..b.conf\t00\nusr/lib/.keep\t00\nusr/lib/a.b\t00\n";
         assert_eq!(
             parse_backup_outside_etc(files),
-            v(&["/usr/lib/sem-md5", "/etcx/y", "/usr/lib/a..b.conf"])
+            v(&[
+                "/usr/lib/sem-md5",
+                "/etcx/y",
+                "/usr/lib/a..b.conf",
+                "/usr/lib/.keep",
+                "/usr/lib/a.b"
+            ])
         );
     }
 

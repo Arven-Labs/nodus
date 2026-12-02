@@ -846,12 +846,19 @@ fn scan_etc(root: &std::path::Path) -> nodus_core::health::EtcScan {
     scan
 }
 
+/// Teto do `files` de um pacote no banco do `pacman` (achado B-4). Medido em 2026-12-02: o maior
+/// dos 350 pacotes tem 606 KB; 16 MiB é ~26x isso. Acima dele o pacote conta como não varrido; se
+/// um dia um `files` real passar do teto, o aviso vira permanente e a saída é subir esta constante.
+const FILES_MAX_BYTES: u64 = 16 * 1024 * 1024;
+
 /// Backups do `pacman` fora de `/etc`, pelo banco local (`db`, em produção
 /// `/var/lib/pacman/local`): para cada caminho de `%BACKUP%`, vê se existe `.pacnew`/`.pacsave` ao
 /// lado, sob `root` (em produção `/`). Só arquivo regular conta (symlink e pasta com nome de
-/// `.pacnew` não). Banco que não abre, `files` que não abre, ou pasta do backup sem permissão de
-/// atravessar entram em `unreadable_dirs`: "nenhum achado" só vale com a cobertura à vista. Pacote sem `files` e arquivo solto no banco são
-/// normais e não contam.
+/// `.pacnew` não). Entram em `unreadable_dirs` (a cobertura fica à vista: "nenhum achado" só vale
+/// com ela): banco que não abre, entrada do banco que é symlink (não é seguida), `files` que não
+/// abre, que não é arquivo regular ou que passa de `FILES_MAX_BYTES` (olha o tipo antes de abrir:
+/// um FIFO travaria o `open`), e pasta do backup sem permissão de atravessar. Pacote sem `files` e
+/// arquivo solto no banco são normais e não contam.
 fn scan_backup_outside_etc(
     db: &std::path::Path,
     root: &std::path::Path,
@@ -863,12 +870,29 @@ fn scan_backup_outside_etc(
     };
     let mut candidatos = std::collections::BTreeSet::new();
     for pacote in pacotes.filter_map(Result::ok) {
-        if !pacote.file_type().is_ok_and(|tipo| tipo.is_dir()) {
-            continue;
+        match pacote.file_type() {
+            Ok(tipo) if tipo.is_dir() => {}
+            Ok(tipo) if tipo.is_symlink() => {
+                scan.unreadable_dirs += 1;
+                continue;
+            }
+            _ => continue,
         }
-        match std::fs::read_to_string(pacote.path().join("files")) {
+        let arquivo = pacote.path().join("files");
+        match std::fs::symlink_metadata(&arquivo) {
+            Err(erro) if erro.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(_) => {
+                scan.unreadable_dirs += 1;
+                continue;
+            }
+            Ok(meta) if !meta.is_file() || meta.len() > FILES_MAX_BYTES => {
+                scan.unreadable_dirs += 1;
+                continue;
+            }
+            Ok(_) => {}
+        }
+        match std::fs::read_to_string(&arquivo) {
             Ok(texto) => candidatos.extend(nodus_core::health::parse_backup_outside_etc(&texto)),
-            Err(erro) if erro.kind() == std::io::ErrorKind::NotFound => {}
             Err(_) => scan.unreadable_dirs += 1,
         }
     }
@@ -1211,7 +1235,7 @@ mod modules_tests {
 
 #[cfg(test)]
 mod backup_tests {
-    use super::{scan_backup_outside_etc, scan_config};
+    use super::{FILES_MAX_BYTES, scan_backup_outside_etc, scan_config};
     use crate::testutil::TmpDir;
     use std::fs;
     use std::path::Path;
@@ -1394,6 +1418,102 @@ mod backup_tests {
         fs::set_permissions(&fechado, fs::Permissions::from_mode(0o644)).unwrap();
         assert_eq!(
             resultado,
+            (vec!["/usr/lib/avahi/service-types.db.pacnew".into()], 1)
+        );
+    }
+
+    #[test]
+    fn pasta_do_pacote_sem_permissao_conta_uma_e_os_outros_seguem() {
+        // O `stat` do `files` falha por permissão (a pasta do pacote não se atravessa): não é
+        // "pacote sem `files`" (esse é normal e não conta), é cobertura perdida.
+        use std::os::unix::fs::PermissionsExt;
+        let tmp = cenario(&[("avahi-1:0.9rc5-2", AVAHI), ("krb5-1.22.2-2", KRB5)]);
+        escreve(&tmp, "usr/lib/avahi/service-types.db.pacnew");
+        escreve(&tmp, "var/lib/krb5kdc/kdc.conf.pacsave");
+        let fechada = tmp.path().join("db/krb5-1.22.2-2");
+        fs::set_permissions(&fechada, fs::Permissions::from_mode(0o000)).unwrap();
+        let resultado = acha(&tmp);
+        fs::set_permissions(&fechada, fs::Permissions::from_mode(0o755)).unwrap();
+        assert_eq!(
+            resultado,
+            (vec!["/usr/lib/avahi/service-types.db.pacnew".into()], 1)
+        );
+    }
+
+    /// `files` com exatamente `bytes` bytes: um backup real (`usr/lib/grande.conf`) e o resto em
+    /// linhas em branco, que o parser ignora.
+    fn files_com_tamanho(bytes: u64) -> String {
+        let base = "%BACKUP%\nusr/lib/grande.conf\t00\n";
+        let falta = usize::try_from(bytes).unwrap() - base.len();
+        format!("{base}{}", "\n".repeat(falta))
+    }
+
+    #[test]
+    fn files_no_teto_exato_e_lido() {
+        // Achado B-4: o teto é `FILES_MAX_BYTES` inclusive. Este lado prova que ele LÊ.
+        let grande = files_com_tamanho(FILES_MAX_BYTES);
+        let tmp = cenario(&[("avahi-1:0.9rc5-2", AVAHI), ("grande", &grande)]);
+        escreve(&tmp, "usr/lib/avahi/service-types.db.pacnew");
+        escreve(&tmp, "usr/lib/grande.conf.pacnew");
+        assert_eq!(
+            acha(&tmp),
+            (
+                vec![
+                    "/usr/lib/avahi/service-types.db.pacnew".into(),
+                    "/usr/lib/grande.conf.pacnew".into()
+                ],
+                0
+            )
+        );
+    }
+
+    #[test]
+    fn files_um_byte_acima_do_teto_conta_uma_e_nao_e_lido() {
+        // O mesmo conteúdo com 1 byte a mais: não é lido (o `.pacnew` do backup dele não sai) e
+        // conta uma não varrida; o pacote vizinho segue.
+        let grande = files_com_tamanho(FILES_MAX_BYTES + 1);
+        let tmp = cenario(&[("avahi-1:0.9rc5-2", AVAHI), ("grande", &grande)]);
+        escreve(&tmp, "usr/lib/avahi/service-types.db.pacnew");
+        escreve(&tmp, "usr/lib/grande.conf.pacnew");
+        assert_eq!(
+            acha(&tmp),
+            (vec!["/usr/lib/avahi/service-types.db.pacnew".into()], 1)
+        );
+    }
+
+    #[test]
+    fn files_que_e_symlink_conta_uma_e_nao_e_seguido() {
+        // O `files` do krb5 é um symlink para um arquivo legível com o conteúdo certo: seguir daria o
+        // `.pacsave`; não seguir conta uma não varrida. O avahi, normal, segue.
+        let tmp = cenario(&[("avahi-1:0.9rc5-2", AVAHI), ("krb5-1.22.2-2", KRB5)]);
+        escreve(&tmp, "usr/lib/avahi/service-types.db.pacnew");
+        escreve(&tmp, "var/lib/krb5kdc/kdc.conf.pacsave");
+        let files = tmp.path().join("db/krb5-1.22.2-2/files");
+        fs::remove_file(&files).unwrap();
+        fs::write(tmp.path().join("alvo-files"), KRB5).unwrap();
+        std::os::unix::fs::symlink(tmp.path().join("alvo-files"), &files).unwrap();
+        assert_eq!(
+            acha(&tmp),
+            (vec!["/usr/lib/avahi/service-types.db.pacnew".into()], 1)
+        );
+    }
+
+    #[test]
+    fn pacote_que_e_symlink_no_banco_conta_uma_e_nao_e_seguido() {
+        // Achado B-2 (b): uma entrada do banco que é symlink para uma pasta de pacote legível. Não
+        // é seguida, e deixa de ser pulada em silêncio: conta uma não varrida.
+        let tmp = cenario(&[("avahi-1:0.9rc5-2", AVAHI)]);
+        escreve(&tmp, "usr/lib/avahi/service-types.db.pacnew");
+        escreve(&tmp, "var/lib/krb5kdc/kdc.conf.pacsave");
+        fs::create_dir_all(tmp.path().join("fora/krb5")).unwrap();
+        fs::write(tmp.path().join("fora/krb5/files"), KRB5).unwrap();
+        std::os::unix::fs::symlink(
+            tmp.path().join("fora/krb5"),
+            tmp.path().join("db/krb5-link"),
+        )
+        .unwrap();
+        assert_eq!(
+            acha(&tmp),
             (vec!["/usr/lib/avahi/service-types.db.pacnew".into()], 1)
         );
     }
