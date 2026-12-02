@@ -1,7 +1,7 @@
 // A ação "Atualizar no terminal" na aba Atualizações num navegador, com o backend de mentira (ADR 0027, ADR 0037). Prova que o botão
 // só existe depois de "Verificar" e só com algo a atualizar (pacman ou Flatpak), que há UM botão, que o clique manda só o NOME da
 // ação (sem caminho e sem número: o `sudo pacman -Syu` e as confirmações são da CLI, no terminal), que o texto manda confirmar lá, que
-// não abre duas janelas por clique duplo, que "Atualizar" refaz a verificação, o fallback, o erro e que comando hostil vira texto.
+// não abre duas janelas por clique duplo, que "Verificar de novo" refaz a verificação sem destravar o botão, o fallback, o erro e que comando hostil vira texto.
 // Dados inventados.
 
 import assert from "node:assert/strict";
@@ -27,13 +27,19 @@ after(async () => {
 const COMANDO = "/usr/bin/nodusctl updates apply";
 const BOTAO = "updates-aplicar";
 
-/** `reads`: o que cada chamada sucessiva de `updates` devolve (a última se repete). `action`: o que `run_action` devolve. */
-const handlers = ({ reads = [updatesText], action = { launched: true, command: COMANDO } } = {}) => {
+/**
+ * `reads`: o que cada chamada sucessiva de `updates` devolve (a última se repete). `action`: o que `run_action` devolve. `readDelay`:
+ * milissegundos que cada leitura de `updates` demora (para observar a tela durante o "Verificando…").
+ */
+const handlers = ({ reads = [updatesText], action = { launched: true, command: COMANDO }, readDelay = 0 } = {}) => {
   let n = 0;
   return {
-    read_nodusctl: ({ command }) => {
+    read_nodusctl: async ({ command }) => {
       if (command === "inventory") return inventoryText;
-      if (command === "updates") return reads[Math.min(n++, reads.length - 1)];
+      if (command === "updates") {
+        if (readDelay > 0) await new Promise((resolve) => setTimeout(resolve, readDelay));
+        return reads[Math.min(n++, reads.length - 1)];
+      }
       return { __error: { kind: "not_allowed", message: command } };
     },
     run_action: typeof action === "function" ? action : () => action,
@@ -99,7 +105,7 @@ test("o clique manda só o nome da ação: sem caminho e sem número", async () 
   await close();
 });
 
-test("terminal aberto: manda confirmar lá (o `updates apply` mostra o plano e pergunta), e o botão fica desabilitado até 'Atualizar'", async () => {
+test("terminal aberto: manda confirmar lá (o `updates apply` mostra o plano e pergunta), e o botão fica desabilitado até a lista esvaziar", async () => {
   const { page, close } = await openApp(browser, app, { handlers: handlers() });
   await verificar(page);
   await page.getByTestId(BOTAO).click();
@@ -116,12 +122,20 @@ test("terminal aberto: manda confirmar lá (o `updates apply` mostra o plano e p
 // A GUI não sabe quando o terminal termina. Reler a lista com o `-Syu` ainda rodando devolve os mesmos itens; o botão não pode voltar
 // habilitado (um segundo clique abriria outro `sudo pacman -Syu`), e a mensagem de "terminal aberto" tem de sobreviver à releitura.
 test("terminal aberto e a lista relida igual: o botão continua desabilitado e o aviso continua na tela", async () => {
-  const { page, calls, close } = await openApp(browser, app, { handlers: handlers() });
+  const { page, calls, close } = await openApp(browser, app, { handlers: handlers({ readDelay: 400 }) });
   await verificar(page);
   await page.getByTestId(BOTAO).click();
   await page.getByTestId(`${BOTAO}-atualizar`).click();
+  // Durante a releitura (lenta de propósito): o resultado velho já saiu, o botão e o aviso continuam, e o refresh não aceita 2º clique.
+  await page.getByTestId("updates-carregando").waitFor();
+  assert.equal(await page.getByTestId("updates-resultado").count(), 0, "a releitura em andamento tirou o resultado velho");
+  assert.equal(await page.getByTestId(BOTAO).count(), 1, "o botão não some durante a releitura");
+  assert.equal(await page.getByTestId(BOTAO).isDisabled(), true);
+  assert.equal(await page.getByTestId(`${BOTAO}-acao-ok`).count(), 1, "o aviso de terminal aberto sobrevive à releitura");
+  assert.equal(await page.getByTestId(`${BOTAO}-atualizar`).isDisabled(), true, "o refresh fica desabilitado enquanto lê");
+  await page.getByTestId(`${BOTAO}-atualizar`).click({ force: true });
   await page.getByTestId("updates-resultado").waitFor();
-  assert.deepEqual(leituras(calls), ["inventory", "updates", "updates"]);
+  assert.deepEqual(leituras(calls), ["inventory", "updates", "updates"], "o clique no refresh desabilitado não fez uma 3ª leitura");
   assert.equal(await page.getByTestId(BOTAO).count(), 1);
   assert.equal(await page.getByTestId(BOTAO).isDisabled(), true, "o terminal pode ainda estar rodando");
   await page.getByTestId(`${BOTAO}-acao-ok`).waitFor();
@@ -129,6 +143,21 @@ test("terminal aberto e a lista relida igual: o botão continua desabilitado e o
   await page.getByTestId("updates-resultado").waitFor();
   assert.equal(await page.getByTestId(BOTAO).isDisabled(), true, "o 'Verificar de novo' do topo também não destrava");
   assert.equal(acoes(calls).length, 1, "nenhuma segunda janela");
+  await close();
+});
+
+test("a releitura falha com o terminal aberto: o erro aparece e o botão continua desabilitado (a trava não cai no erro)", async () => {
+  const erro = { __error: { kind: "timeout", message: "a verificação demorou demais" } };
+  const { page, calls, close } = await openApp(browser, app, { handlers: handlers({ reads: [updatesText, erro] }) });
+  await verificar(page);
+  await page.getByTestId(BOTAO).click();
+  await page.getByTestId(`${BOTAO}-atualizar`).click();
+  await page.getByTestId("erro").waitFor();
+  assert.match(await page.getByTestId("erro").innerText(), /demorou demais/);
+  assert.equal(await page.getByTestId(BOTAO).count(), 1);
+  assert.equal(await page.getByTestId(BOTAO).isDisabled(), true);
+  assert.equal(await page.getByTestId(`${BOTAO}-acao-ok`).count(), 1);
+  assert.equal(acoes(calls).length, 1);
   await close();
 });
 
@@ -190,7 +219,7 @@ test("dois cliques na mesma tarefa abrem uma janela só", async () => {
   await close();
 });
 
-test("'Atualizar' refaz a verificação e mostra a lista nova (o botão some se não sobrou nada)", async () => {
+test("'Verificar de novo' (o do terminal aberto) refaz a verificação e mostra a lista nova (o botão some se não sobrou nada)", async () => {
   const { page, calls, close } = await openApp(browser, app, { handlers: handlers({ reads: [updatesText, semAtualizacao([])] }) });
   await verificar(page);
   await page.getByTestId(BOTAO).click();
