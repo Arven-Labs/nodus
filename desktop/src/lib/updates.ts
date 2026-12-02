@@ -83,5 +83,5 @@ function parseUpdatesFields(jsonText: string): Updates {
 
 /** Há algo a atualizar (pacman ou Flatpak): é quando o botão "Atualizar no terminal" aparece. Flatpak ausente (`null`) ou vazio não conta. */
 export function hasUpdates(updates: Updates): boolean {
-  return updates.pacman.length > 0 || (updates.flatpak !== null && updates.flatpak.length > 0);
+  return updates.pacman.length > 0 || updates.flatpak !== null;
 }
