@@ -880,7 +880,7 @@ fn scan_backup_outside_etc(
                 Ok(meta) if meta.is_file() => scan.paths.push(format!("{caminho}{sufixo}")),
                 // Sem atravessar a pasta do backup não dá para dizer que não há `.pacnew`: conta
                 // uma vez por backup (são dois sufixos). Outros erros (ausente etc.) são "não há".
-                Err(erro) if erro.kind() == std::io::ErrorKind::PermissionDenied => {
+                Err(erro) if erro.kind() == std::io::ErrorKind::Other => {
                     sem_permissao = true;
                 }
                 _ => {}
