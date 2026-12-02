@@ -873,7 +873,6 @@ fn scan_backup_outside_etc(
         match pacote.file_type() {
             Ok(tipo) if tipo.is_dir() => {}
             Ok(tipo) if tipo.is_symlink() => {
-                scan.unreadable_dirs += 1;
                 continue;
             }
             _ => continue,
