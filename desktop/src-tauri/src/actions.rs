@@ -59,7 +59,6 @@ pub enum Action {
     /// `nodusctl updates apply`: atualiza o sistema (`sudo pacman -Syu` e `flatpak update`, ADR 0037). Sem argumento vindo da tela
     /// (nada de `--json`): quem mostra o plano e **pergunta** `[s/N]` (e o `[Y/n]` do pacman) é a CLI, no terminal. Escrita com root,
     /// sem preset, sem máquina.
-    #[allow(dead_code)] // esqueleto: a implementação constrói a variante em `parse`
     UpdatesApply,
 }
 
@@ -72,7 +71,7 @@ impl Action {
             "dotfiles_adopt" => Ok(Self::DotfilesAdopt(path)),
             "dotfiles_link" => Ok(Self::DotfilesLink(path)),
             "preset_unignore" => Ok(Self::PresetUnignore(path)),
-            "preset_apply" | "preset_adopt" | "workspace_unset" | "history_undo" | "dotfiles_link_all" | "snapshot" | "repos_sync" => {
+            "preset_apply" | "preset_adopt" | "workspace_unset" | "history_undo" | "dotfiles_link_all" | "snapshot" | "repos_sync" | "updates_apply" => {
                 Err(CmdError::new("invalid_argument", format!("a ação {name:?} não recebe caminho")))
             }
             _ => Err(CmdError::new("not_allowed", format!("ação não permitida: {name:?}"))),
@@ -89,9 +88,10 @@ impl Action {
             ("dotfiles_link_all", None) => Ok(Self::DotfilesLinkAll),
             ("snapshot", None) => Ok(Self::Snapshot),
             ("repos_sync", None) => Ok(Self::ReposSync),
+            ("updates_apply", None) => Ok(Self::UpdatesApply),
             ("history_undo", Some(n)) if n >= 1 => Ok(Self::HistoryUndo(n)),
             // `workspace_set` sem caminho (ou com `n`): a ação não existe sem o caminho, que entra por `parse_path`.
-            ("preset_apply" | "preset_adopt" | "workspace_unset" | "workspace_set" | "dotfiles_adopt" | "dotfiles_link" | "dotfiles_link_all" | "snapshot" | "repos_sync" | "preset_unignore" | "history_undo", _) => {
+            ("preset_apply" | "preset_adopt" | "workspace_unset" | "workspace_set" | "dotfiles_adopt" | "dotfiles_link" | "dotfiles_link_all" | "snapshot" | "repos_sync" | "updates_apply" | "preset_unignore" | "history_undo", _) => {
                 Err(CmdError::new("invalid_argument", format!("argumento inválido para a ação {name:?}: {n:?}")))
             }
             _ => Err(CmdError::new("not_allowed", format!("ação não permitida: {name:?}"))),
@@ -113,7 +113,7 @@ impl Action {
             Self::Snapshot => vec!["snapshot".into()],
             Self::PresetUnignore(name) => vec!["preset".into(), "unignore".into(), "--".into(), name.clone()],
             Self::ReposSync => vec!["repos".into(), "sync".into()],
-            Self::UpdatesApply => vec![],
+            Self::UpdatesApply => vec!["updates".into(), "apply".into()],
         }
     }
 }

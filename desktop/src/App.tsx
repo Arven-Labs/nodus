@@ -11,7 +11,7 @@ import { exceptionSnippet, type MachineStatus, parsePresetStatus } from "./lib/p
 import { parsePresetSuggest } from "./lib/presetSuggest";
 import { parseRepos, type Repo } from "./lib/repos";
 import { parseHealth, type Health } from "./lib/health";
-import { parseUpdates, type Updates } from "./lib/updates";
+import { hasUpdates, parseUpdates, type Updates } from "./lib/updates";
 import { parseWorkspace, type WorkspaceSource } from "./lib/workspace";
 import "./App.css";
 
@@ -291,14 +291,26 @@ function UpdatesScreen() {
       {state.status === "idle" && <p>Consulta a rede (espelhos do pacman e Flathub). Clique em Verificar.</p>}
       {loading && <p data-testid="updates-carregando">Verificando… pode levar até 2 minutos.</p>}
       {state.status === "error" && <ErrorView {...state} what="as atualizações" />}
-      {state.status === "ok" && <UpdatesResult updates={state.data} />}
+      {state.status === "ok" && <UpdatesResult updates={state.data} onRefresh={run} />}
     </section>
   );
 }
 
-function UpdatesResult({ updates }: { updates: Updates }) {
+function UpdatesResult({ updates, onRefresh }: { updates: Updates; onRefresh: () => void }) {
   return (
     <div data-testid="updates-resultado">
+      {/* Sem argumento da tela: o `updates apply` refaz a lista, mostra o plano e pergunta `[s/N]` no terminal; o `-Syu` e o `[Y/n]` do
+          pacman também são de lá. A GUI não sabe quando acabou: "Atualizar" refaz a verificação (e o botão some se nada sobrou). */}
+      {hasUpdates(updates) && (
+        <TerminalAction
+          prefix="updates-aplicar"
+          buttonId="updates-aplicar"
+          label="Atualizar no terminal"
+          confirmWhat="a atualização"
+          run={() => runAction("updates_apply")}
+          onRefresh={onRefresh}
+        />
+      )}
       {updates.pacmanSource === "pacman-qu" && (
         <p data-testid="updates-aviso-desatualizado">
           Pode estar desatualizado: `checkupdates` não foi encontrado, usei `pacman -Qu` (banco local).
