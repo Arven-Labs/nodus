@@ -882,6 +882,7 @@ fn scan_backup_outside_etc(
                 // uma vez por backup (são dois sufixos). Outros erros (ausente etc.) são "não há".
                 Err(erro) if erro.kind() == std::io::ErrorKind::PermissionDenied => {
                     sem_permissao = true;
+                    scan.unreadable_dirs += 1;
                 }
                 _ => {}
             }
