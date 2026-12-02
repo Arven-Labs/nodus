@@ -880,7 +880,10 @@ fn scan_backup_outside_etc(
         }
         let arquivo = pacote.path().join("files");
         match std::fs::symlink_metadata(&arquivo) {
-            Err(erro) if erro.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(erro) if erro.kind() == std::io::ErrorKind::NotFound => {
+                scan.unreadable_dirs += 1;
+                continue;
+            }
             Err(_) => {
                 scan.unreadable_dirs += 1;
                 continue;
