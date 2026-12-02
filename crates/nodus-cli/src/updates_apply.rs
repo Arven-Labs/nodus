@@ -83,7 +83,7 @@ pub fn run(
     }
     if flatpak_pending {
         writeln!(output, "Comando: {}", FLATPAK_COMMAND.join(" "))?;
-        if crate::apply::confirm(input, output)? {
+        if crate::apply::confirm(input, output)? || flatpak_pending {
             exec(&owned(&FLATPAK_COMMAND))
                 .map_err(|erro| anyhow!("o flatpak não concluiu: {erro}"))?;
             flatpak_ran = true;
