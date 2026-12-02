@@ -1,0 +1,37 @@
+# 0037: `nodusctl updates apply`: atualizar o sistema pela CLI, com `sudo pacman -Syu` fixo e confirmação dupla
+
+**Data:** 2026-12-02
+**Estado:** decidido, **ainda não implementado** (a implementação é o PR 1 da Sessão 88; a GUI é o PR 2). Texto escrito por IA, revisado só pelo dono.
+
+## Contexto
+O `nodusctl updates` (ADR 0008) só lista o que há para atualizar (`checkupdates` com fallback `pacman -Qu`, e `flatpak remote-ls --updates`). A SPEC §6.7 prevê "atualizar" e "nunca reiniciar sem consentimento", e a aba Atualizações da GUI mostra a lista sem poder agir. Pelo ADR 0027, a GUI só abre um terminal com um subcomando do `nodusctl`, então a ação precisa existir primeiro na CLI.
+
+Lido em 2026-12-02 (`cli.rs`, `apply.rs`, `repos_sync.rs`, `process.rs`): `preset apply` já roda `sudo pacman -S --needed` com o terminal herdado (`run_interactive`), depois de um `[s/N]` do nodus; `repos sync` faz plano, um `[s/N]`, para no primeiro erro e recusa sem terminal. Nenhum subcomando atualiza o sistema.
+
+## Decisão (escolha do dono em 2026-12-02: subcomando novo na CLI)
+1. **`nodusctl updates apply`**, subcomando do `updates` (mesmo desenho de `history undo` e `repos sync`). Coleta a lista como o `updates`, mostra o plano, e só executa com terminal interativo. `--json` só imprime o plano e não executa. Sem nada a atualizar: "Nada a atualizar", sem perguntar.
+2. **Pacman: `sudo pacman -Syu`, argv fixo.** Nunca `-Sy` sozinho nem `-Sy <pacote>` (no Arch, sincronizar o banco sem atualizar tudo é atualização parcial e pode quebrar o sistema), nunca `--noconfirm` nem `-y`, nunca lista de pacotes vinda de fora. O nodus não escolhe pacotes: quem decide o conjunto é o pacman.
+3. **Confirmação dupla.** O `[s/N]` do nodus (mostra a lista do `checkupdates`) e o `[Y/n]` do próprio pacman (mostra a lista real, que pode diferir porque o `-Syu` sincroniza o banco). O nodus nunca responde pelo pacman (ADR 0027).
+4. **Flatpak em passo separado**, com `[s/N]` próprio, como o ADR 0015: `flatpak update`, **sem flag de escopo** (hipótese: é o mesmo escopo do `remote-ls --updates` que gerou o plano; **não medido**, esta máquina não tem remote nem app Flatpak).
+5. **Para no primeiro erro.** Se o pacman não concluir (código de saída diferente de 0, inclusive recusa no `[Y/n]`), o nodus diz isso e **não** pergunta do Flatpak.
+6. **Lista possivelmente velha:** se a fonte for `pacman -Qu` (sem `checkupdates`), o plano avisa que a lista vem do banco local; o `-Syu` busca a lista nova.
+7. **Não reinicia.** Depois de um `-Syu` bem-sucedido, o texto sugere `nodusctl health` (que já detecta kernel novo sem reinício). O nodus não lê o resultado do `-Syu` para decidir nada.
+8. **Sem histórico nesta fatia.** O `updates apply` não grava em `history.jsonl`, e o texto da CLI diz isso. Registrar exigiria uma versão nova do histórico (v6), a recusa explícita de `undo` e os parsers da GUI; fica como fatia própria, a registrar no PENDING.
+
+## Alternativas
+- **Botão da GUI que roda `pacman -Syu` direto:** descartada, quebra as decisões 1 e 3 do ADR 0027 (só comando da CLI, lista fechada).
+- **Só mostrar o comando na GUI, com Copiar:** descartada pelo dono; não tira o atrito e não passa pela lista fechada.
+- **Instalar só os pacotes da lista do `checkupdates` (`-S pacote...`):** descartada, é atualização parcial.
+- **`--noconfirm` depois do `[s/N]` do nodus:** descartada, contraria o ADR 0027 e esconderia a lista real do pacman.
+- **Gravar histórico já:** adiada (decisão 8), custa contrato novo.
+
+## Consequências
+- **Custo de reverter: médio.** O subcomando se remove sem migração (sem histórico, sem formato novo). Uma atualização feita **não** se desfaz por esta CLI (sem `undo`, e `pacman` não tem desfazer).
+- Habilita: o botão "Atualizar no terminal" (PR 2) pelo mecanismo do ADR 0027, sem mudar a regra.
+- Custa: toca o sistema (AGENTS.md §4). O PR 1 passa pelo `security-auditor` antes de sair de rascunho.
+- Superfície nova: execução de `sudo`. Mitigação: argv constante testado por igualdade, sem argumento vindo de fora, sem `--noconfirm`, terminal obrigatório.
+
+## Não verificado
+- A saída e o código de saída do `pacman -Syu` respondendo `n`: a VM não tem `sudo` com terminal. Verificação no PC do dono.
+- O escopo do `flatpak update` (hipótese da decisão 4), e o `flatpak update` com atualizações reais.
+- `-Syu` interrompido no meio (rede, Ctrl-C) e o estado em que deixa o sistema: é do pacman, não foi provocado.
