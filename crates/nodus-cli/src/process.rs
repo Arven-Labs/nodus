@@ -1,8 +1,12 @@
 //! Execução real de processos externos (implementa `CommandRunner` do core).
 
 use nodus_core::runner::{CommandRunner, RunnerError};
+use signal_hook::consts::{SIGINT, SIGQUIT};
+use signal_hook::flag;
 use std::io::ErrorKind;
 use std::process::{Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
 pub struct RealRunner;
 
@@ -18,9 +22,70 @@ fn spawn_error(program: &str, e: std::io::Error) -> RunnerError {
     }
 }
 
+/// Proteção contra Ctrl-C enquanto um filho interativo roda (P-26 I-1). O terminal manda
+/// SIGINT/SIGQUIT ao grupo de processos inteiro: sem isso o nodus morre e o `sudo pacman -Syu` segue
+/// sozinho, sem o nodus gravar o histórico. É o que o `system(3)` faz: o pai sobrevive e espera.
+///
+/// Os handlers são instalados uma vez e **ficam** (o `unregister` do `signal-hook` não restaura o
+/// padrão: o Ctrl-C seria ignorado para sempre). Por isso a condição: com `matar` verdadeiro o
+/// handler emula a ação padrão (o nodus morre como sempre); com `matar` falso o sinal é engolido
+/// pelo pai, e o filho (cujos handlers voltam ao padrão no `exec`) o recebe do terminal.
+struct Protecao {
+    matar: Arc<AtomicBool>,
+    ativas: Mutex<usize>,
+}
+
+static PROTECAO: OnceLock<Result<Protecao, String>> = OnceLock::new();
+
+fn protecao() -> Result<&'static Protecao, String> {
+    PROTECAO
+        .get_or_init(|| {
+            let matar = Arc::new(AtomicBool::new(true));
+            for sinal in [SIGINT, SIGQUIT] {
+                flag::register_conditional_default(sinal, Arc::clone(&matar))
+                    .map_err(|e| format!("não deu para proteger o nodus do Ctrl-C: {e}"))?;
+            }
+            Ok(Protecao {
+                matar,
+                ativas: Mutex::new(0),
+            })
+        })
+        .as_ref()
+        .map_err(Clone::clone)
+}
+
+/// Vale enquanto vive: conta as execuções ativas (testes e threads podem sobrepor) e só volta ao
+/// comportamento padrão quando a última termina.
+struct Guarda(&'static Protecao);
+
+impl Guarda {
+    fn nova() -> Result<Self, String> {
+        let p = protecao()?;
+        let mut ativas = p.ativas.lock().unwrap_or_else(PoisonError::into_inner);
+        *ativas += 1;
+        p.matar.store(false, Ordering::SeqCst);
+        Ok(Self(p))
+    }
+}
+
+impl Drop for Guarda {
+    fn drop(&mut self) {
+        let mut ativas = self.0.ativas.lock().unwrap_or_else(PoisonError::into_inner);
+        *ativas -= 1;
+        if *ativas == 0 {
+            self.0.matar.store(true, Ordering::SeqCst);
+        }
+    }
+}
+
 /// Executa com o terminal herdado (stdin, stdout e stderr do nodus): `sudo` e `pacman` falam direto
 /// com o usuário (senha, `[Y/n]`). O nodus não vê nem guarda o que passa por ali; só o status.
+/// Ctrl-C durante a execução não mata o nodus: ele espera o filho e devolve o status dele.
 pub fn run_interactive(program: &str, args: &[&str]) -> Result<(), RunnerError> {
+    let _guarda = Guarda::nova().map_err(|reason| RunnerError::Spawn {
+        program: program.to_string(),
+        reason,
+    })?;
     let status = Command::new(program)
         .args(args)
         .status()
