@@ -174,7 +174,7 @@ pub fn kernel_state(running: &str, modules_dirs: &[String]) -> KernelState {
 /// (`/etc/.pacnew` não é nada que o `pacman` crie). O `pacman` os cria ao lado de qualquer arquivo
 /// de `backup=`, não só em `/etc`.
 pub fn classify_config_file(path: &str) -> Option<ConfigFileKind> {
-    let relativo = path.strip_prefix('/')?;
+    let relativo = path.strip_prefix("/etc/")?;
     if relativo.split('/').any(|parte| parte == "..") {
         return None;
     }
