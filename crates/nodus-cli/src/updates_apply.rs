@@ -75,7 +75,7 @@ pub fn run(
             pacman_ran = true;
             writeln!(
                 output,
-                "Se o kernel foi atualizado, `nodusctl health` diz se falta reiniciar. O nodus não reinicia."
+                "Se o kernel foi atualizado, `nodusctl inventory` diz se falta reiniciar. O nodus não reinicia."
             )?;
         } else {
             writeln!(output, "Nada foi executado.")?;
