@@ -1,7 +1,8 @@
 use anyhow::{Context, Result};
 use clap::Parser;
 use cli::{
-    Cli, Command, DotfilesAction, HistoryAction, PresetAction, ReposAction, WorkspaceAction,
+    Cli, Command, DotfilesAction, HistoryAction, PresetAction, ReposAction, UpdatesAction,
+    WorkspaceAction,
 };
 use nodus_core::history::Manager;
 use nodus_core::runner::CommandRunner;
@@ -26,6 +27,7 @@ mod snapshot;
 mod testutil;
 mod undo;
 mod undo_flatpak;
+mod updates_apply;
 mod workspace;
 
 /// Toda saída de comando passa por aqui, não por `print!`: o `print!` do std entra em pânico com o
@@ -46,7 +48,10 @@ fn emit(text: &str) -> Result<()> {
 fn main() -> Result<()> {
     match Cli::parse().command {
         Command::Inventory { json } => inventory(json),
-        Command::Updates { json } => updates(json),
+        Command::Updates { json, action } => match action {
+            None => updates(json),
+            Some(UpdatesAction::Apply { json }) => updates_apply_command(json),
+        },
         Command::Health { json } => health(json),
         Command::Snapshot { name } => snapshot_command(name),
         Command::Compare { a, b, all, json } => match (a, b) {
@@ -792,6 +797,31 @@ fn updates(json: bool) -> Result<()> {
     } else {
         emit(&render::render_updates(&updates))?;
     }
+    Ok(())
+}
+
+/// `updates apply` (ADR 0037): coleta a lista como o `updates` e entrega ao módulo, que mostra o
+/// plano, pergunta e roda cada passo com o terminal herdado.
+fn updates_apply_command(json: bool) -> Result<()> {
+    use std::io::IsTerminal;
+    let updates = nodus_core::updates::collect_updates(&process::RealRunner)?;
+    let stdin = std::io::stdin();
+    let request = updates_apply::Request {
+        interactive: stdin.is_terminal(),
+        json,
+    };
+    updates_apply::run(
+        &updates,
+        &request,
+        &mut stdin.lock(),
+        &mut std::io::stdout(),
+        |command| {
+            let (program, args) = command.split_first().context("comando vazio")?;
+            let args: Vec<&str> = args.iter().map(String::as_str).collect();
+            process::run_interactive(program, &args)?;
+            Ok(())
+        },
+    )?;
     Ok(())
 }
 

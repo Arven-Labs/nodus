@@ -1,0 +1,289 @@
+//! `nodusctl updates apply` (ADR 0037): mostra o que há para atualizar, pede uma confirmação por
+//! passo e roda `sudo pacman -Syu` e, se houver, `flatpak update`. O nodus não escolhe pacotes, não
+//! passa `--noconfirm` e não grava histórico nesta fatia; o `[Y/n]` do pacman é a lista autoritativa.
+
+use anyhow::Result;
+use nodus_core::updates::Updates;
+use std::io::{BufRead, Write};
+
+/// Tudo o que o `apply` precisa saber, já resolvido pelo `main`.
+#[allow(dead_code)] // esqueleto: a implementação lê os dois campos
+pub struct Request {
+    /// A entrada é um terminal: sem ele não há confirmação possível.
+    pub interactive: bool,
+    /// Só mostra o plano em JSON; não pergunta nem executa.
+    pub json: bool,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+#[allow(dead_code)] // esqueleto: a implementação constrói todas as variantes
+pub enum Outcome {
+    /// Nem pacman nem Flatpak têm o que atualizar: não pergunta.
+    NothingToDo,
+    /// `--json`: só o plano.
+    PlanOnly,
+    /// Todos os passos oferecidos foram recusados.
+    Declined,
+    /// Pelo menos um passo rodou até o fim.
+    Executed { pacman: bool, flatpak: bool },
+}
+
+/// Esqueleto: ainda não faz nada (a implementação vem depois dos testes).
+pub fn run(
+    _updates: &Updates,
+    _req: &Request,
+    _input: &mut impl BufRead,
+    _output: &mut impl Write,
+    _exec: impl FnMut(&[String]) -> Result<()>,
+) -> Result<Outcome> {
+    Ok(Outcome::NothingToDo)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use anyhow::bail;
+    use nodus_core::updates::{FlatpakUpdate, PacmanSource, PacmanUpdate};
+
+    fn pacote(nome: &str, velha: &str, nova: &str) -> PacmanUpdate {
+        PacmanUpdate {
+            name: nome.into(),
+            old_version: velha.into(),
+            new_version: nova.into(),
+        }
+    }
+
+    fn app(id: &str) -> FlatpakUpdate {
+        FlatpakUpdate {
+            application: id.into(),
+            version: None,
+            branch: "stable".into(),
+        }
+    }
+
+    /// `bash` (pacman) e `org.example.App` (Flatpak), pela fonte `checkupdates`.
+    fn os_dois() -> Updates {
+        Updates {
+            pacman_source: PacmanSource::Checkupdates,
+            pacman: vec![pacote("bash", "5.2-1", "5.3-1")],
+            flatpak: Some(vec![app("org.example.App")]),
+        }
+    }
+
+    fn so_pacman() -> Updates {
+        Updates {
+            flatpak: Some(vec![]),
+            ..os_dois()
+        }
+    }
+
+    fn so_flatpak() -> Updates {
+        Updates {
+            pacman: vec![],
+            ..os_dois()
+        }
+    }
+
+    const TERMINAL: Request = Request {
+        interactive: true,
+        json: false,
+    };
+
+    struct Rodada {
+        resultado: Result<Outcome>,
+        saida: String,
+        comandos: Vec<Vec<String>>,
+    }
+
+    /// `pacman_falha`: o `sudo pacman` sai com erro (o Flatpak, se rodar, sai bem).
+    fn rodar(updates: &Updates, req: &Request, entrada: &str, pacman_falha: bool) -> Rodada {
+        let mut comandos: Vec<Vec<String>> = Vec::new();
+        let mut saida = Vec::new();
+        let resultado = run(
+            updates,
+            req,
+            &mut entrada.as_bytes(),
+            &mut saida,
+            |comando| {
+                comandos.push(comando.to_vec());
+                if pacman_falha && comando[0] == "sudo" {
+                    bail!("`sudo` saiu com código 1");
+                }
+                Ok(())
+            },
+        );
+        Rodada {
+            resultado,
+            saida: String::from_utf8(saida).unwrap(),
+            comandos,
+        }
+    }
+
+    fn pacman_cmd() -> Vec<String> {
+        ["sudo", "pacman", "-Syu"].map(String::from).to_vec()
+    }
+
+    fn flatpak_cmd() -> Vec<String> {
+        ["flatpak", "update"].map(String::from).to_vec()
+    }
+
+    fn perguntas(saida: &str) -> usize {
+        saida.matches("Executar? [s/N]").count()
+    }
+
+    #[test]
+    fn sem_terminal_mostra_o_plano_e_recusa_sem_executar() {
+        let req = Request {
+            interactive: false,
+            json: false,
+        };
+        let r = rodar(&os_dois(), &req, "s\n", false);
+        let erro = r.resultado.unwrap_err().to_string();
+        assert!(erro.contains("precisa de terminal interativo"), "{erro}");
+        assert!(r.saida.contains("bash 5.2-1 -> 5.3-1"), "{}", r.saida);
+        assert!(r.comandos.is_empty());
+    }
+
+    #[test]
+    fn json_so_mostra_o_plano_e_nao_pergunta_nem_executa() {
+        let req = Request {
+            interactive: true,
+            json: true,
+        };
+        let r = rodar(&os_dois(), &req, "s\ns\n", false);
+        assert_eq!(r.resultado.unwrap(), Outcome::PlanOnly);
+        let json: serde_json::Value = serde_json::from_str(&r.saida).unwrap();
+        assert_eq!(json["pacman"][0]["name"], "bash");
+        assert_eq!(json["flatpak"][0]["application"], "org.example.App");
+        assert_eq!(perguntas(&r.saida), 0);
+        assert!(r.comandos.is_empty());
+    }
+
+    #[test]
+    fn sem_nada_a_atualizar_nao_pergunta_nem_executa() {
+        for flatpak in [None, Some(vec![])] {
+            let updates = Updates {
+                pacman_source: PacmanSource::Checkupdates,
+                pacman: vec![],
+                flatpak,
+            };
+            let r = rodar(&updates, &TERMINAL, "s\n", false);
+            assert_eq!(r.resultado.unwrap(), Outcome::NothingToDo);
+            assert!(r.saida.contains("Nada a atualizar."), "{}", r.saida);
+            assert_eq!(perguntas(&r.saida), 0);
+            assert!(r.comandos.is_empty());
+        }
+    }
+
+    #[test]
+    fn responder_n_nao_executa_nada() {
+        for entrada in ["n\n", "\n", ""] {
+            let r = rodar(&so_pacman(), &TERMINAL, entrada, false);
+            assert_eq!(r.resultado.unwrap(), Outcome::Declined, "{entrada:?}");
+            assert!(r.saida.contains("Nada foi executado."), "{}", r.saida);
+            assert!(r.comandos.is_empty(), "{entrada:?}");
+        }
+    }
+
+    #[test]
+    fn responder_s_roda_exatamente_sudo_pacman_syu() {
+        let r = rodar(&so_pacman(), &TERMINAL, "s\n", false);
+        assert_eq!(
+            r.resultado.unwrap(),
+            Outcome::Executed {
+                pacman: true,
+                flatpak: false
+            }
+        );
+        assert_eq!(r.comandos, vec![pacman_cmd()]);
+        assert!(r.saida.contains("Comando: sudo pacman -Syu"), "{}", r.saida);
+        assert_eq!(perguntas(&r.saida), 1);
+    }
+
+    #[test]
+    fn depois_do_pacman_o_texto_manda_ver_o_reinicio_e_diz_que_nao_ha_historico() {
+        let r = rodar(&so_pacman(), &TERMINAL, "s\n", false);
+        assert!(r.resultado.is_ok());
+        assert!(r.saida.contains("nodusctl health"), "{}", r.saida);
+        assert!(r.saida.contains("histórico"), "{}", r.saida);
+    }
+
+    #[test]
+    fn pacman_que_falha_para_e_nao_pergunta_do_flatpak() {
+        let r = rodar(&os_dois(), &TERMINAL, "s\ns\n", true);
+        let erro = r.resultado.unwrap_err().to_string();
+        assert!(erro.contains("o pacman não concluiu"), "{erro}");
+        assert!(erro.contains("Flatpak"), "{erro}");
+        assert_eq!(r.comandos, vec![pacman_cmd()]);
+        assert_eq!(perguntas(&r.saida), 1);
+        assert!(!r.saida.contains("nodusctl health"), "{}", r.saida);
+    }
+
+    #[test]
+    fn pacman_ok_e_flatpak_confirmado_roda_os_dois_em_ordem() {
+        let r = rodar(&os_dois(), &TERMINAL, "s\ns\n", false);
+        assert_eq!(
+            r.resultado.unwrap(),
+            Outcome::Executed {
+                pacman: true,
+                flatpak: true
+            }
+        );
+        assert_eq!(r.comandos, vec![pacman_cmd(), flatpak_cmd()]);
+        assert_eq!(perguntas(&r.saida), 2);
+    }
+
+    #[test]
+    fn flatpak_recusado_nao_roda_e_o_pacman_ja_feito_conta() {
+        let r = rodar(&os_dois(), &TERMINAL, "s\nn\n", false);
+        assert_eq!(
+            r.resultado.unwrap(),
+            Outcome::Executed {
+                pacman: true,
+                flatpak: false
+            }
+        );
+        assert_eq!(r.comandos, vec![pacman_cmd()]);
+        assert!(r.saida.contains("Nada foi executado."), "{}", r.saida);
+    }
+
+    #[test]
+    fn pacman_recusado_ainda_pergunta_do_flatpak() {
+        let r = rodar(&os_dois(), &TERMINAL, "n\ns\n", false);
+        assert_eq!(
+            r.resultado.unwrap(),
+            Outcome::Executed {
+                pacman: false,
+                flatpak: true
+            }
+        );
+        assert_eq!(r.comandos, vec![flatpak_cmd()]);
+        assert_eq!(perguntas(&r.saida), 2);
+    }
+
+    #[test]
+    fn so_flatpak_com_atualizacao_nao_roda_pacman() {
+        let r = rodar(&so_flatpak(), &TERMINAL, "s\n", false);
+        assert_eq!(
+            r.resultado.unwrap(),
+            Outcome::Executed {
+                pacman: false,
+                flatpak: true
+            }
+        );
+        assert_eq!(r.comandos, vec![flatpak_cmd()]);
+        assert_eq!(perguntas(&r.saida), 1);
+        assert!(r.saida.contains("Comando: flatpak update"), "{}", r.saida);
+    }
+
+    #[test]
+    fn fonte_pacman_qu_avisa_que_a_lista_pode_estar_velha_e_continua_valendo() {
+        let updates = Updates {
+            pacman_source: PacmanSource::PacmanQu,
+            ..so_pacman()
+        };
+        let r = rodar(&updates, &TERMINAL, "s\n", false);
+        assert!(r.saida.contains("pode estar desatualizado"), "{}", r.saida);
+        assert_eq!(r.comandos, vec![pacman_cmd()]);
+    }
+}
