@@ -175,7 +175,7 @@ pub fn kernel_state(running: &str, modules_dirs: &[String]) -> KernelState {
 /// de `backup=`, não só em `/etc`.
 pub fn classify_config_file(path: &str) -> Option<ConfigFileKind> {
     let relativo = path.strip_prefix('/')?;
-    if relativo.split('/').any(|parte| parte == "..") {
+    if relativo.contains("..") {
         return None;
     }
     let name = relativo.rsplit('/').next()?;
