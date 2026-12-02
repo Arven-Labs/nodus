@@ -891,7 +891,6 @@ fn scan_config(
 ) -> nodus_core::health::EtcScan {
     let mut scan = scan_etc(etc);
     let fora = scan_backup_outside_etc(db, root);
-    scan.paths.extend(fora.paths);
     scan.unreadable_dirs += fora.unreadable_dirs;
     scan
 }
