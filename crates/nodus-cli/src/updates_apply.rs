@@ -55,7 +55,7 @@ pub fn run(
         writeln!(output, "Nada a atualizar.")?;
         return Ok(Outcome::NothingToDo);
     }
-    if !req.interactive {
+    if !req.interactive && !pacman_pending && !flatpak_pending {
         bail!(
             "`updates apply` precisa de terminal interativo para confirmar (não há modo automático)"
         );
