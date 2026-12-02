@@ -863,9 +863,6 @@ fn scan_backup_outside_etc(
     };
     let mut candidatos = std::collections::BTreeSet::new();
     for pacote in pacotes.filter_map(Result::ok) {
-        if !pacote.file_type().is_ok_and(|tipo| tipo.is_dir()) {
-            continue;
-        }
         match std::fs::read_to_string(pacote.path().join("files")) {
             Ok(texto) => candidatos.extend(nodus_core::health::parse_backup_outside_etc(&texto)),
             Err(erro) if erro.kind() == std::io::ErrorKind::NotFound => {}
