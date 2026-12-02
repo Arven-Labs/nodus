@@ -893,7 +893,7 @@ fn scan_backup_outside_etc(
         }
         match std::fs::read_to_string(&arquivo) {
             Ok(texto) => candidatos.extend(nodus_core::health::parse_backup_outside_etc(&texto)),
-            Err(_) => scan.unreadable_dirs += 1,
+            Err(_) => {}
         }
     }
     for caminho in candidatos {
