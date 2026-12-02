@@ -224,7 +224,6 @@ pub fn parse_backup_outside_etc(files: &str) -> Vec<String> {
         }
         let relativo = linha.split('\t').next().unwrap_or("");
         let invalido = relativo.is_empty()
-            || relativo.starts_with('/')
             || relativo == "etc"
             || relativo.starts_with("etc/")
             || relativo.chars().any(char::is_control)
