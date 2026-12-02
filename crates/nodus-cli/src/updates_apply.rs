@@ -2,12 +2,11 @@
 //! passo e roda `sudo pacman -Syu` e, se houver, `flatpak update`. O nodus não escolhe pacotes, não
 //! passa `--noconfirm` e não grava histórico nesta fatia; o `[Y/n]` do pacman é a lista autoritativa.
 
-use anyhow::Result;
+use anyhow::{Result, anyhow, bail};
 use nodus_core::updates::Updates;
 use std::io::{BufRead, Write};
 
 /// Tudo o que o `apply` precisa saber, já resolvido pelo `main`.
-#[allow(dead_code)] // esqueleto: a implementação lê os dois campos
 pub struct Request {
     /// A entrada é um terminal: sem ele não há confirmação possível.
     pub interactive: bool,
@@ -16,7 +15,6 @@ pub struct Request {
 }
 
 #[derive(Debug, PartialEq, Eq)]
-#[allow(dead_code)] // esqueleto: a implementação constrói todas as variantes
 pub enum Outcome {
     /// Nem pacman nem Flatpak têm o que atualizar: não pergunta.
     NothingToDo,
@@ -28,15 +26,83 @@ pub enum Outcome {
     Executed { pacman: bool, flatpak: bool },
 }
 
-/// Esqueleto: ainda não faz nada (a implementação vem depois dos testes).
+/// O pacman sempre atualiza o sistema inteiro: `-Sy` sozinho (ou com pacote) é atualização parcial.
+/// Sem `--noconfirm`: o `[Y/n]` do próprio pacman fica com o usuário (ADR 0037).
+const PACMAN_COMMAND: [&str; 3] = ["sudo", "pacman", "-Syu"];
+const FLATPAK_COMMAND: [&str; 2] = ["flatpak", "update"];
+
+/// Mostra o plano e, com terminal, pergunta e roda um passo por vez: pacman, depois Flatpak. Recusar
+/// um passo não impede o outro; a falha do pacman interrompe tudo (o Flatpak nem é perguntado).
+/// `exec` recebe o comando exato; no programa real ele herda o terminal.
 pub fn run(
-    _updates: &Updates,
-    _req: &Request,
-    _input: &mut impl BufRead,
-    _output: &mut impl Write,
-    _exec: impl FnMut(&[String]) -> Result<()>,
+    updates: &Updates,
+    req: &Request,
+    input: &mut impl BufRead,
+    output: &mut impl Write,
+    mut exec: impl FnMut(&[String]) -> Result<()>,
 ) -> Result<Outcome> {
-    Ok(Outcome::NothingToDo)
+    if req.json {
+        writeln!(output, "{}", serde_json::to_string_pretty(updates)?)?;
+        return Ok(Outcome::PlanOnly);
+    }
+    write!(output, "{}", crate::render::render_updates(updates))?;
+    let pacman_pending = !updates.pacman.is_empty();
+    let flatpak_pending = updates
+        .flatpak
+        .as_ref()
+        .is_some_and(|apps| !apps.is_empty());
+    if !pacman_pending && !flatpak_pending {
+        writeln!(output, "Nada a atualizar.")?;
+        return Ok(Outcome::NothingToDo);
+    }
+    if !req.interactive {
+        bail!(
+            "`updates apply` precisa de terminal interativo para confirmar (não há modo automático)"
+        );
+    }
+    writeln!(
+        output,
+        "O nodus não grava esta atualização no histórico e não a desfaz."
+    )?;
+    let mut pacman_ran = false;
+    let mut flatpak_ran = false;
+    if pacman_pending {
+        writeln!(output, "Comando: {}", PACMAN_COMMAND.join(" "))?;
+        if crate::apply::confirm(input, output)? {
+            exec(&owned(&PACMAN_COMMAND)).map_err(|erro| {
+                anyhow!("o pacman não concluiu: {erro}. O Flatpak não foi tocado.")
+            })?;
+            pacman_ran = true;
+            writeln!(
+                output,
+                "Se o kernel foi atualizado, `nodusctl health` diz se falta reiniciar. O nodus não reinicia."
+            )?;
+        } else {
+            writeln!(output, "Nada foi executado.")?;
+        }
+    }
+    if flatpak_pending {
+        writeln!(output, "Comando: {}", FLATPAK_COMMAND.join(" "))?;
+        if crate::apply::confirm(input, output)? {
+            exec(&owned(&FLATPAK_COMMAND))
+                .map_err(|erro| anyhow!("o flatpak não concluiu: {erro}"))?;
+            flatpak_ran = true;
+        } else {
+            writeln!(output, "Nada foi executado.")?;
+        }
+    }
+    Ok(if pacman_ran || flatpak_ran {
+        Outcome::Executed {
+            pacman: pacman_ran,
+            flatpak: flatpak_ran,
+        }
+    } else {
+        Outcome::Declined
+    })
+}
+
+fn owned(command: &[&str]) -> Vec<String> {
+    command.iter().map(|part| (*part).to_string()).collect()
 }
 
 #[cfg(test)]
