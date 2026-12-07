@@ -180,7 +180,8 @@ test("a lista esvaziou: o botão some; se aparecer atualização de novo, volta 
 });
 
 // A trava do 2º terminal mora no estado da aba Atualizações. Trocar de aba não pode zerá-la: o `-Syu` pode ainda estar rodando
-// (a GUI não sabe quando termina), e um botão habilitado ao voltar abriria outro. Só recarregar a janela zera (limite do ADR 0037).
+// (a GUI não sabe quando termina), e um botão habilitado ao voltar abriria outro. A saída é o botão "liberar" (teste abaixo); recarregar a
+// janela também zera (ADR 0027, limites da trava; não verificado).
 test("terminal aberto e troca de aba: ao voltar o botão continua desabilitado e o aviso continua na tela", async () => {
   const { page, calls, close } = await openApp(browser, app, { handlers: handlers() });
   await verificar(page);
@@ -191,7 +192,34 @@ test("terminal aberto e troca de aba: ao voltar o botão continua desabilitado e
   assert.equal(await page.getByTestId(BOTAO).count(), 1, "o botão não foi desmontado pela troca de aba");
   assert.equal(await page.getByTestId(BOTAO).isDisabled(), true, "o terminal pode ainda estar rodando");
   assert.equal(await page.getByTestId(`${BOTAO}-acao-ok`).isVisible(), true, "o aviso de terminal aberto sobrevive à troca de aba");
-  assert.equal(acoes(calls).length, 1, "nenhuma segunda janela");
+  await page.getByTestId(BOTAO).click({ force: true });
+  await page.getByTestId(BOTAO).dblclick({ force: true });
+  assert.equal(acoes(calls).length, 1, "clicar no botão travado depois de voltar não abre outra janela");
+  await close();
+});
+
+// A troca de aba deixou de destravar. A saída de quem abriu o terminal e respondeu `n` (a lista não esvazia) é o botão "liberar":
+// só existe com o terminal aberto, zera a trava da aba e NÃO abre terminal nem lê nada.
+test("liberar: só aparece com o terminal aberto, destrava o botão sem abrir janela nem reler, e dá para aplicar de novo", async () => {
+  const LIBERAR = `${BOTAO}-liberar`;
+  const { page, calls, close } = await openApp(browser, app, { handlers: handlers() });
+  await verificar(page);
+  assert.equal(await page.getByTestId(LIBERAR).count(), 0, "antes de abrir o terminal não há o que liberar");
+  await page.getByTestId(BOTAO).click();
+  await page.getByTestId(`${BOTAO}-acao-ok`).waitFor();
+  assert.equal(await page.getByTestId(LIBERAR).count(), 1, "com o terminal aberto há a saída");
+  assert.match(await page.getByTestId(LIBERAR).innerText(), /terminal já fechou/i);
+  await page.getByTestId(LIBERAR).click();
+  assert.equal(await page.getByTestId(BOTAO).count(), 1, "a lista não mudou: o botão continua na tela");
+  assert.equal(await page.getByTestId(BOTAO).isDisabled(), false, "liberado");
+  assert.equal(await page.getByTestId(`${BOTAO}-acao-ok`).count(), 0, "o aviso do terminal anterior some");
+  assert.equal(await page.getByTestId(LIBERAR).count(), 0, "sem terminal aberto, sem saída");
+  assert.equal(acoes(calls).length, 1, "liberar não abre terminal");
+  assert.deepEqual(leituras(calls), ["inventory", "updates"], "liberar não relê nada");
+  await page.getByTestId(BOTAO).click();
+  await page.getByTestId(`${BOTAO}-acao-ok`).waitFor();
+  assert.equal(acoes(calls).length, 2, "depois de liberar, aplicar de novo abre outra janela");
+  assert.equal(await page.getByTestId(BOTAO).isDisabled(), true, "e a trava volta");
   await close();
 });
 
