@@ -1142,9 +1142,7 @@ export default function App() {
       {/* Montada o tempo todo e só escondida fora da aba: a trava do 2º terminal vive no estado dela, e desmontar (como as outras abas) a
           zeraria com o `-Syu` ainda rodando. É inofensivo porque a tela é sob demanda: montar não lê nada. Custo: a lista fica como estava
           ao voltar à aba, sem indicação de quando foi lida (a tela nunca mostrou hora), e trocar de aba deixou de destravar o botão (há o "liberar"). */}
-      <div hidden={tab !== "updates"}>
-        <UpdatesScreen />
-      </div>
+      {tab === "updates" && <UpdatesScreen />}
       {tab === "health" && <HealthScreen key={healthKey} onRefresh={() => setHealthKey((k) => k + 1)} />}
       {tab === "workspace" && <WorkspaceScreen key={workspaceKey} onRefresh={() => setWorkspaceKey((k) => k + 1)} />}
       {tab === "history" && <HistoryScreen key={historyKey} onRefresh={() => setHistoryKey((k) => k + 1)} />}
