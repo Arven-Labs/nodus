@@ -285,7 +285,10 @@ function UpdatesScreen() {
   // memória de que o terminal já foi aberto. A GUI não sabe quando o `sudo pacman -Syu` termina; se a releitura (com o `-Syu` ainda
   // rodando) devolvesse o botão habilitado, um clique abriria um segundo `-Syu`. Por isso o botão só é desmontado (e o estado volta ao
   // zero) quando uma verificação concluída não acha mais nada a atualizar; durante a releitura e depois de um erro ele continua lá.
-  // Trocar de aba não zera nada (o `App` mantém esta tela montada); só recarregar a janela.
+  // Trocar de aba não zera nada (o `App` mantém esta tela montada), então o destravamento é do dono: "liberar" remonta o botão (outra
+  // `key`) quando ele sabe que o terminal já fechou, por exemplo depois de responder `n` e a lista não esvaziar. Recarregar a janela
+  // também zera (não verificado).
+  const [liberacoes, setLiberacoes] = useState(0);
   const [aplicavel, setAplicavel] = useState(false);
   if (state.status === "ok" && aplicavel !== hasUpdates(state.data)) setAplicavel(hasUpdates(state.data));
 
@@ -302,6 +305,8 @@ function UpdatesScreen() {
           pacman também são de lá. O botão some quando a verificação seguinte não acha nada (ou fica até lá, se ela falhar). */}
       {aplicavel && (
         <TerminalAction
+          key={liberacoes}
+          onRelease={() => setLiberacoes((n) => n + 1)}
           prefix="updates-aplicar"
           buttonId="updates-aplicar"
           label="Atualizar no terminal"
@@ -576,6 +581,7 @@ function TerminalAction({
   refreshDisabled = false,
   launchedNote,
   fallbackNote,
+  onRelease,
 }: {
   prefix: string;
   buttonId: string;
@@ -592,6 +598,8 @@ function TerminalAction({
   launchedNote?: string;
   /** Frase a mais no fallback (sem terminal): o que fazer depois de colar o comando. */
   fallbackNote?: string;
+  /** Só para a trava que a GUI não consegue soltar sozinha (aba Atualizações): com o terminal aberto, mostra a saída "liberar". */
+  onRelease?: () => void;
 }) {
   const { state, copyFailed, busy, start, copy } = useTerminalAction(run);
   return (
@@ -611,6 +619,11 @@ function TerminalAction({
           <button type="button" data-testid={`${prefix}-atualizar`} disabled={refreshDisabled} onClick={onRefresh}>
             {refreshLabel}
           </button>
+          {onRelease !== undefined && (
+            <button type="button" data-testid={`${buttonId}-liberar`} onClick={onRelease}>
+              O terminal já fechou, liberar
+            </button>
+          )}
         </>
       )}
       {state.status === "fallback" && (
@@ -1127,7 +1140,8 @@ export default function App() {
       {tab === "repos" && <ReposScreen key={reposKey} onRefresh={() => setReposKey((k) => k + 1)} />}
       {tab === "dotfiles" && <DotfilesScreen key={dotfilesKey} onRefresh={() => setDotfilesKey((k) => k + 1)} />}
       {/* Montada o tempo todo e só escondida fora da aba: a trava do 2º terminal vive no estado dela, e desmontar (como as outras abas) a
-          zeraria com o `-Syu` ainda rodando. É inofensivo porque a tela é sob demanda: montar não lê nada. */}
+          zeraria com o `-Syu` ainda rodando. É inofensivo porque a tela é sob demanda: montar não lê nada. Custo: a lista fica como estava
+          ao voltar à aba (sem hora da verificação), e trocar de aba deixou de destravar o botão (há o "liberar"). */}
       <div hidden={tab !== "updates"}>
         <UpdatesScreen />
       </div>
