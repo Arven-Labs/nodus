@@ -179,6 +179,47 @@ test("a lista esvaziou: o botão some; se aparecer atualização de novo, volta 
   await close();
 });
 
+// A trava do 2º terminal mora no estado da aba Atualizações. Trocar de aba não pode zerá-la: o `-Syu` pode ainda estar rodando
+// (a GUI não sabe quando termina), e um botão habilitado ao voltar abriria outro. Só recarregar a janela zera (limite do ADR 0037).
+test("terminal aberto e troca de aba: ao voltar o botão continua desabilitado e o aviso continua na tela", async () => {
+  const { page, calls, close } = await openApp(browser, app, { handlers: handlers() });
+  await verificar(page);
+  await page.getByTestId(BOTAO).click();
+  await page.getByTestId(`${BOTAO}-acao-ok`).waitFor();
+  await page.getByTestId("tab-inventory").click();
+  await page.getByTestId("tab-updates").click();
+  assert.equal(await page.getByTestId(BOTAO).count(), 1, "o botão não foi desmontado pela troca de aba");
+  assert.equal(await page.getByTestId(BOTAO).isDisabled(), true, "o terminal pode ainda estar rodando");
+  assert.equal(await page.getByTestId(`${BOTAO}-acao-ok`).isVisible(), true, "o aviso de terminal aberto sobrevive à troca de aba");
+  assert.equal(acoes(calls).length, 1, "nenhuma segunda janela");
+  await close();
+});
+
+test("verificação feita e troca de aba: ao voltar a lista continua e nada é lido de novo", async () => {
+  const { page, calls, close } = await openApp(browser, app, { handlers: handlers() });
+  await verificar(page);
+  await page.getByTestId("tab-inventory").click();
+  await page.getByTestId("tab-updates").click();
+  assert.equal(await page.getByTestId("updates-resultado").isVisible(), true, "a lista continua na tela");
+  assert.equal(await page.getByTestId(BOTAO).isVisible(), true);
+  assert.deepEqual(leituras(calls), ["inventory", "updates"], "voltar à aba não refez a leitura");
+  await close();
+});
+
+// Manter a aba montada (escondida) só é inofensivo porque ela é sob demanda: nada de rede ao abrir o app, e nada dela aparece nas outras abas.
+test("fora da aba Atualizações nada dela aparece, e abrir o app não lê `updates`", async () => {
+  const { page, calls, close } = await openApp(browser, app, { handlers: handlers() });
+  await page.getByTestId("system").waitFor();
+  assert.equal(await page.getByTestId("updates-verificar").isVisible(), false, "a aba escondida não aparece no Inventário");
+  assert.deepEqual(leituras(calls), ["inventory"], "abrir o app não consulta a rede de atualizações");
+  await page.getByTestId("tab-updates").click();
+  assert.equal(await page.getByTestId("updates-verificar").isVisible(), true);
+  await page.getByTestId("tab-inventory").click();
+  assert.equal(await page.getByTestId("updates-verificar").isVisible(), false, "ao sair da aba, ela volta a ficar escondida");
+  assert.equal(leituras(calls).includes("updates"), false, "entrar e sair da aba não lê `updates`: só o botão Verificar lê");
+  await close();
+});
+
 test("sem terminal: o texto manda verificar de novo depois de colar o comando", async () => {
   const { page, close } = await openApp(browser, app, { handlers: handlers({ action: { launched: false, command: "nodusctl updates apply" } }) });
   await verificar(page);
