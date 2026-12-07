@@ -306,7 +306,7 @@ function UpdatesScreen() {
       {aplicavel && (
         <TerminalAction
           key={liberacoes}
-          onRelease={() => setLiberacoes((n) => n + 1)}
+          onRelease={() => setLiberacoes((n) => n)}
           prefix="updates-aplicar"
           buttonId="updates-aplicar"
           label="Atualizar no terminal"
