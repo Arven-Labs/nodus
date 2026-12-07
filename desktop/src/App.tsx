@@ -315,7 +315,7 @@ function UpdatesScreen() {
           onRefresh={run}
           refreshLabel="Verificar de novo"
           refreshDisabled={loading}
-          launchedNote="O terminal pode pedir a senha do sudo e mais de uma confirmação (o pacman atualiza o sistema inteiro, não só os itens da lista)."
+          launchedNote="O terminal pode pedir a senha do sudo e mais de uma confirmação (o pacman atualiza o sistema inteiro, não só os itens da lista). Se o terminal já fechou e a lista não esvaziou (por exemplo, depois de responder n), use liberar; com o terminal ainda aberto, não use."
           fallbackNote="Depois de rodar, clique em Verificar de novo."
         />
       )}
@@ -621,7 +621,7 @@ function TerminalAction({
           </button>
           {onRelease !== undefined && (
             <button type="button" data-testid={`${buttonId}-liberar`} onClick={onRelease}>
-              O terminal já fechou, liberar
+              O terminal já fechou: liberar o botão Atualizar
             </button>
           )}
         </>

@@ -208,7 +208,8 @@ test("liberar: só aparece com o terminal aberto, destrava o botão sem abrir ja
   await page.getByTestId(BOTAO).click();
   await page.getByTestId(`${BOTAO}-acao-ok`).waitFor();
   assert.equal(await page.getByTestId(LIBERAR).count(), 1, "com o terminal aberto há a saída");
-  assert.match(await page.getByTestId(LIBERAR).innerText(), /terminal já fechou/i);
+  assert.match(await page.getByTestId(LIBERAR).innerText(), /terminal já fechou.*liberar o botão/i, "diz o que se libera");
+  assert.match(await page.getByTestId(`${BOTAO}-acao-ok`).innerText(), /use liberar/i, "o aviso diz quando usar a saída");
   await page.getByTestId(LIBERAR).click();
   assert.equal(await page.getByTestId(BOTAO).count(), 1, "a lista não mudou: o botão continua na tela");
   assert.equal(await page.getByTestId(BOTAO).isDisabled(), false, "liberado");
@@ -254,6 +255,7 @@ test("sem terminal: o texto manda verificar de novo depois de colar o comando", 
   await page.getByTestId(BOTAO).click();
   await page.getByTestId(`${BOTAO}-sem-terminal`).waitFor();
   assert.match(await page.getByTestId(`${BOTAO}-sem-terminal`).innerText(), /verificar de novo/i);
+  assert.equal(await page.getByTestId(`${BOTAO}-liberar`).count(), 0, "sem terminal aberto não há o que liberar (o botão nem está travado)");
   await close();
 });
 
@@ -321,6 +323,7 @@ test("erro do backend aparece com a mensagem dele, e o botão volta a poder ser 
   await page.getByTestId(BOTAO).click();
   await page.getByTestId(`${BOTAO}-acao-erro`).waitFor();
   assert.match(await page.getByTestId(`${BOTAO}-acao-erro`).innerText(), /outra versão/);
+  assert.equal(await page.getByTestId(`${BOTAO}-liberar`).count(), 0, "depois de um erro o botão não está travado: nada a liberar");
   assert.equal(await page.getByTestId(BOTAO).isDisabled(), false);
   assert.equal(await page.getByTestId("updates-resultado").count(), 1, "a lista continua na tela");
   assert.deepEqual(errors, []);
