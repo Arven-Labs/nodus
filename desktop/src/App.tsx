@@ -280,6 +280,9 @@ function useRunOnDemand<T>(command: Command, parse: (text: string) => T): { stat
 
 function UpdatesScreen() {
   const { state, run } = useRunOnDemand("updates", parseUpdates);
+  useEffect(() => {
+    run();
+  }, []);
   const loading = state.status === "loading";
   // O botão de atualizar fica no pai, e não dentro do resultado, de propósito: reler a lista desmonta o resultado, e com ele a
   // memória de que o terminal já foi aberto. A GUI não sabe quando o `sudo pacman -Syu` termina; se a releitura (com o `-Syu` ainda
