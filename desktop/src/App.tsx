@@ -635,6 +635,11 @@ function TerminalAction({
           </button>
           {copyFailed && <p data-testid={`${prefix}-copiar-erro`}>Não consegui copiar: selecione o texto acima e copie à mão.</p>}
           {fallbackNote !== undefined && <p>{fallbackNote}</p>}
+          {onRelease !== undefined && (
+            <button type="button" data-testid={`${buttonId}-liberar`} onClick={onRelease}>
+              liberar
+            </button>
+          )}
         </div>
       )}
       {state.status === "error" && <p data-testid={`${prefix}-acao-erro`}>{state.message}</p>}
