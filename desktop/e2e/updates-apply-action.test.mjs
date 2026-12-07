@@ -138,6 +138,7 @@ test("terminal aberto e a lista relida igual: o botão continua desabilitado e o
   assert.deepEqual(leituras(calls), ["inventory", "updates", "updates"], "o clique no refresh desabilitado não fez uma 3ª leitura");
   assert.equal(await page.getByTestId(BOTAO).count(), 1);
   assert.equal(await page.getByTestId(BOTAO).isDisabled(), true, "o terminal pode ainda estar rodando");
+  assert.equal(await page.getByTestId(`${BOTAO}-liberar`).count(), 1, "depois de Verificar de novo com a mesma lista, a saída continua lá");
   await page.getByTestId(`${BOTAO}-acao-ok`).waitFor();
   await page.getByTestId("updates-verificar").click();
   await page.getByTestId("updates-resultado").waitFor();
@@ -208,8 +209,12 @@ test("liberar: só aparece com o terminal aberto, destrava o botão sem abrir ja
   await page.getByTestId(BOTAO).click();
   await page.getByTestId(`${BOTAO}-acao-ok`).waitFor();
   assert.equal(await page.getByTestId(LIBERAR).count(), 1, "com o terminal aberto há a saída");
-  assert.match(await page.getByTestId(LIBERAR).innerText(), /terminal já fechou.*liberar o botão/i, "diz o que se libera");
-  assert.match(await page.getByTestId(`${BOTAO}-acao-ok`).innerText(), /use liberar/i, "o aviso diz quando usar a saída");
+  assert.match(await page.getByTestId(LIBERAR).innerText(), /terminal já fechou.*liberar o botão atualizar no terminal/i, "diz o que se libera");
+  assert.match(
+    await page.getByTestId(`${BOTAO}-acao-ok`).innerText(),
+    /depois de verificar de novo.*use o botão .O terminal já fechou.*ainda aberto, não o use/is,
+    "o aviso diz quando usar a saída e quando não",
+  );
   await page.getByTestId(LIBERAR).click();
   assert.equal(await page.getByTestId(BOTAO).count(), 1, "a lista não mudou: o botão continua na tela");
   assert.equal(await page.getByTestId(BOTAO).isDisabled(), false, "liberado");

@@ -302,7 +302,7 @@ function UpdatesScreen() {
       {loading && <p data-testid="updates-carregando">Verificando… pode levar até 2 minutos.</p>}
       {state.status === "error" && <ErrorView {...state} what="as atualizações" />}
       {/* Sem argumento da tela: o `updates apply` refaz a lista, mostra o plano e pergunta `[s/N]` no terminal; o `-Syu` e o `[Y/n]` do
-          pacman também são de lá. O botão some quando a verificação seguinte não acha nada (ou fica até lá, se ela falhar). */}
+          pacman também são de lá. O botão some quando a verificação seguinte não acha nada (ou fica até lá, se ela falhar, ou até o dono liberar). */}
       {aplicavel && (
         <TerminalAction
           key={liberacoes}
@@ -315,7 +315,7 @@ function UpdatesScreen() {
           onRefresh={run}
           refreshLabel="Verificar de novo"
           refreshDisabled={loading}
-          launchedNote="O terminal pode pedir a senha do sudo e mais de uma confirmação (o pacman atualiza o sistema inteiro, não só os itens da lista). Se o terminal já fechou e a lista não esvaziou (por exemplo, depois de responder n), use liberar; com o terminal ainda aberto, não use."
+          launchedNote="O terminal pode pedir a senha do sudo e mais de uma confirmação (o pacman atualiza o sistema inteiro, não só os itens da lista). Depois de Verificar de novo, se o terminal já fechou e a lista não esvaziou (por exemplo, depois de responder n), use o botão “O terminal já fechou”; com o terminal ainda aberto, não o use."
           fallbackNote="Depois de rodar, clique em Verificar de novo."
         />
       )}
@@ -621,7 +621,7 @@ function TerminalAction({
           </button>
           {onRelease !== undefined && (
             <button type="button" data-testid={`${buttonId}-liberar`} onClick={onRelease}>
-              O terminal já fechou: liberar o botão Atualizar
+              O terminal já fechou: liberar o botão Atualizar no terminal
             </button>
           )}
         </>
@@ -1141,7 +1141,7 @@ export default function App() {
       {tab === "dotfiles" && <DotfilesScreen key={dotfilesKey} onRefresh={() => setDotfilesKey((k) => k + 1)} />}
       {/* Montada o tempo todo e só escondida fora da aba: a trava do 2º terminal vive no estado dela, e desmontar (como as outras abas) a
           zeraria com o `-Syu` ainda rodando. É inofensivo porque a tela é sob demanda: montar não lê nada. Custo: a lista fica como estava
-          ao voltar à aba (sem hora da verificação), e trocar de aba deixou de destravar o botão (há o "liberar"). */}
+          ao voltar à aba, sem indicação de quando foi lida (a tela nunca mostrou hora), e trocar de aba deixou de destravar o botão (há o "liberar"). */}
       <div hidden={tab !== "updates"}>
         <UpdatesScreen />
       </div>
