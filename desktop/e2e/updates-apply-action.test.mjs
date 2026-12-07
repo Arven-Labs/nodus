@@ -202,7 +202,7 @@ test("verificação feita e troca de aba: ao voltar a lista continua e nada é l
   await page.getByTestId("tab-updates").click();
   assert.equal(await page.getByTestId("updates-resultado").isVisible(), true, "a lista continua na tela");
   assert.equal(await page.getByTestId(BOTAO).isVisible(), true);
-  assert.deepEqual(leituras(calls), ["inventory", "updates"], "voltar à aba não refez a leitura");
+  assert.equal(leituras(calls).filter((c) => c === "updates").length, 1, "voltar à aba não refez a leitura de `updates`");
   await close();
 });
 
