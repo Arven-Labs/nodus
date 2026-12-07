@@ -638,6 +638,11 @@ function TerminalAction({
         </div>
       )}
       {state.status === "error" && <p data-testid={`${prefix}-acao-erro`}>{state.message}</p>}
+      {state.status === "error" && onRelease !== undefined && (
+        <button type="button" data-testid={`${buttonId}-liberar`} onClick={onRelease}>
+          liberar
+        </button>
+      )}
     </div>
   );
 }
