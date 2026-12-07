@@ -285,6 +285,7 @@ function UpdatesScreen() {
   // memória de que o terminal já foi aberto. A GUI não sabe quando o `sudo pacman -Syu` termina; se a releitura (com o `-Syu` ainda
   // rodando) devolvesse o botão habilitado, um clique abriria um segundo `-Syu`. Por isso o botão só é desmontado (e o estado volta ao
   // zero) quando uma verificação concluída não acha mais nada a atualizar; durante a releitura e depois de um erro ele continua lá.
+  // Trocar de aba não zera nada (o `App` mantém esta tela montada); só recarregar a janela.
   const [aplicavel, setAplicavel] = useState(false);
   if (state.status === "ok" && aplicavel !== hasUpdates(state.data)) setAplicavel(hasUpdates(state.data));
 
@@ -1125,7 +1126,11 @@ export default function App() {
       {tab === "inventory" && <InventoryScreen />}
       {tab === "repos" && <ReposScreen key={reposKey} onRefresh={() => setReposKey((k) => k + 1)} />}
       {tab === "dotfiles" && <DotfilesScreen key={dotfilesKey} onRefresh={() => setDotfilesKey((k) => k + 1)} />}
-      {tab === "updates" && <UpdatesScreen />}
+      {/* Montada o tempo todo e só escondida fora da aba: a trava do 2º terminal vive no estado dela, e desmontar (como as outras abas) a
+          zeraria com o `-Syu` ainda rodando. É inofensivo porque a tela é sob demanda: montar não lê nada. */}
+      <div hidden={tab !== "updates"}>
+        <UpdatesScreen />
+      </div>
       {tab === "health" && <HealthScreen key={healthKey} onRefresh={() => setHealthKey((k) => k + 1)} />}
       {tab === "workspace" && <WorkspaceScreen key={workspaceKey} onRefresh={() => setWorkspaceKey((k) => k + 1)} />}
       {tab === "history" && <HistoryScreen key={historyKey} onRefresh={() => setHistoryKey((k) => k + 1)} />}
