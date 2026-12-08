@@ -246,7 +246,8 @@ test("'Verificar de novo' troca a hora pela da nova leitura", async () => {
 });
 
 test("a hora é a do fim da leitura, não a do clique", async () => {
-  // A leitura fica presa numa promessa que o teste solta depois de mudar o relógio: nada depende de tempo real.
+  // A leitura fica presa numa promessa que o teste solta depois de mudar o relógio: nada depende de tempo real. Este teste pega "a hora do
+  // clique"; "a hora de agora no render" é pega pelos testes de voltar à aba (a hora segue 14:32 com o relógio em 15:05).
   let soltar;
   const espera = new Promise((resolve) => (soltar = resolve));
   const h = {
@@ -286,20 +287,27 @@ test("trocar de aba e voltar mantém a lista e a hora, sem ler de novo", async (
   await close();
 });
 
-test("lida num dia e vista no seguinte, a tela diz o dia", async () => {
-  const { page, close } = await openApp(browser, app, { handlers: handlers() });
-  await abrirAba(page);
-  await page.clock.setFixedTime(as1432);
-  await page.getByTestId("updates-verificar").click();
-  await page.getByTestId(LIDO_EM).waitFor();
-  assert.equal(await page.getByTestId(LIDO_EM).innerText(), "Lido às 14:32", "premissa: no mesmo dia o texto não leva a data");
-  await page.clock.setFixedTime(diaSeguinte);
-  await page.getByTestId("tab-inventory").click();
-  await page.getByTestId("system").waitFor();
-  await page.getByTestId("tab-updates").click();
-  assert.equal(await page.getByTestId(LIDO_EM).innerText(), "Lido em 08/12 às 14:32");
-  await close();
-});
+// Lida em 08/12/2026 às 14:32 e vista depois: o texto diz o dia, e o ano quando ele difere. O 2º caso tem o mesmo dia do mês (8) e outro
+// mês e ano: comparar só o dia do mês, ou só o ano, o deixaria passar como "hoje". Cada volta abre o app de novo (estado limpo).
+for (const [nome, agora, esperado] of [
+  ["no dia seguinte", diaSeguinte, "Lido em 08/12 às 14:32"],
+  ["um mês depois, no mesmo dia do mês e em outro ano", new Date(2027, 0, 8, 10, 0), "Lido em 08/12/2026 às 14:32"],
+]) {
+  test(`lida num dia e vista depois (${nome}), a tela diz o dia`, async () => {
+    const { page, close } = await openApp(browser, app, { handlers: handlers() });
+    await abrirAba(page);
+    await page.clock.setFixedTime(as1432);
+    await page.getByTestId("updates-verificar").click();
+    await page.getByTestId(LIDO_EM).waitFor();
+    assert.equal(await page.getByTestId(LIDO_EM).innerText(), "Lido às 14:32", "premissa: no mesmo dia o texto não leva a data");
+    await page.clock.setFixedTime(agora);
+    await page.getByTestId("tab-inventory").click();
+    await page.getByTestId("system").waitFor();
+    await page.getByTestId("tab-updates").click();
+    assert.equal(await page.getByTestId(LIDO_EM).innerText(), esperado);
+    await close();
+  });
+}
 
 test("se a releitura falha a lista some, e a hora com ela", async () => {
   let tentativas = 0;

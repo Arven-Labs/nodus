@@ -285,11 +285,17 @@ function useRunOnDemand<T>(command: Command, parse: (text: string) => T): { stat
   return { state, run };
 }
 
-/** Quando o texto da hora precisa dizer o dia: a aba fica montada por dias, e "Lido às 23:50" visto no dia seguinte se leria como hoje. */
+/**
+ * Quando o texto da hora precisa dizer o dia: a aba fica montada por dias, e "Lido às 23:50" visto no dia seguinte se leria como hoje.
+ * Limites conhecidos: o dia só é reavaliado quando algo renderiza (sem timer: com a aba aberta e parada na meia-noite, o texto fica como
+ * estava até a próxima renderização), e um relógio que volta (NTP) pode deixar a leitura "no futuro", o que a tela mostra como outro dia.
+ */
 function lidoEmTexto(lidoEm: Date, agora: Date): string {
   const hora = lidoEm.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
   if (lidoEm.toDateString() === agora.toDateString()) return `Lido às ${hora}`;
-  return `Lido em ${lidoEm.toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" })} às ${hora}`;
+  const mesmoAno = lidoEm.getFullYear() === agora.getFullYear();
+  const dia = lidoEm.toLocaleDateString("pt-BR", mesmoAno ? { day: "2-digit", month: "2-digit" } : { day: "2-digit", month: "2-digit", year: "numeric" });
+  return `Lido em ${dia} às ${hora}`;
 }
 
 function UpdatesScreen() {
