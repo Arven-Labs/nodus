@@ -273,7 +273,8 @@ test("trocar de aba e voltar mantém a lista e a hora, sem ler de novo", async (
   await page.getByTestId("tab-inventory").click();
   await page.getByTestId("tab-updates").click();
   assert.equal(await page.getByTestId(LIDO_EM).innerText(), `Lido às ${hora(as1432)}`, "a hora segue sendo a da leitura, não a de agora");
-  assert.deepEqual(comandos(calls), ["inventory", "updates"], "voltar à aba não pede `updates` de novo");
+  // O Inventário relê `inventory` ao voltar a ele; o que não pode acontecer é um 2º `updates` (a leitura usa a rede).
+  assert.deepEqual(comandos(calls).filter((c) => c === "updates"), ["updates"], "voltar à aba não pede `updates` de novo");
   await close();
 });
 
