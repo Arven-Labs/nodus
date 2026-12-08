@@ -56,7 +56,8 @@ async function foto(page, nome) {
  * O "Verificando… pode levar até 2 minutos." da aba Atualizações não termina em "…": ali quem sincroniza é o `waitFor` do resultado.
  */
 async function esperarCarregar(page, calls, aba, comando) {
-  await page.locator("main h1").first().waitFor({ timeout: 10_000 });
+  // `:visible`: a aba Atualizações (escondida) vem antes das de baixo no DOM, e o 1º `h1` seria o dela.
+  await page.locator("main h1:visible").first().waitFor({ timeout: 10_000 });
   await page.waitForFunction(
     () => !document.querySelector("main").innerText.split("\n").some((linha) => linha.trim().endsWith("…")),
     undefined,
