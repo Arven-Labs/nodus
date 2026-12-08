@@ -211,13 +211,14 @@ test("a aba só pede read_nodusctl: nada que escreva", async () => {
 });
 
 // A hora da leitura (P-26): a tela diz quando a lista foi lida, porque ela fica montada ao trocar de aba. O relógio da página é fixado
-// com `page.clock`; o texto esperado vem da mesma formatação aplicada no Node (o navegador e o Node rodam na mesma máquina, no mesmo
-// fuso), então o teste prova "a hora da leitura aparece", e não "o fuso está certo".
-const hora = (data) => data.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
+// com `page.clock`, e os textos esperados são literais: as datas são montadas em hora local, então "14:32" vale em qualquer fuso (o
+// teste não prova o fuso, só que a hora da leitura aparece). O `as0905` cobre a hora de um dígito ("09:05", não "9:5").
 const LIDO_EM = "updates-lido-em";
 const as1432 = new Date(2026, 11, 8, 14, 32);
 const as1440 = new Date(2026, 11, 8, 14, 40);
 const as1505 = new Date(2026, 11, 8, 15, 5);
+const as0905 = new Date(2026, 11, 8, 9, 5);
+const diaSeguinte = new Date(2026, 11, 9, 10, 0);
 
 test("depois de verificar a tela diz a hora em que a lista foi lida", async () => {
   const { page, close } = await openApp(browser, app, { handlers: handlers() });
@@ -226,7 +227,7 @@ test("depois de verificar a tela diz a hora em que a lista foi lida", async () =
   await page.clock.setFixedTime(as1432);
   await page.getByTestId("updates-verificar").click();
   await page.getByTestId(LIDO_EM).waitFor();
-  assert.equal(await page.getByTestId(LIDO_EM).innerText(), `Lido às ${hora(as1432)}`);
+  assert.equal(await page.getByTestId(LIDO_EM).innerText(), "Lido às 14:32");
   await close();
 });
 
@@ -236,19 +237,22 @@ test("'Verificar de novo' troca a hora pela da nova leitura", async () => {
   await page.clock.setFixedTime(as1432);
   await page.getByTestId("updates-verificar").click();
   await page.getByTestId(LIDO_EM).waitFor();
-  assert.equal(await page.getByTestId(LIDO_EM).innerText(), `Lido às ${hora(as1432)}`);
-  await page.clock.setFixedTime(as1505);
+  assert.equal(await page.getByTestId(LIDO_EM).innerText(), "Lido às 14:32");
+  await page.clock.setFixedTime(as0905);
   await page.getByTestId("updates-verificar").click();
-  await page.getByText(`Lido às ${hora(as1505)}`).waitFor();
-  assert.equal(await page.getByTestId(LIDO_EM).innerText(), `Lido às ${hora(as1505)}`);
+  await page.getByText("Lido às 09:05").waitFor();
+  assert.equal(await page.getByTestId(LIDO_EM).innerText(), "Lido às 09:05");
   await close();
 });
 
 test("a hora é a do fim da leitura, não a do clique", async () => {
+  // A leitura fica presa numa promessa que o teste solta depois de mudar o relógio: nada depende de tempo real.
+  let soltar;
+  const espera = new Promise((resolve) => (soltar = resolve));
   const h = {
     read_nodusctl: async ({ command }) => {
       if (command === "inventory") return inventoryText;
-      await new Promise((resolve) => setTimeout(resolve, 400));
+      await espera;
       return updatesText;
     },
   };
@@ -258,8 +262,9 @@ test("a hora é a do fim da leitura, não a do clique", async () => {
   await page.getByTestId("updates-verificar").click();
   await page.getByTestId("updates-carregando").waitFor();
   await page.clock.setFixedTime(as1440);
+  soltar();
   await page.getByTestId(LIDO_EM).waitFor();
-  assert.equal(await page.getByTestId(LIDO_EM).innerText(), `Lido às ${hora(as1440)}`);
+  assert.equal(await page.getByTestId(LIDO_EM).innerText(), "Lido às 14:40");
   await close();
 });
 
@@ -271,14 +276,32 @@ test("trocar de aba e voltar mantém a lista e a hora, sem ler de novo", async (
   await page.getByTestId(LIDO_EM).waitFor();
   await page.clock.setFixedTime(as1505);
   await page.getByTestId("tab-inventory").click();
+  await page.getByTestId("system").waitFor();
   await page.getByTestId("tab-updates").click();
-  assert.equal(await page.getByTestId(LIDO_EM).innerText(), `Lido às ${hora(as1432)}`, "a hora segue sendo a da leitura, não a de agora");
+  assert.equal(await page.getByTestId(LIDO_EM).innerText(), "Lido às 14:32", "a hora segue sendo a da leitura, não a de agora");
+  // Um `updates` pedido ao voltar chegaria depois do clique: dá um instante para ele aparecer em `calls` antes de conferir.
+  await page.waitForTimeout(300);
   // O Inventário relê `inventory` ao voltar a ele; o que não pode acontecer é um 2º `updates` (a leitura usa a rede).
   assert.deepEqual(comandos(calls).filter((c) => c === "updates"), ["updates"], "voltar à aba não pede `updates` de novo");
   await close();
 });
 
-test("se a releitura falha a hora some junto com a lista", async () => {
+test("lida num dia e vista no seguinte, a tela diz o dia", async () => {
+  const { page, close } = await openApp(browser, app, { handlers: handlers() });
+  await abrirAba(page);
+  await page.clock.setFixedTime(as1432);
+  await page.getByTestId("updates-verificar").click();
+  await page.getByTestId(LIDO_EM).waitFor();
+  assert.equal(await page.getByTestId(LIDO_EM).innerText(), "Lido às 14:32", "premissa: no mesmo dia o texto não leva a data");
+  await page.clock.setFixedTime(diaSeguinte);
+  await page.getByTestId("tab-inventory").click();
+  await page.getByTestId("system").waitFor();
+  await page.getByTestId("tab-updates").click();
+  assert.equal(await page.getByTestId(LIDO_EM).innerText(), "Lido em 08/12 às 14:32");
+  await close();
+});
+
+test("se a releitura falha a lista some, e a hora com ela", async () => {
   let tentativas = 0;
   const h = {
     read_nodusctl: ({ command }) => {

@@ -20,6 +20,13 @@ type State<T> =
   | { status: "ok"; data: T }
   | { status: "error"; kind: string; message: string };
 
+/** O estado de uma tela sob demanda: `ok` traz o instante em que a leitura TERMINOU (é quando a lista passa a existir). Dentro do estado, a hora nunca discorda da lista. */
+type RunState<T> =
+  | { status: "idle" }
+  | { status: "loading" }
+  | { status: "ok"; data: T; lidoEm: Date }
+  | { status: "error"; kind: string; message: string };
+
 /** Quantos pacotes a lista mostra de uma vez (a contagem é sempre a total). */
 const PACKAGE_LIST_LIMIT = 500;
 
@@ -257,14 +264,8 @@ function DotfilesScreen({ onRefresh }: { onRefresh: () => void }) {
 }
 
 /** Como `useLoad`, mas só roda quando a tela pede (`run`): o comando usa a rede e não deve disparar ao abrir a aba. */
-function useRunOnDemand<T>(
-  command: Command,
-  parse: (text: string) => T,
-): { state: State<T> | { status: "idle" }; lidoEm: Date | null; run: () => void } {
-  const [state, setState] = useState<State<T> | { status: "idle" }>({ status: "idle" });
-  // O instante em que a última leitura TERMINOU bem (é quando a lista passa a existir); `null` depois de um erro. Mora aqui, e não no
-  // resultado, porque o resultado é desmontado a cada releitura e este hook vive enquanto a aba existe.
-  const [lidoEm, setLidoEm] = useState<Date | null>(null);
+function useRunOnDemand<T>(command: Command, parse: (text: string) => T): { state: RunState<T>; run: () => void } {
+  const [state, setState] = useState<RunState<T>>({ status: "idle" });
   const alive = useRef(true);
   useEffect(() => {
     alive.current = true;
@@ -275,19 +276,24 @@ function useRunOnDemand<T>(
   const run = () => {
     setState({ status: "loading" });
     readNodusctl(command)
-      .then((text): State<T> => ({ status: "ok", data: parse(text) }))
+      .then((text): RunState<T> => ({ status: "ok", data: parse(text), lidoEm: new Date() }))
       .catch(toError)
       .then((next) => {
-        if (!alive.current) return;
-        setState(next);
-        setLidoEm(next.status === "ok" ? new Date() : null);
+        if (alive.current) setState(next);
       });
   };
-  return { state, lidoEm, run };
+  return { state, run };
+}
+
+/** Quando o texto da hora precisa dizer o dia: a aba fica montada por dias, e "Lido às 23:50" visto no dia seguinte se leria como hoje. */
+function lidoEmTexto(lidoEm: Date, agora: Date): string {
+  const hora = lidoEm.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
+  if (lidoEm.toDateString() === agora.toDateString()) return `Lido às ${hora}`;
+  return `Lido em ${lidoEm.toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" })} às ${hora}`;
 }
 
 function UpdatesScreen() {
-  const { state, lidoEm, run } = useRunOnDemand("updates", parseUpdates);
+  const { state, run } = useRunOnDemand("updates", parseUpdates);
   const loading = state.status === "loading";
   // O botão de atualizar fica no pai, e não dentro do resultado, de propósito: reler a lista desmonta o resultado, e com ele a
   // memória de que o terminal já foi aberto. A GUI não sabe quando o `sudo pacman -Syu` termina; se a releitura (com o `-Syu` ainda
@@ -338,17 +344,15 @@ function UpdatesScreen() {
           />
         </div>
       )}
-      {state.status === "ok" && <UpdatesResult updates={state.data} lidoEm={lidoEm} />}
+      {state.status === "ok" && <UpdatesResult updates={state.data} lidoEm={state.lidoEm} />}
     </section>
   );
 }
 
-function UpdatesResult({ updates, lidoEm }: { updates: Updates; lidoEm: Date | null }) {
+function UpdatesResult({ updates, lidoEm }: { updates: Updates; lidoEm: Date }) {
   return (
     <div data-testid="updates-resultado">
-      {lidoEm !== null && (
-        <p data-testid="updates-lido-em">{`Lido às ${lidoEm.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}`}</p>
-      )}
+      <p data-testid="updates-lido-em">{lidoEmTexto(lidoEm, new Date())}</p>
       {updates.pacmanSource === "pacman-qu" && (
         <p data-testid="updates-aviso-desatualizado">
           Pode estar desatualizado: `checkupdates` não foi encontrado, usei `pacman -Qu` (banco local).
