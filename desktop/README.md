@@ -27,6 +27,7 @@ Antes do primeiro `npm install`, rode `scripts/disk-report.sh` na raiz do worksp
 ## Testes (rodam no CI, `.github/workflows/ci-desktop.yml`)
 - `npm test`: parsing do contrato (`tests/`, fixtures inventadas).
 - `npm run build` e `npm run test:e2e`: a tela num navegador sem janela, com um backend Tauri de mentira que responde o `invoke` (`e2e/harness.mjs`); prova a tela e o que ela pede, não o Rust.
+- `e2e/capturas.mjs` (passo "Capturas das telas" do CI, depois do e2e): uma foto de cada aba e 3 estados da Atualizações (antes de verificar, lida, erro), com as mesmas fixtures e o mesmo backend de mentira, no navegador do runner. Não compara imagem: falha se uma aba não abre, não pede o comando dela, mostra erro com a fixture ou a página lança exceção, e na falha anexa `NN-FALHA.png`. Para ver: `gh run download <id do run> -R Arven-Labs/nodus -n telas -D <pasta>` (artefato por 7 dias, só dado inventado). **Não prova** o WebKitGTK do Tauri, o fuso nem o formato de hora do seu PC, nem o `nodusctl` real: isso é o `tauri dev` no PC do dono.
 - `cargo test` em `src-tauri/`: allowlist, versão e execução do binário (um script de mentira).
 
 ## Limites desta fatia
