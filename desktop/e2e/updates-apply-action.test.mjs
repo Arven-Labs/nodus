@@ -114,8 +114,19 @@ test("terminal aberto: manda confirmar lá (o `updates apply` mostra o plano e p
   assert.match(texto, /confirme a atualização/i);
   assert.match(texto, /sudo/i, "avisa que o terminal pode pedir a senha do sudo");
   assert.match(texto, /clique em verificar de novo/i, "o refresh se chama 'Verificar de novo', não 'Atualizar' (que é o botão que aplica)");
-  assert.equal(await page.getByTestId(`${BOTAO}-atualizar`).innerText(), "Verificar de novo");
+  assert.equal(await page.getByTestId("updates-verificar").innerText(), "Verificar de novo");
   assert.equal(await page.getByTestId(BOTAO).isDisabled(), true);
+  await close();
+});
+
+// O botão do topo é o único que relê a lista; o aviso de "terminal aberto" só manda clicar nele (antes, o aviso trazia um 2º botão igual).
+test("terminal aberto: há um só botão 'Verificar de novo' na tela, o do topo", async () => {
+  const { page, close } = await openApp(browser, app, { handlers: handlers() });
+  await verificar(page);
+  await page.getByTestId(BOTAO).click();
+  await page.getByTestId(`${BOTAO}-acao-ok`).waitFor();
+  assert.equal(await page.getByRole("button", { name: "Verificar de novo" }).count(), 1, "um só botão com esse nome");
+  assert.equal(await page.getByTestId(`${BOTAO}-atualizar`).count(), 0, "o aviso não traz botão de reler");
   await close();
 });
 
@@ -125,15 +136,15 @@ test("terminal aberto e a lista relida igual: o botão continua desabilitado e o
   const { page, calls, close } = await openApp(browser, app, { handlers: handlers({ readDelay: 400 }) });
   await verificar(page);
   await page.getByTestId(BOTAO).click();
-  await page.getByTestId(`${BOTAO}-atualizar`).click();
+  await page.getByTestId("updates-verificar").click();
   // Durante a releitura (lenta de propósito): o resultado velho já saiu, o botão e o aviso continuam, e o refresh não aceita 2º clique.
   await page.getByTestId("updates-carregando").waitFor();
   assert.equal(await page.getByTestId("updates-resultado").count(), 0, "a releitura em andamento tirou o resultado velho");
   assert.equal(await page.getByTestId(BOTAO).count(), 1, "o botão não some durante a releitura");
   assert.equal(await page.getByTestId(BOTAO).isDisabled(), true);
   assert.equal(await page.getByTestId(`${BOTAO}-acao-ok`).count(), 1, "o aviso de terminal aberto sobrevive à releitura");
-  assert.equal(await page.getByTestId(`${BOTAO}-atualizar`).isDisabled(), true, "o refresh fica desabilitado enquanto lê");
-  await page.getByTestId(`${BOTAO}-atualizar`).click({ force: true });
+  assert.equal(await page.getByTestId("updates-verificar").isDisabled(), true, "o 'Verificar de novo' fica desabilitado enquanto lê");
+  await page.getByTestId("updates-verificar").click({ force: true });
   await page.getByTestId("updates-resultado").waitFor();
   assert.deepEqual(leituras(calls), ["inventory", "updates", "updates"], "o clique no refresh desabilitado não fez uma 3ª leitura");
   assert.equal(await page.getByTestId(BOTAO).count(), 1);
@@ -142,7 +153,7 @@ test("terminal aberto e a lista relida igual: o botão continua desabilitado e o
   await page.getByTestId(`${BOTAO}-acao-ok`).waitFor();
   await page.getByTestId("updates-verificar").click();
   await page.getByTestId("updates-resultado").waitFor();
-  assert.equal(await page.getByTestId(BOTAO).isDisabled(), true, "o 'Verificar de novo' do topo também não destrava");
+  assert.equal(await page.getByTestId(BOTAO).isDisabled(), true, "reler de novo pelo botão do topo também não destrava");
   assert.equal(acoes(calls).length, 1, "nenhuma segunda janela");
   await close();
 });
@@ -152,13 +163,63 @@ test("a releitura falha com o terminal aberto: o erro aparece e o botão continu
   const { page, calls, close } = await openApp(browser, app, { handlers: handlers({ reads: [updatesText, erro] }) });
   await verificar(page);
   await page.getByTestId(BOTAO).click();
-  await page.getByTestId(`${BOTAO}-atualizar`).click();
+  await page.getByTestId("updates-verificar").click();
   await page.getByTestId("erro").waitFor();
   assert.match(await page.getByTestId("erro").innerText(), /demorou demais/);
   assert.equal(await page.getByTestId(BOTAO).count(), 1);
+  assert.equal(await page.getByTestId(BOTAO).isVisible(), true, "erro comum não esconde o botão: a trava fica à vista");
   assert.equal(await page.getByTestId(BOTAO).isDisabled(), true);
   assert.equal(await page.getByTestId(`${BOTAO}-acao-ok`).count(), 1);
   assert.equal(acoes(calls).length, 1);
+  await close();
+});
+
+// Só o `version_mismatch` esconde o botão (o nodusctl incompatível não deve rodar o `updates apply`), e esconde sem desmontar: o
+// terminal pode ainda estar aberto, e a trava e o aviso voltam com a próxima leitura boa.
+const incompativel = { __error: { kind: "version_mismatch", message: "nodusctl 0.2.0 não é compatível com esta interface (0.1.x)" } };
+
+test("terminal aberto e a releitura dá versão incompatível: o botão some da tela, e na leitura boa seguinte volta travado, com o aviso", async () => {
+  const { page, calls, close } = await openApp(browser, app, { handlers: handlers({ reads: [updatesText, incompativel, updatesText] }) });
+  await verificar(page);
+  await page.getByTestId(BOTAO).click();
+  await page.getByTestId(`${BOTAO}-acao-ok`).waitFor();
+  await page.getByTestId("updates-verificar").click();
+  await page.getByTestId("versao-incompativel").waitFor();
+  assert.equal(await page.getByTestId(BOTAO).isVisible(), false, "ao lado de 'Versão incompatível' não fica o botão de atualizar");
+  assert.equal(await page.getByTestId(`${BOTAO}-acao-ok`).isVisible(), false, "nem o aviso dele");
+  assert.equal(await page.getByTestId(BOTAO).count(), 1, "escondido, não desmontado: a trava está no estado dele");
+  await page.getByTestId("updates-verificar").click();
+  await page.getByTestId("updates-resultado").waitFor();
+  assert.equal(await page.getByTestId(BOTAO).isVisible(), true, "a leitura boa devolve o botão");
+  assert.equal(await page.getByTestId(BOTAO).isDisabled(), true, "o terminal pode ainda estar rodando: a trava sobreviveu");
+  assert.equal(await page.getByTestId(`${BOTAO}-acao-ok`).isVisible(), true, "e o aviso de terminal aberto");
+  assert.equal(acoes(calls).length, 1, "nenhuma segunda janela");
+  await close();
+});
+
+// O "Verificando…" (até 2 minutos) que segue um mismatch não pode devolver o botão à tela: ele voltaria habilitado se o terminal nunca
+// foi aberto, e sumiria de novo se a leitura desse mismatch outra vez.
+test("versão incompatível e uma nova leitura em andamento: o botão continua escondido durante o 'Verificando…' e depois", async () => {
+  const { page, close } = await openApp(browser, app, { handlers: handlers({ reads: [updatesText, incompativel, incompativel], readDelay: 300 }) });
+  await verificar(page);
+  await page.getByTestId("updates-verificar").click();
+  await page.getByTestId("versao-incompativel").waitFor();
+  assert.equal(await page.getByTestId(BOTAO).isVisible(), false);
+  await page.getByTestId("updates-verificar").click();
+  await page.getByTestId("updates-carregando").waitFor();
+  assert.equal(await page.getByTestId(BOTAO).isVisible(), false, "durante a releitura o botão não volta");
+  await page.getByTestId("versao-incompativel").waitFor();
+  assert.equal(await page.getByTestId(BOTAO).isVisible(), false, "a 2ª leitura também deu mismatch");
+  await close();
+});
+
+test("a 1ª leitura já dá versão incompatível: não há botão de atualizar (nada foi lido)", async () => {
+  const { page, close } = await openApp(browser, app, { handlers: handlers({ reads: [incompativel] }) });
+  await page.getByTestId("system").waitFor();
+  await page.getByTestId("tab-updates").click();
+  await page.getByTestId("updates-verificar").click();
+  await page.getByTestId("versao-incompativel").waitFor();
+  assert.equal(await page.getByTestId(BOTAO).count(), 0);
   await close();
 });
 
@@ -167,7 +228,7 @@ test("a lista esvaziou: o botão some; se aparecer atualização de novo, volta 
   const { page, calls, close } = await openApp(browser, app, { handlers: handlers({ reads }) });
   await verificar(page);
   await page.getByTestId(BOTAO).click();
-  await page.getByTestId(`${BOTAO}-atualizar`).click();
+  await page.getByTestId("updates-verificar").click();
   await page.waitForFunction(
     () => document.querySelector('[data-testid="updates-resultado"]') !== null && document.querySelectorAll('[data-testid="update-pacman"]').length === 0,
   );
@@ -295,11 +356,11 @@ test("dois cliques na mesma tarefa abrem uma janela só", async () => {
   await close();
 });
 
-test("'Verificar de novo' (o do terminal aberto) refaz a verificação e mostra a lista nova (o botão some se não sobrou nada)", async () => {
+test("'Verificar de novo' com o terminal aberto refaz a verificação e mostra a lista nova (o botão some se não sobrou nada)", async () => {
   const { page, calls, close } = await openApp(browser, app, { handlers: handlers({ reads: [updatesText, semAtualizacao([])] }) });
   await verificar(page);
   await page.getByTestId(BOTAO).click();
-  await page.getByTestId(`${BOTAO}-atualizar`).click();
+  await page.getByTestId("updates-verificar").click();
   await page.waitForFunction(
     () => document.querySelector('[data-testid="updates-resultado"]') !== null && document.querySelectorAll('[data-testid="update-pacman"]').length === 0,
   );
