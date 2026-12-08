@@ -314,7 +314,7 @@ function UpdatesScreen() {
       {/* Sem argumento da tela: o `updates apply` refaz a lista, mostra o plano e pergunta `[s/N]` no terminal; o `-Syu` e o `[Y/n]` do
           pacman também são de lá. O botão some quando a verificação seguinte não acha nada (ou fica até lá, se ela falhar, ou até o dono
           liberar); com `version_mismatch` ele só fica escondido (`hidden`) até uma leitura boa. */}
-      {aplicavel && (
+      {aplicavel && !incompativel && (
         <div hidden={incompativel}>
           <TerminalAction
             key={liberacoes}
