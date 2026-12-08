@@ -2,6 +2,14 @@
 
 Mais recente no topo.
 
+### 2026-12-08 — Sessão 94, o limite (a) do Ctrl-C (P-26) estava descrito errado (só docs)
+
+- **Sessão individual, plan mode** (o dono pediu equipe; a leitura mostrou 0 ou 1 tarefa em paralelo e ele escolheu individual). Pedido: reabrir o limite (a) do P-26 ("segurar a `Guarda` até o `history::append`").
+- **Achado (leitura do código, não medido):** o `after()` de `apply.rs` (e de `undo.rs`, `undo_flatpak.rs`) roda `pacman -Q`/`flatpak list` por `RealRunner::run`, sem proteção e no mesmo grupo de processos do terminal. Um 2º Ctrl-C os mata, `run` devolve `Failed`, o `after()` dá erro e o `?` sai antes do `append`. Segurar a `Guarda` até o `append` cobriria só a gravação. A correção completa pede a `Guarda` desde antes do `exec` mais os filhos do `after()` em grupo próprio (`process_group(0)`), com riscos a medir (stdin herdado, vale para todo `RealRunner::run`).
+- **Decisão do dono (2026-12-08):** não fazer o código; corrigir o registro. A decisão de 2026-12-02 ("fica como limite") continua valendo. Reabre com Ctrl-C duplo observado no PC.
+- **Mudou:** `PENDING.md` (P-26 (a)) e ADR 0037 (Atualização ao lado do limite). Nenhum código, nenhum teste. CI: o do PR (só docs).
+- **Não verificado:** que o Ctrl-C mata o filho do `after()` (nenhum teste); `undo.rs` e `undo_flatpak.rs` lidos só no trecho do `exec`/`append`.
+
 ### 2026-12-08 — Sessão 93, medições do P-25 e do P-26 que cabem na VM
 
 - **#544 mesclado** (2026-12-08 03:33Z). O dono pediu para eu rodar a verificação "aqui" em vez do roteiro para o PC; fiz só o que a VM permite (`cargo build -p nodus-cli --locked`, debug, 6 s; `nodusctl 0.1.0` da `main` em `65959c9`).
