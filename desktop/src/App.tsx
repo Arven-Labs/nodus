@@ -20,6 +20,13 @@ type State<T> =
   | { status: "ok"; data: T }
   | { status: "error"; kind: string; message: string };
 
+/** O estado de uma tela sob demanda: `ok` traz o instante em que a leitura TERMINOU (é quando a lista passa a existir). Dentro do estado, a hora nunca discorda da lista. */
+type RunState<T> =
+  | { status: "idle" }
+  | { status: "loading" }
+  | { status: "ok"; data: T; lidoEm: Date }
+  | { status: "error"; kind: string; message: string };
+
 /** Quantos pacotes a lista mostra de uma vez (a contagem é sempre a total). */
 const PACKAGE_LIST_LIMIT = 500;
 
@@ -257,8 +264,8 @@ function DotfilesScreen({ onRefresh }: { onRefresh: () => void }) {
 }
 
 /** Como `useLoad`, mas só roda quando a tela pede (`run`): o comando usa a rede e não deve disparar ao abrir a aba. */
-function useRunOnDemand<T>(command: Command, parse: (text: string) => T): { state: State<T> | { status: "idle" }; run: () => void } {
-  const [state, setState] = useState<State<T> | { status: "idle" }>({ status: "idle" });
+function useRunOnDemand<T>(command: Command, parse: (text: string) => T): { state: RunState<T>; run: () => void } {
+  const [state, setState] = useState<RunState<T>>({ status: "idle" });
   const alive = useRef(true);
   useEffect(() => {
     alive.current = true;
@@ -269,13 +276,26 @@ function useRunOnDemand<T>(command: Command, parse: (text: string) => T): { stat
   const run = () => {
     setState({ status: "loading" });
     readNodusctl(command)
-      .then((text): State<T> => ({ status: "ok", data: parse(text) }))
+      .then((text): RunState<T> => ({ status: "ok", data: parse(text), lidoEm: new Date() }))
       .catch(toError)
       .then((next) => {
         if (alive.current) setState(next);
       });
   };
   return { state, run };
+}
+
+/**
+ * Quando o texto da hora precisa dizer o dia: a aba fica montada por dias, e "Lido às 23:50" visto no dia seguinte se leria como hoje.
+ * Limites conhecidos: o dia só é reavaliado quando algo renderiza (sem timer: com a aba aberta e parada na meia-noite, o texto fica como
+ * estava até a próxima renderização), e um relógio que volta (NTP) pode deixar a leitura "no futuro", o que a tela mostra como outro dia.
+ */
+function lidoEmTexto(lidoEm: Date, agora: Date): string {
+  const hora = lidoEm.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
+  if (lidoEm.toDateString() === agora.toDateString()) return `Lido às ${hora}`;
+  const mesmoAno = lidoEm.getFullYear() === agora.getFullYear();
+  const dia = lidoEm.toLocaleDateString("pt-BR", mesmoAno ? { day: "2-digit", month: "2-digit" } : { day: "2-digit", month: "2-digit", year: "numeric" });
+  return `Lido em ${dia} às ${hora}`;
 }
 
 function UpdatesScreen() {
@@ -330,14 +350,15 @@ function UpdatesScreen() {
           />
         </div>
       )}
-      {state.status === "ok" && <UpdatesResult updates={state.data} />}
+      {state.status === "ok" && <UpdatesResult updates={state.data} lidoEm={state.lidoEm} />}
     </section>
   );
 }
 
-function UpdatesResult({ updates }: { updates: Updates }) {
+function UpdatesResult({ updates, lidoEm }: { updates: Updates; lidoEm: Date }) {
   return (
     <div data-testid="updates-resultado">
+      <p data-testid="updates-lido-em">{lidoEmTexto(lidoEm, new Date())}</p>
       {updates.pacmanSource === "pacman-qu" && (
         <p data-testid="updates-aviso-desatualizado">
           Pode estar desatualizado: `checkupdates` não foi encontrado, usei `pacman -Qu` (banco local).
@@ -1152,7 +1173,7 @@ export default function App() {
       {tab === "dotfiles" && <DotfilesScreen key={dotfilesKey} onRefresh={() => setDotfilesKey((k) => k + 1)} />}
       {/* Montada o tempo todo e só escondida fora da aba: a trava do 2º terminal vive no estado dela, e desmontar (como as outras abas) a
           zeraria com o `-Syu` ainda rodando. É inofensivo porque a tela é sob demanda: montar não lê nada. Custo: a lista fica como estava
-          ao voltar à aba, sem indicação de quando foi lida (a tela nunca mostrou hora), e trocar de aba deixou de destravar o botão (há o "liberar"). */}
+          ao voltar à aba (o "Lido às HH:MM" do resultado diz de quando ela é), e trocar de aba deixou de destravar o botão (há o "liberar"). */}
       <div hidden={tab !== "updates"}>
         <UpdatesScreen />
       </div>
