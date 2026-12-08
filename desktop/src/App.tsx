@@ -625,7 +625,7 @@ function TerminalAction({
             {launchedNote === undefined ? "" : ` ${launchedNote}`}
             {` Quando terminar, clique em ${refreshLabel}.`}
           </p>
-          {onRefresh !== undefined && (
+          {onRefresh !== undefined && refreshLabel === "" && (
             <button type="button" data-testid={`${prefix}-atualizar`} onClick={onRefresh}>
               {refreshLabel}
             </button>
