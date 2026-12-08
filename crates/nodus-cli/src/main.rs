@@ -51,7 +51,8 @@ fn main() -> Result<()> {
         Command::Updates { json, action } => match action {
             None => updates(json),
             Some(UpdatesAction::Apply { json: apply_json }) => {
-                updates_apply_command(json || apply_json)
+                let _ = (json, apply_json);
+                updates_apply_command(true)
             }
         },
         Command::Health { json } => health(json),
