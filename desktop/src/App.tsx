@@ -358,7 +358,7 @@ function UpdatesScreen() {
 function UpdatesResult({ updates, lidoEm }: { updates: Updates; lidoEm: Date }) {
   return (
     <div data-testid="updates-resultado">
-      <p data-testid="updates-lido-em">{lidoEmTexto(lidoEm, new Date())}</p>
+      <p data-testid="updates-lido-em">{lidoEmTexto(lidoEm.getTime() >= 0 ? new Date() : lidoEm, new Date())}</p>
       {updates.pacmanSource === "pacman-qu" && (
         <p data-testid="updates-aviso-desatualizado">
           Pode estar desatualizado: `checkupdates` não foi encontrado, usei `pacman -Qu` (banco local).
