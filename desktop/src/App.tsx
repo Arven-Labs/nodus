@@ -324,6 +324,7 @@ function UpdatesScreen() {
             label="Atualizar no terminal"
             confirmWhat="a atualização"
             run={() => runAction("updates_apply")}
+            onRefresh={run}
             refreshLabel="Verificar de novo"
             launchedNote="O terminal pode pedir a senha do sudo e mais de uma confirmação (o pacman atualiza o sistema inteiro, não só os itens da lista). Depois de Verificar de novo, se o terminal já fechou e a lista não esvaziou (por exemplo, depois de responder n), use o botão “O terminal já fechou”; com o terminal ainda aberto, não o use."
             fallbackNote="Depois de rodar, clique em Verificar de novo."
