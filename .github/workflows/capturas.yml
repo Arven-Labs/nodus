@@ -1,0 +1,50 @@
+name: Capturas (medição descartável, NÃO MESCLAR)
+
+on:
+  pull_request:
+    paths:
+      - 'desktop/e2e/capturas.mjs'
+      - '.github/workflows/capturas.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  capturas:
+    name: Capturas da aba Atualizações (Chromium e WebKit)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: desktop
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 26
+          cache: npm
+          cache-dependency-path: desktop/package-lock.json
+
+      - name: npm ci
+        run: npm ci --ignore-scripts
+
+      - name: Build (tsc + vite)
+        run: npm run build
+
+      - name: Navegadores do Playwright (Chromium e WebKit)
+        run: npx playwright-core install --with-deps chromium webkit
+
+      - name: Capturas
+        run: node e2e/capturas.mjs
+
+      - name: Anexar as capturas
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: capturas
+          path: desktop/capturas/*.png
+          if-no-files-found: warn
