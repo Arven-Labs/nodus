@@ -50,9 +50,7 @@ fn main() -> Result<()> {
         Command::Inventory { json } => inventory(json),
         Command::Updates { json, action } => match action {
             None => updates(json),
-            Some(UpdatesAction::Apply { json: apply_json }) => {
-                updates_apply_command(json || apply_json)
-            }
+            Some(UpdatesAction::Apply { json: _ }) => updates_apply_command(json),
         },
         Command::Health { json } => health(json),
         Command::Snapshot { name } => snapshot_command(name),
