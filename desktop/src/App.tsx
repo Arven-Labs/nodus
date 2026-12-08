@@ -60,10 +60,15 @@ function useLoad<T>(command: Command, parse: (text: string) => T): State<T> {
   return state;
 }
 
-function ErrorView({ kind, message, what }: { kind: string; message: string; what: string }) {
+/**
+ * `prefix`: só a tela que fica montada e escondida (Atualizações) o passa. O erro dela continua no DOM com a aba fora de vista, e sem
+ * testid próprio ele se somaria ao `erro` de outra aba (o seletor do Playwright dá violação de modo estrito).
+ */
+function ErrorView({ kind, message, what, prefix }: { kind: string; message: string; what: string; prefix?: string }) {
+  const testid = (nome: string) => (prefix ? `${prefix}-${nome}` : nome);
   if (kind === "version_mismatch") {
     return (
-      <section data-testid="versao-incompativel">
+      <section data-testid={testid("versao-incompativel")}>
         <h1>Versão incompatível</h1>
         <p>{message}</p>
         <p>Instale uma versão do nodusctl com o mesmo major.minor desta interface.</p>
@@ -71,7 +76,7 @@ function ErrorView({ kind, message, what }: { kind: string; message: string; wha
     );
   }
   return (
-    <section data-testid="erro">
+    <section data-testid={testid("erro")}>
       <h1>{`Não foi possível ler ${what}`}</h1>
       <p>{message}</p>
     </section>
@@ -330,7 +335,7 @@ function UpdatesScreen() {
       </button>
       {state.status === "idle" && <p>Consulta a rede (espelhos do pacman e Flathub). Clique em Verificar.</p>}
       {loading && <p data-testid="updates-carregando">Verificando… pode levar até 2 minutos.</p>}
-      {state.status === "error" && <ErrorView {...state} what="as atualizações" />}
+      {state.status === "error" && <ErrorView {...state} what="as atualizações" prefix="updates" />}
       {/* Sem argumento da tela: o `updates apply` refaz a lista, mostra o plano e pergunta `[s/N]` no terminal; o `-Syu` e o `[Y/n]` do
           pacman também são de lá. O botão some quando a verificação seguinte não acha nada (ou fica até lá, se ela falhar, ou até o dono
           liberar); com `version_mismatch` ele só fica escondido (`hidden`) até uma leitura boa. */}

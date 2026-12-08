@@ -164,8 +164,8 @@ test("a releitura falha com o terminal aberto: o erro aparece e o botão continu
   await verificar(page);
   await page.getByTestId(BOTAO).click();
   await page.getByTestId("updates-verificar").click();
-  await page.getByTestId("erro").waitFor();
-  assert.match(await page.getByTestId("erro").innerText(), /demorou demais/);
+  await page.getByTestId("updates-erro").waitFor();
+  assert.match(await page.getByTestId("updates-erro").innerText(), /demorou demais/);
   assert.equal(await page.getByTestId(BOTAO).count(), 1);
   assert.equal(await page.getByTestId(BOTAO).isVisible(), true, "erro comum não esconde o botão: a trava fica à vista");
   assert.equal(await page.getByTestId(BOTAO).isDisabled(), true);
@@ -184,7 +184,7 @@ test("terminal aberto e a releitura dá versão incompatível: o botão some da 
   await page.getByTestId(BOTAO).click();
   await page.getByTestId(`${BOTAO}-acao-ok`).waitFor();
   await page.getByTestId("updates-verificar").click();
-  await page.getByTestId("versao-incompativel").waitFor();
+  await page.getByTestId("updates-versao-incompativel").waitFor();
   assert.equal(await page.getByTestId(BOTAO).isVisible(), false, "ao lado de 'Versão incompatível' não fica o botão de atualizar");
   assert.equal(await page.getByTestId(`${BOTAO}-acao-ok`).isVisible(), false, "nem o aviso dele");
   assert.equal(await page.getByTestId(BOTAO).count(), 1, "escondido, não desmontado: a trava está no estado dele");
@@ -203,12 +203,12 @@ test("versão incompatível e uma nova leitura em andamento: o botão continua e
   const { page, close } = await openApp(browser, app, { handlers: handlers({ reads: [updatesText, incompativel, incompativel], readDelay: 300 }) });
   await verificar(page);
   await page.getByTestId("updates-verificar").click();
-  await page.getByTestId("versao-incompativel").waitFor();
+  await page.getByTestId("updates-versao-incompativel").waitFor();
   assert.equal(await page.getByTestId(BOTAO).isVisible(), false);
   await page.getByTestId("updates-verificar").click();
   await page.getByTestId("updates-carregando").waitFor();
   assert.equal(await page.getByTestId(BOTAO).isVisible(), false, "durante a releitura o botão não volta");
-  await page.getByTestId("versao-incompativel").waitFor();
+  await page.getByTestId("updates-versao-incompativel").waitFor();
   assert.equal(await page.getByTestId(BOTAO).isVisible(), false, "a 2ª leitura também deu mismatch");
   await close();
 });
@@ -218,7 +218,7 @@ test("a 1ª leitura já dá versão incompatível: não há botão de atualizar 
   await page.getByTestId("system").waitFor();
   await page.getByTestId("tab-updates").click();
   await page.getByTestId("updates-verificar").click();
-  await page.getByTestId("versao-incompativel").waitFor();
+  await page.getByTestId("updates-versao-incompativel").waitFor();
   assert.equal(await page.getByTestId(BOTAO).count(), 0);
   await close();
 });

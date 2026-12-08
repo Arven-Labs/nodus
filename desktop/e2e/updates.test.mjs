@@ -149,11 +149,11 @@ test("tempo esgotado aparece como erro, e dá para tentar de novo", async () => 
   const { page, errors, close } = await openApp(browser, app, { handlers: h });
   await abrirAba(page);
   await page.getByTestId("updates-verificar").click();
-  await page.getByTestId("erro").waitFor();
-  assert.match(await page.getByTestId("erro").innerText(), /120 s/);
+  await page.getByTestId("updates-erro").waitFor();
+  assert.match(await page.getByTestId("updates-erro").innerText(), /120 s/);
   await page.getByTestId("updates-verificar").click();
   await page.getByTestId("updates-resultado").waitFor();
-  assert.equal(await page.getByTestId("erro").count(), 0);
+  assert.equal(await page.getByTestId("updates-erro").count(), 0);
   assert.deepEqual(errors, []);
   await close();
 });
@@ -182,8 +182,8 @@ test("JSON inesperado: erro visível com o campo, e as outras abas continuam", a
   const { page, errors, close } = await openApp(browser, app, { handlers: handlers(JSON.stringify(quebrado)) });
   await abrirAba(page);
   await page.getByTestId("updates-verificar").click();
-  await page.getByTestId("erro").waitFor();
-  assert.match(await page.getByTestId("erro").innerText(), /pacman_source/);
+  await page.getByTestId("updates-erro").waitFor();
+  assert.match(await page.getByTestId("updates-erro").innerText(), /pacman_source/);
   await page.getByTestId("tab-inventory").click();
   await page.getByTestId("system").waitFor();
   assert.deepEqual(errors, []);
@@ -196,10 +196,53 @@ test("versão incompatível: mesma tela de bloqueio, sem lista", async () => {
   const { page, close } = await openApp(browser, app, { handlers: h });
   await abrirAba(page);
   await page.getByTestId("updates-verificar").click();
-  await page.getByTestId("versao-incompativel").waitFor();
+  await page.getByTestId("updates-versao-incompativel").waitFor();
   assert.equal(await page.getByTestId("updates-resultado").count(), 0);
   await close();
 });
+
+// A aba Atualizações fica montada e escondida (`hidden`), mas o erro dela continua no DOM: sem testid próprio, o `erro` (ou o
+// `versao-incompativel`) dela se somaria ao de outra aba e o seletor do Playwright daria violação de modo estrito. O Inventário lê bem
+// ao abrir e falha ao ser remontado, na volta.
+for (const caso of [
+  {
+    nome: "erro comum",
+    updates: { kind: "timeout", message: "o nodusctl demorou mais de 120 s e foi interrompido" },
+    inventario: { kind: "invalid_data", message: "inventário ilegível" },
+    titulo: "Não foi possível ler as atualizações",
+    outra: "erro",
+    daAba: "updates-erro",
+  },
+  {
+    nome: "versão incompatível",
+    updates: { kind: "version_mismatch", message: "nodusctl 0.2.0 não é compatível com esta interface (0.1.x)" },
+    inventario: { kind: "version_mismatch", message: "nodusctl 0.3.0 não é compatível com esta interface (0.1.x)" },
+    titulo: "Versão incompatível",
+    outra: "versao-incompativel",
+    daAba: "updates-versao-incompativel",
+  },
+]) {
+  test(`${caso.nome} em Atualizações (escondida) e em outra aba: cada um com o seu testid, sem colisão`, async () => {
+    let leiturasDoInventario = 0;
+    const h = {
+      read_nodusctl: ({ command }) => {
+        if (command === "inventory") return ++leiturasDoInventario === 1 ? inventoryText : { __error: caso.inventario };
+        return { __error: caso.updates };
+      },
+    };
+    const { page, close } = await openApp(browser, app, { handlers: h });
+    await abrirAba(page);
+    await page.getByTestId("updates-verificar").click();
+    await page.getByRole("heading", { name: caso.titulo, exact: true }).waitFor();
+    await page.getByTestId("tab-inventory").click();
+    await page.getByTestId(caso.outra).waitFor();
+    assert.ok((await page.getByTestId(caso.outra).innerText()).includes(caso.inventario.message), "é o erro do Inventário, não o de Atualizações");
+    assert.equal(await page.getByTestId(caso.outra).count(), 1, "só o da aba aberta");
+    assert.equal(await page.getByTestId(caso.daAba).count(), 1, "o de Atualizações segue no DOM, com testid próprio");
+    assert.equal(await page.getByTestId(caso.daAba).isVisible(), false, "e escondido");
+    await close();
+  });
+}
 
 test("a aba só pede read_nodusctl: nada que escreva", async () => {
   const { page, calls, close } = await openApp(browser, app, { handlers: handlers() });
@@ -324,7 +367,7 @@ test("se a releitura falha a lista some, e a hora com ela", async () => {
   await page.getByTestId("updates-verificar").click();
   await page.getByTestId(LIDO_EM).waitFor();
   await page.getByTestId("updates-verificar").click();
-  await page.getByTestId("erro").waitFor();
+  await page.getByTestId("updates-erro").waitFor();
   assert.equal(await page.getByTestId("updates-resultado").count(), 0, "premissa: a lista também sumiu");
   assert.equal(await page.getByTestId(LIDO_EM).count(), 0);
   await close();

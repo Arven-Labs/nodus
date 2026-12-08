@@ -2,6 +2,21 @@
 
 Mais recente no topo.
 
+### 2026-12-08 — Sessão 97, o erro da aba Atualizações escondida tem testid próprio (P-26 GUI B-2, #569)
+
+- **Sessão individual, plan mode.** Antes: #560 (B-1, a hora da lista) mesclado em 2026-12-08 16:20 UTC. Esta é a segunda parte do item B.
+- **Premissa medida, não herdada:** para o usuário nunca houve efeito visível (`hidden` tira o erro da tela). O dano era só de teste: com o `erro` de Atualizações (no DOM, escondido) e o de outra aba, `getByTestId("erro")` dá violação de modo estrito. Nenhum teste montava o cenário. Valor baixo, custo pequeno; o dono aprovou o plano.
+- **Mudança** (`desktop/src/App.tsx`): `ErrorView` ganha `prefix?`; só `UpdatesScreen` passa `prefix="updates"`, e os testids viram `updates-erro` e `updates-versao-incompativel`. As outras telas não mudam; nenhum texto visível mudou. Nada impõe que uma tela futura escondida passe `prefix` (limite escrito no ADR 0027:55). 13 locators renomeados em `updates.test.mjs` e `updates-apply-action.test.mjs`.
+- **Prova antes:** `7779746` (só os 2 testes novos: erro comum e versão incompatível, o Inventário lê bem ao abrir e falha na volta). CI: caíram os 2, os dois por `strict mode violation: getByTestId(...) resolved to 2 elements`, como previsto (não foi timeout). Os 13 locators renomeados são ajuste, não entram nessa contagem.
+- **Revisão: 1 leitura do `adversarial-reviewer`, nenhum crítico.** Importante: ADR 0027:55 e P-26 ainda diziam "aberto" (corrigidos no mesmo PR). Sugestões aplicadas em `6b405d3`: espera pelo título por `getByRole("heading", { exact: true })` (o `getByText` casava por substring), mensagem conferida por `includes` (sem regex com `.`). O delta (`249c445` para `6b405d3`) só mexeu em teste e doc; não voltou ao revisor.
+- **Mutações M1 a M4, base `6b405d3` (#570 a #573, fechados), todas no passo e2e:**
+  - M1 sem `prefix` em `UpdatesScreen`: 10 testes (os 2 novos + 8 de Atualizações com locator renomeado).
+  - M2 `prefix` ignorado só em `versao-incompativel`: 5 (o caso novo de versão + 4 de `version_mismatch` de Atualizações).
+  - M3 `prefix` ignorado só em `erro`: 5 (o caso novo de erro + 4 de erro de Atualizações).
+  - M4 `InventoryScreen` passa `prefix="updates"`: 5, os 2 novos **e 3 testes de `inventory.test.mjs`** que a tabela não listava (o `erro` e o `versao-incompativel` do Inventário somem; erro meu na coluna "quem mais pega", a mutação caiu mais, não menos).
+  - Nas M2 e M4 o job `Desktop Rust` ficou parado em "Dependências do Tauri 2" e cancelei o run para ler o log do frontend; as mutações só importam no e2e, então o Rust delas não rodou e não conta.
+- **Não verificado:** a janela real (`tauri dev`); nada visual mudou. O `ErrorView` com `prefix` só tem prova para a tela Atualizações.
+
 ### 2026-12-08 — Sessão 96, a aba Atualizações diz a hora em que a lista foi lida (P-26 GUI, #560)
 
 - **Sessão individual, plan mode.** Antes: #553 (B-4) mesclado em 2026-12-08. O item B da conversa tinha duas partes; esta é só a **hora da lista** (B-1). O testid `erro` repetido (B-2) fica para outro PR (outra intenção, mexe em `updates-apply-action.test.mjs`). Decisão do dono: hora fixa, sem "há N min" e sem aviso por idade da lista; e, depois da revisão, **a data entra no texto quando a leitura foi em outro dia** (escolha dele no `AskUserQuestion`).
