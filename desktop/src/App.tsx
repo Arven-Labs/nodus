@@ -335,7 +335,7 @@ function UpdatesScreen() {
       </button>
       {state.status === "idle" && <p>Consulta a rede (espelhos do pacman e Flathub). Clique em Verificar.</p>}
       {loading && <p data-testid="updates-carregando">Verificando… pode levar até 2 minutos.</p>}
-      {state.status === "error" && <ErrorView {...state} what="as atualizações" prefix="updates" />}
+      {state.status === "error" && <ErrorView {...state} what="as atualizações" />}
       {/* Sem argumento da tela: o `updates apply` refaz a lista, mostra o plano e pergunta `[s/N]` no terminal; o `-Syu` e o `[Y/n]` do
           pacman também são de lá. O botão some quando a verificação seguinte não acha nada (ou fica até lá, se ela falhar, ou até o dono
           liberar); com `version_mismatch` ele só fica escondido (`hidden`) até uma leitura boa. */}
