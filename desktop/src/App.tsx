@@ -275,8 +275,9 @@ function useRunOnDemand<T>(command: Command, parse: (text: string) => T): { stat
   }, []);
   const run = () => {
     setState({ status: "loading" });
+    const clique = new Date();
     readNodusctl(command)
-      .then((text): RunState<T> => ({ status: "ok", data: parse(text), lidoEm: new Date() }))
+      .then((text): RunState<T> => ({ status: "ok", data: parse(text), lidoEm: clique }))
       .catch(toError)
       .then((next) => {
         if (alive.current) setState(next);
