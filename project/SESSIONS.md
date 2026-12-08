@@ -2,6 +2,15 @@
 
 Mais recente no topo.
 
+### 2026-12-08 — Sessão 91, `serde_json` 1.0.157 (RUSTSEC-2026-0649 e 0650; #543)
+
+- **#533 mesclado** (2026-12-08 02:44Z), `main` em `2ddb083`, branch local apagada por `limpar-branch.sh`.
+- **Triagem (`/dependencias nodus`):** Dependabot ligado (`204`) e **0 alertas abertos**; os dois avisos só vêm do RustSec, lido pelo `cargo-deny`. `serde_json` 1.0.154 entra direto por `nodus-cli`, `nodus-core` e `desktop/src-tauri`; o patch (`>=1.0.157`) cabe no range `"1"`, então só os dois `Cargo.lock` mudam.
+- **Classificação:** 0649 (`RawValue` a partir de `Map`): `grep` de `RawValue` e `raw_value` nos `.rs` sem resultado, não alcançável pelo nosso código; dependência de terceiros que o use **não conferida**. 0650 (estouro de pilha no parsing de `Value`): há parsing em `history.rs:287`, `snapshot.rs:204` e `desktop/src-tauri/src/actions.rs:227` e `265`; **quem controla essas entradas não foi lido**, ficou "não verificado". Não mudou a decisão, porque o patch era só de lockfile.
+- **Correção:** `cargo update -p serde_json` na raiz e em `desktop/src-tauri`. No lock do desktop o `cargo update` também trocou o `syn` do `cssparser-macros` (3.0.10 para 2.0.119); revertei essa linha à mão, e o diff final são 4 linhas (`version` e `checksum`, duas vezes). `cargo metadata --locked` passa nos dois locks.
+- **CI de `a30ec66`:** os 6 checks verdes (`Rust`, `Desktop frontend`, `Desktop Rust`, `guard`, `cargo-deny`, `Desktop cargo-deny`). Sem rodada vermelha própria: o vermelho do `cargo-deny` na `main` (`2ddb083`, run `47973211322`) é a prova "antes".
+- **Não verificado:** se a 1.0.157 muda algum comportamento de parsing além do que os testes cobrem; a trilha de confiança das entradas do 0650. Não toquei em `deny.toml`, CI nem `Cargo.toml`.
+
 ### 2026-12-07 — Sessão 90, a trava do 2º terminal sobrevive à troca de aba (P-26 GUI; #533, mutações #534 a #542)
 
 - **Sessão individual, plan mode** (o dono escolheu "GUI" no P-26). **#526 já estava `MERGED`** (2026-12-02 20:08Z) quando a sessão abriu; o registro da Sessão 89 dizia "aguardando merge". Decisões do dono: manter só a aba Atualizações montada e escondida (`<div hidden>`) em vez de subir o estado para o `App`; os 2 cosméticos do P-26 (botão "Verificar de novo" duplicado, botão depois de `version_mismatch`) ficam fora; e, depois da 1ª revisão, o botão **"O terminal já fechou: liberar o botão Atualizar no terminal"**.
