@@ -257,8 +257,14 @@ function DotfilesScreen({ onRefresh }: { onRefresh: () => void }) {
 }
 
 /** Como `useLoad`, mas só roda quando a tela pede (`run`): o comando usa a rede e não deve disparar ao abrir a aba. */
-function useRunOnDemand<T>(command: Command, parse: (text: string) => T): { state: State<T> | { status: "idle" }; run: () => void } {
+function useRunOnDemand<T>(
+  command: Command,
+  parse: (text: string) => T,
+): { state: State<T> | { status: "idle" }; lidoEm: Date | null; run: () => void } {
   const [state, setState] = useState<State<T> | { status: "idle" }>({ status: "idle" });
+  // O instante em que a última leitura TERMINOU bem (é quando a lista passa a existir); `null` depois de um erro. Mora aqui, e não no
+  // resultado, porque o resultado é desmontado a cada releitura e este hook vive enquanto a aba existe.
+  const [lidoEm, setLidoEm] = useState<Date | null>(null);
   const alive = useRef(true);
   useEffect(() => {
     alive.current = true;
@@ -272,14 +278,16 @@ function useRunOnDemand<T>(command: Command, parse: (text: string) => T): { stat
       .then((text): State<T> => ({ status: "ok", data: parse(text) }))
       .catch(toError)
       .then((next) => {
-        if (alive.current) setState(next);
+        if (!alive.current) return;
+        setState(next);
+        setLidoEm(next.status === "ok" ? new Date() : null);
       });
   };
-  return { state, run };
+  return { state, lidoEm, run };
 }
 
 function UpdatesScreen() {
-  const { state, run } = useRunOnDemand("updates", parseUpdates);
+  const { state, lidoEm, run } = useRunOnDemand("updates", parseUpdates);
   const loading = state.status === "loading";
   // O botão de atualizar fica no pai, e não dentro do resultado, de propósito: reler a lista desmonta o resultado, e com ele a
   // memória de que o terminal já foi aberto. A GUI não sabe quando o `sudo pacman -Syu` termina; se a releitura (com o `-Syu` ainda
@@ -330,14 +338,17 @@ function UpdatesScreen() {
           />
         </div>
       )}
-      {state.status === "ok" && <UpdatesResult updates={state.data} />}
+      {state.status === "ok" && <UpdatesResult updates={state.data} lidoEm={lidoEm} />}
     </section>
   );
 }
 
-function UpdatesResult({ updates }: { updates: Updates }) {
+function UpdatesResult({ updates, lidoEm }: { updates: Updates; lidoEm: Date | null }) {
   return (
     <div data-testid="updates-resultado">
+      {lidoEm !== null && (
+        <p data-testid="updates-lido-em">{`Lido às ${lidoEm.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}`}</p>
+      )}
       {updates.pacmanSource === "pacman-qu" && (
         <p data-testid="updates-aviso-desatualizado">
           Pode estar desatualizado: `checkupdates` não foi encontrado, usei `pacman -Qu` (banco local).
@@ -1152,7 +1163,7 @@ export default function App() {
       {tab === "dotfiles" && <DotfilesScreen key={dotfilesKey} onRefresh={() => setDotfilesKey((k) => k + 1)} />}
       {/* Montada o tempo todo e só escondida fora da aba: a trava do 2º terminal vive no estado dela, e desmontar (como as outras abas) a
           zeraria com o `-Syu` ainda rodando. É inofensivo porque a tela é sob demanda: montar não lê nada. Custo: a lista fica como estava
-          ao voltar à aba, sem indicação de quando foi lida (a tela nunca mostrou hora), e trocar de aba deixou de destravar o botão (há o "liberar"). */}
+          ao voltar à aba (o "Lido às HH:MM" do resultado diz de quando ela é), e trocar de aba deixou de destravar o botão (há o "liberar"). */}
       <div hidden={tab !== "updates"}>
         <UpdatesScreen />
       </div>
