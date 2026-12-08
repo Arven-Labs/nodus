@@ -284,7 +284,8 @@ function UpdatesScreen() {
   // O botão de atualizar fica no pai, e não dentro do resultado, de propósito: reler a lista desmonta o resultado, e com ele a
   // memória de que o terminal já foi aberto. A GUI não sabe quando o `sudo pacman -Syu` termina; se a releitura (com o `-Syu` ainda
   // rodando) devolvesse o botão habilitado, um clique abriria um segundo `-Syu`. Por isso o botão só é desmontado (e o estado volta ao
-  // zero) quando uma verificação concluída não acha mais nada a atualizar; durante a releitura e depois de um erro ele continua lá.
+  // zero) quando uma verificação concluída não acha mais nada a atualizar; durante a releitura e depois de um erro ele continua lá
+  // (só o `version_mismatch` o esconde da tela, sem desmontar: ver `incompativel`).
   // Trocar de aba não zera nada (o `App` mantém esta tela montada), então o destravamento é do dono: "liberar" remonta o botão (outra
   // `key`) quando ele sabe que o terminal já fechou, por exemplo depois de responder `n` e a lista não esvaziar. Recarregar a janela
   // também zera (não verificado). O único "Verificar de novo" é o do topo: o aviso de terminal aberto só manda clicar nele.
@@ -293,7 +294,13 @@ function UpdatesScreen() {
   if (state.status === "ok" && aplicavel !== hasUpdates(state.data)) setAplicavel(hasUpdates(state.data));
   // Com o `nodusctl` incompatível o botão não deve ficar ao lado do bloqueio, mas é escondido, não desmontado: o terminal pode ainda estar
   // aberto, e a trava (estado do botão) volta com a próxima leitura boa. Outro erro (timeout) não esconde: a trava fica à vista.
-  const incompativel = state.status === "error" && state.kind === "version_mismatch";
+  // Vale a última leitura concluída (como `aplicavel`), não o estado de agora: durante o "Verificando…" que segue um mismatch o botão
+  // continua escondido, em vez de piscar de volta, habilitado se o terminal nunca foi aberto.
+  const [incompativel, setIncompativel] = useState(false);
+  if (state.status === "ok" || state.status === "error") {
+    const agora = state.status === "error" && state.kind === "version_mismatch";
+    if (incompativel !== agora) setIncompativel(agora);
+  }
 
   return (
     <section>
@@ -305,7 +312,8 @@ function UpdatesScreen() {
       {loading && <p data-testid="updates-carregando">Verificando… pode levar até 2 minutos.</p>}
       {state.status === "error" && <ErrorView {...state} what="as atualizações" />}
       {/* Sem argumento da tela: o `updates apply` refaz a lista, mostra o plano e pergunta `[s/N]` no terminal; o `-Syu` e o `[Y/n]` do
-          pacman também são de lá. O botão some quando a verificação seguinte não acha nada (ou fica até lá, se ela falhar, ou até o dono liberar). */}
+          pacman também são de lá. O botão some quando a verificação seguinte não acha nada (ou fica até lá, se ela falhar, ou até o dono
+          liberar); com `version_mismatch` ele só fica escondido (`hidden`) até uma leitura boa. */}
       {aplicavel && (
         <div hidden={incompativel}>
           <TerminalAction

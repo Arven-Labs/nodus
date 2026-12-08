@@ -143,7 +143,7 @@ test("terminal aberto e a lista relida igual: o botão continua desabilitado e o
   assert.equal(await page.getByTestId(BOTAO).count(), 1, "o botão não some durante a releitura");
   assert.equal(await page.getByTestId(BOTAO).isDisabled(), true);
   assert.equal(await page.getByTestId(`${BOTAO}-acao-ok`).count(), 1, "o aviso de terminal aberto sobrevive à releitura");
-  assert.equal(await page.getByTestId("updates-verificar").isDisabled(), true, "o refresh fica desabilitado enquanto lê");
+  assert.equal(await page.getByTestId("updates-verificar").isDisabled(), true, "o 'Verificar de novo' fica desabilitado enquanto lê");
   await page.getByTestId("updates-verificar").click({ force: true });
   await page.getByTestId("updates-resultado").waitFor();
   assert.deepEqual(leituras(calls), ["inventory", "updates", "updates"], "o clique no refresh desabilitado não fez uma 3ª leitura");
@@ -153,7 +153,7 @@ test("terminal aberto e a lista relida igual: o botão continua desabilitado e o
   await page.getByTestId(`${BOTAO}-acao-ok`).waitFor();
   await page.getByTestId("updates-verificar").click();
   await page.getByTestId("updates-resultado").waitFor();
-  assert.equal(await page.getByTestId(BOTAO).isDisabled(), true, "o 'Verificar de novo' do topo também não destrava");
+  assert.equal(await page.getByTestId(BOTAO).isDisabled(), true, "reler de novo pelo botão do topo também não destrava");
   assert.equal(acoes(calls).length, 1, "nenhuma segunda janela");
   await close();
 });
@@ -194,6 +194,22 @@ test("terminal aberto e a releitura dá versão incompatível: o botão some da 
   assert.equal(await page.getByTestId(BOTAO).isDisabled(), true, "o terminal pode ainda estar rodando: a trava sobreviveu");
   assert.equal(await page.getByTestId(`${BOTAO}-acao-ok`).isVisible(), true, "e o aviso de terminal aberto");
   assert.equal(acoes(calls).length, 1, "nenhuma segunda janela");
+  await close();
+});
+
+// O "Verificando…" (até 2 minutos) que segue um mismatch não pode devolver o botão à tela: ele voltaria habilitado se o terminal nunca
+// foi aberto, e sumiria de novo se a leitura desse mismatch outra vez.
+test("versão incompatível e uma nova leitura em andamento: o botão continua escondido durante o 'Verificando…' e depois", async () => {
+  const { page, close } = await openApp(browser, app, { handlers: handlers({ reads: [updatesText, incompativel, incompativel], readDelay: 300 }) });
+  await verificar(page);
+  await page.getByTestId("updates-verificar").click();
+  await page.getByTestId("versao-incompativel").waitFor();
+  assert.equal(await page.getByTestId(BOTAO).isVisible(), false);
+  await page.getByTestId("updates-verificar").click();
+  await page.getByTestId("updates-carregando").waitFor();
+  assert.equal(await page.getByTestId(BOTAO).isVisible(), false, "durante a releitura o botão não volta");
+  await page.getByTestId("versao-incompativel").waitFor();
+  assert.equal(await page.getByTestId(BOTAO).isVisible(), false, "a 2ª leitura também deu mismatch");
   await close();
 });
 
@@ -340,7 +356,7 @@ test("dois cliques na mesma tarefa abrem uma janela só", async () => {
   await close();
 });
 
-test("'Verificar de novo' (o do terminal aberto) refaz a verificação e mostra a lista nova (o botão some se não sobrou nada)", async () => {
+test("'Verificar de novo' com o terminal aberto refaz a verificação e mostra a lista nova (o botão some se não sobrou nada)", async () => {
   const { page, calls, close } = await openApp(browser, app, { handlers: handlers({ reads: [updatesText, semAtualizacao([])] }) });
   await verificar(page);
   await page.getByTestId(BOTAO).click();
