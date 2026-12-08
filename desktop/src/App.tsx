@@ -88,7 +88,7 @@ function InventoryScreen() {
   const [showPackages, setShowPackages] = useState(false);
 
   if (state.status === "loading") return <p>Lendo o inventário…</p>;
-  if (state.status === "error") return <ErrorView {...state} what="o inventário" />;
+  if (state.status === "error") return <ErrorView {...state} what="o inventário" prefix="updates" />;
 
   const { system, hardware, packages, flatpakApps } = state.data;
   return (
