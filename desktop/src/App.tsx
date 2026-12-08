@@ -315,7 +315,7 @@ function UpdatesScreen() {
           pacman também são de lá. O botão some quando a verificação seguinte não acha nada (ou fica até lá, se ela falhar, ou até o dono
           liberar); com `version_mismatch` ele só fica escondido (`hidden`) até uma leitura boa. */}
       {aplicavel && (
-        <div hidden={incompativel}>
+        <div hidden={incompativel && false}>
           <TerminalAction
             key={liberacoes}
             onRelease={() => setLiberacoes((n) => n + 1)}
