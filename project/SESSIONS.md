@@ -2,6 +2,16 @@
 
 Mais recente no topo.
 
+### 2026-12-08 — Sessão 92, os 2 cosméticos do P-26 na aba Atualizações (#544, mutações #545 a #550)
+
+- **Sessão individual, plan mode.** Antes: #533 (trava entre abas) e #543 (`serde_json` 1.0.157, `cargo-deny` verde) mesclados em 2026-12-08. Decisões do dono: ficar só com o "Verificar de novo" do topo; esconder o botão no `version_mismatch` sem desmontar (`<div hidden>`).
+- **Mudança:** `TerminalAction` ganhou `onRefresh` opcional (sem ele o aviso não traz o botão; `refreshDisabled` saiu, só a aba Atualizações o usava); `UpdatesScreen` não passa `onRefresh` e põe o `TerminalAction` em `<div hidden={incompativel}>`. 3 testes novos e 7 cliques em `updates-aplicar-atualizar` trocados por `updates-verificar`.
+- **Prova antes:** `522c8d5` (só os testes), `CI Desktop`: no passo e2e caíram exatamente os 2 testes previstos ("há um só botão 'Verificar de novo'…" e "a releitura dá versão incompatível…"); o resto passou, e os outros 5 checks ficaram verdes.
+- **Revisão:** 1 leitura do `adversarial-reviewer` (sem crítico). **Importante aplicado:** `incompativel` valia só o estado de agora, então durante o "Verificando…" depois de um mismatch o botão voltava à tela (habilitado, se o terminal nunca foi aberto); passou a valer a última leitura concluída (`180974e`, com o teste "versão incompatível e uma nova leitura em andamento…"). Também corrigidos: comentários do `App.tsx`, títulos de testes, ADR 0027:55 (limite 3 e o "Verificar de novo") e P-26. **Não aplicados (sugestões):** `onRefresh` opcional deixa uma tela futura esquecer a prop e ficar com "clique em Atualizar" sem botão; o texto do aviso não diz que o botão está "no topo". O delta `180974e` mexe em lógica, não em texto, e **não voltou ao revisor**.
+- **Mutações M1 a M6, base `180974e`, todas no passo e2e do `CI Desktop`, nenhuma sobreviveu:** M1 sem `hidden` → "a releitura dá versão incompatível…" e "versão incompatível e uma nova leitura em andamento…" (previ só o 1º); M2 qualquer erro esconde → "a releitura falha com o terminal aberto…"; M3 desmonta no mismatch → "a releitura dá versão incompatível…"; M4 `onRefresh={run}` de volta → "há um só botão 'Verificar de novo'…"; M5 `TerminalAction` sem o botão de reler → 11 testes das outras telas ("'Atualizar' relê o workspace/os dotfiles/o histórico/…"); M6 `incompativel` atualizado também em `loading` → "versão incompatível e uma nova leitura em andamento…". Lidos por `pull_request`, sem sobrevivente a confirmar por `workflow_dispatch`.
+- **Teste de caracterização (sem rodada vermelha):** "a 1ª leitura já dá versão incompatível: não há botão" passa sobre qualquer código (`aplicavel` já é falso); a asserção `isVisible` nova do erro comum é provada só pela M2. O teste do `loading` (M6) não teve rodada vermelha própria: nasceu junto do conserto do revisor.
+- **Não verificado:** a janela real (`tauri dev`, webview) com `hidden`; leitor de tela; as verificações no PC do P-26 (`updates apply` real, `db.lck`).
+
 ### 2026-12-08 — Sessão 91, `serde_json` 1.0.157 (RUSTSEC-2026-0649 e 0650; #543)
 
 - **#533 mesclado** (2026-12-08 02:44Z), `main` em `2ddb083`, branch local apagada por `limpar-branch.sh`.
