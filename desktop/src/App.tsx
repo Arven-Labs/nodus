@@ -68,7 +68,7 @@ function ErrorView({ kind, message, what, prefix }: { kind: string; message: str
   const testid = (nome: string) => (prefix ? `${prefix}-${nome}` : nome);
   if (kind === "version_mismatch") {
     return (
-      <section data-testid={testid("versao-incompativel")}>
+      <section data-testid="versao-incompativel">
         <h1>Versão incompatível</h1>
         <p>{message}</p>
         <p>Instale uma versão do nodusctl com o mesmo major.minor desta interface.</p>
