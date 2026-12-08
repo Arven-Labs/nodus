@@ -138,6 +138,7 @@ test("terminal aberto e a lista relida igual: o botão continua desabilitado e o
   assert.deepEqual(leituras(calls), ["inventory", "updates", "updates"], "o clique no refresh desabilitado não fez uma 3ª leitura");
   assert.equal(await page.getByTestId(BOTAO).count(), 1);
   assert.equal(await page.getByTestId(BOTAO).isDisabled(), true, "o terminal pode ainda estar rodando");
+  assert.equal(await page.getByTestId(`${BOTAO}-liberar`).count(), 1, "depois de Verificar de novo com a mesma lista, a saída continua lá");
   await page.getByTestId(`${BOTAO}-acao-ok`).waitFor();
   await page.getByTestId("updates-verificar").click();
   await page.getByTestId("updates-resultado").waitFor();
@@ -179,12 +180,87 @@ test("a lista esvaziou: o botão some; se aparecer atualização de novo, volta 
   await close();
 });
 
+// A trava do 2º terminal mora no estado da aba Atualizações. Trocar de aba não pode zerá-la: o `-Syu` pode ainda estar rodando
+// (a GUI não sabe quando termina), e um botão habilitado ao voltar abriria outro. A saída é o botão "liberar" (teste abaixo); recarregar a
+// janela também zera (ADR 0027, limites da trava; não verificado).
+test("terminal aberto e troca de aba: ao voltar o botão continua desabilitado e o aviso continua na tela", async () => {
+  const { page, calls, close } = await openApp(browser, app, { handlers: handlers() });
+  await verificar(page);
+  await page.getByTestId(BOTAO).click();
+  await page.getByTestId(`${BOTAO}-acao-ok`).waitFor();
+  await page.getByTestId("tab-inventory").click();
+  await page.getByTestId("tab-updates").click();
+  assert.equal(await page.getByTestId(BOTAO).count(), 1, "o botão não foi desmontado pela troca de aba");
+  assert.equal(await page.getByTestId(BOTAO).isDisabled(), true, "o terminal pode ainda estar rodando");
+  assert.equal(await page.getByTestId(`${BOTAO}-acao-ok`).isVisible(), true, "o aviso de terminal aberto sobrevive à troca de aba");
+  await page.getByTestId(BOTAO).click({ force: true });
+  await page.getByTestId(BOTAO).dblclick({ force: true });
+  assert.equal(acoes(calls).length, 1, "clicar no botão travado depois de voltar não abre outra janela");
+  await close();
+});
+
+// A troca de aba deixou de destravar. A saída de quem abriu o terminal e respondeu `n` (a lista não esvazia) é o botão "liberar":
+// só existe com o terminal aberto, zera a trava da aba e NÃO abre terminal nem lê nada.
+test("liberar: só aparece com o terminal aberto, destrava o botão sem abrir janela nem reler, e dá para aplicar de novo", async () => {
+  const LIBERAR = `${BOTAO}-liberar`;
+  const { page, calls, close } = await openApp(browser, app, { handlers: handlers() });
+  await verificar(page);
+  assert.equal(await page.getByTestId(LIBERAR).count(), 0, "antes de abrir o terminal não há o que liberar");
+  await page.getByTestId(BOTAO).click();
+  await page.getByTestId(`${BOTAO}-acao-ok`).waitFor();
+  assert.equal(await page.getByTestId(LIBERAR).count(), 1, "com o terminal aberto há a saída");
+  assert.match(await page.getByTestId(LIBERAR).innerText(), /terminal já fechou.*liberar o botão atualizar no terminal/i, "diz o que se libera");
+  assert.match(
+    await page.getByTestId(`${BOTAO}-acao-ok`).innerText(),
+    /depois de verificar de novo.*use o botão .O terminal já fechou.*ainda aberto, não o use/is,
+    "o aviso diz quando usar a saída e quando não",
+  );
+  await page.getByTestId(LIBERAR).click();
+  assert.equal(await page.getByTestId(BOTAO).count(), 1, "a lista não mudou: o botão continua na tela");
+  assert.equal(await page.getByTestId(BOTAO).isDisabled(), false, "liberado");
+  assert.equal(await page.getByTestId(`${BOTAO}-acao-ok`).count(), 0, "o aviso do terminal anterior some");
+  assert.equal(await page.getByTestId(LIBERAR).count(), 0, "sem terminal aberto, sem saída");
+  assert.equal(acoes(calls).length, 1, "liberar não abre terminal");
+  assert.deepEqual(leituras(calls), ["inventory", "updates"], "liberar não relê nada");
+  await page.getByTestId(BOTAO).click();
+  await page.getByTestId(`${BOTAO}-acao-ok`).waitFor();
+  assert.equal(acoes(calls).length, 2, "depois de liberar, aplicar de novo abre outra janela");
+  assert.equal(await page.getByTestId(BOTAO).isDisabled(), true, "e a trava volta");
+  await close();
+});
+
+test("verificação feita e troca de aba: ao voltar a lista continua e nada é lido de novo", async () => {
+  const { page, calls, close } = await openApp(browser, app, { handlers: handlers() });
+  await verificar(page);
+  await page.getByTestId("tab-inventory").click();
+  await page.getByTestId("tab-updates").click();
+  assert.equal(await page.getByTestId("updates-resultado").isVisible(), true, "a lista continua na tela");
+  assert.equal(await page.getByTestId(BOTAO).isVisible(), true);
+  assert.equal(leituras(calls).filter((c) => c === "updates").length, 1, "voltar à aba não refez a leitura de `updates`");
+  await close();
+});
+
+// Manter a aba montada (escondida) só é inofensivo porque ela é sob demanda: nada de rede ao abrir o app, e nada dela aparece nas outras abas.
+test("fora da aba Atualizações nada dela aparece, e abrir o app não lê `updates`", async () => {
+  const { page, calls, close } = await openApp(browser, app, { handlers: handlers() });
+  await page.getByTestId("system").waitFor();
+  assert.equal(await page.getByTestId("updates-verificar").isVisible(), false, "a aba escondida não aparece no Inventário");
+  assert.deepEqual(leituras(calls), ["inventory"], "abrir o app não consulta a rede de atualizações");
+  await page.getByTestId("tab-updates").click();
+  assert.equal(await page.getByTestId("updates-verificar").isVisible(), true);
+  await page.getByTestId("tab-inventory").click();
+  assert.equal(await page.getByTestId("updates-verificar").isVisible(), false, "ao sair da aba, ela volta a ficar escondida");
+  assert.equal(leituras(calls).includes("updates"), false, "entrar e sair da aba não lê `updates`: só o botão Verificar lê");
+  await close();
+});
+
 test("sem terminal: o texto manda verificar de novo depois de colar o comando", async () => {
   const { page, close } = await openApp(browser, app, { handlers: handlers({ action: { launched: false, command: "nodusctl updates apply" } }) });
   await verificar(page);
   await page.getByTestId(BOTAO).click();
   await page.getByTestId(`${BOTAO}-sem-terminal`).waitFor();
   assert.match(await page.getByTestId(`${BOTAO}-sem-terminal`).innerText(), /verificar de novo/i);
+  assert.equal(await page.getByTestId(`${BOTAO}-liberar`).count(), 0, "sem terminal aberto não há o que liberar (o botão nem está travado)");
   await close();
 });
 
@@ -252,6 +328,7 @@ test("erro do backend aparece com a mensagem dele, e o botão volta a poder ser 
   await page.getByTestId(BOTAO).click();
   await page.getByTestId(`${BOTAO}-acao-erro`).waitFor();
   assert.match(await page.getByTestId(`${BOTAO}-acao-erro`).innerText(), /outra versão/);
+  assert.equal(await page.getByTestId(`${BOTAO}-liberar`).count(), 0, "depois de um erro o botão não está travado: nada a liberar");
   assert.equal(await page.getByTestId(BOTAO).isDisabled(), false);
   assert.equal(await page.getByTestId("updates-resultado").count(), 1, "a lista continua na tela");
   assert.deepEqual(errors, []);
