@@ -2,6 +2,13 @@
 
 Mais recente no topo.
 
+### 2026-12-08 — Sessão 93, medições do P-25 e do P-26 que cabem na VM
+
+- **#544 mesclado** (2026-12-08 03:33Z). O dono pediu para eu rodar a verificação "aqui" em vez do roteiro para o PC; fiz só o que a VM permite (`cargo build -p nodus-cli --locked`, debug, 6 s; `nodusctl 0.1.0` da `main` em `65959c9`).
+- **Medido:** `nodusctl health` leva 0,23 s (checkupdates e Flatpak sem pendência; 11 locais não varridos por falta de permissão); `updates apply --json` devolve `pacman: []` e `flatpak: []`, e `updates apply < /dev/null` imprime "Nada a atualizar" com código 0; o `--help` diz que o comando **não grava no histórico** (ADR 0037); `flatpak remotes` e `flatpak list` saem vazios (sem remote nem app: o escopo do `flatpak update`, decisão 4, **segue não medido**); `sudo -V` sem root só mostra a versão (1.9.17p2), então o item "secure path" do P-26 **não foi medido** e o comando do registro estava errado.
+- **Não deu para medir aqui (precisa de root com senha, de atualização pendente ou de janela):** o `[s/N]` do nodus e o `[Y/n]` do pacman respondendo `n` (a máquina está em dia, então o `updates apply` nem pergunta); o código de saída do pacman; o `db.lck` barrar um 2º `-Syu`; a janela real (`tauri dev`); recarregar a janela; o `konsole`. O roteiro com os passos está só no scratchpad da sessão, não no repo.
+- Nada de código mudou.
+
 ### 2026-12-08 — Sessão 92, os 2 cosméticos do P-26 na aba Atualizações (#544, mutações #545 a #550)
 
 - **Sessão individual, plan mode.** Antes: #533 (trava entre abas) e #543 (`serde_json` 1.0.157, `cargo-deny` verde) mesclados em 2026-12-08. Decisões do dono: ficar só com o "Verificar de novo" do topo; esconder o botão no `version_mismatch` sem desmontar (`<div hidden>`).
