@@ -32,7 +32,7 @@ const ABAS = [
 let falhar = false; // liga na foto do erro da aba Atualizações
 const handlers = {
   read_nodusctl: ({ command }) => {
-    if (command === "updates" && falhar) {
+    if (command === "health" || (command === "updates" && falhar)) {
       return { __error: { kind: "timeout", message: "o nodusctl demorou mais de 120 s e foi interrompido" } };
     }
     return fixture(command);
