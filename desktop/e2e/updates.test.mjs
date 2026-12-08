@@ -149,11 +149,11 @@ test("tempo esgotado aparece como erro, e dá para tentar de novo", async () => 
   const { page, errors, close } = await openApp(browser, app, { handlers: h });
   await abrirAba(page);
   await page.getByTestId("updates-verificar").click();
-  await page.getByTestId("erro").waitFor();
-  assert.match(await page.getByTestId("erro").innerText(), /120 s/);
+  await page.getByTestId("updates-erro").waitFor();
+  assert.match(await page.getByTestId("updates-erro").innerText(), /120 s/);
   await page.getByTestId("updates-verificar").click();
   await page.getByTestId("updates-resultado").waitFor();
-  assert.equal(await page.getByTestId("erro").count(), 0);
+  assert.equal(await page.getByTestId("updates-erro").count(), 0);
   assert.deepEqual(errors, []);
   await close();
 });
@@ -182,8 +182,8 @@ test("JSON inesperado: erro visível com o campo, e as outras abas continuam", a
   const { page, errors, close } = await openApp(browser, app, { handlers: handlers(JSON.stringify(quebrado)) });
   await abrirAba(page);
   await page.getByTestId("updates-verificar").click();
-  await page.getByTestId("erro").waitFor();
-  assert.match(await page.getByTestId("erro").innerText(), /pacman_source/);
+  await page.getByTestId("updates-erro").waitFor();
+  assert.match(await page.getByTestId("updates-erro").innerText(), /pacman_source/);
   await page.getByTestId("tab-inventory").click();
   await page.getByTestId("system").waitFor();
   assert.deepEqual(errors, []);
@@ -196,7 +196,7 @@ test("versão incompatível: mesma tela de bloqueio, sem lista", async () => {
   const { page, close } = await openApp(browser, app, { handlers: h });
   await abrirAba(page);
   await page.getByTestId("updates-verificar").click();
-  await page.getByTestId("versao-incompativel").waitFor();
+  await page.getByTestId("updates-versao-incompativel").waitFor();
   assert.equal(await page.getByTestId("updates-resultado").count(), 0);
   await close();
 });
@@ -367,7 +367,7 @@ test("se a releitura falha a lista some, e a hora com ela", async () => {
   await page.getByTestId("updates-verificar").click();
   await page.getByTestId(LIDO_EM).waitFor();
   await page.getByTestId("updates-verificar").click();
-  await page.getByTestId("erro").waitFor();
+  await page.getByTestId("updates-erro").waitFor();
   assert.equal(await page.getByTestId("updates-resultado").count(), 0, "premissa: a lista também sumiu");
   assert.equal(await page.getByTestId(LIDO_EM).count(), 0);
   await close();
