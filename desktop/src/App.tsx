@@ -291,7 +291,7 @@ function useRunOnDemand<T>(command: Command, parse: (text: string) => T): { stat
  * estava até a próxima renderização), e um relógio que volta (NTP) pode deixar a leitura "no futuro", o que a tela mostra como outro dia.
  */
 function lidoEmTexto(lidoEm: Date, agora: Date): string {
-  const hora = lidoEm.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
+  const hora = lidoEm.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
   if (lidoEm.toDateString() === agora.toDateString()) return `Lido às ${hora}`;
   const mesmoAno = lidoEm.getFullYear() === agora.getFullYear();
   const dia = lidoEm.toLocaleDateString("pt-BR", mesmoAno ? { day: "2-digit", month: "2-digit" } : { day: "2-digit", month: "2-digit", year: "numeric" });
