@@ -76,7 +76,7 @@ function ErrorView({ kind, message, what, prefix }: { kind: string; message: str
     );
   }
   return (
-    <section data-testid={testid("erro")}>
+    <section data-testid="erro">
       <h1>{`Não foi possível ler ${what}`}</h1>
       <p>{message}</p>
     </section>
