@@ -233,10 +233,10 @@ for (const caso of [
     const { page, close } = await openApp(browser, app, { handlers: h });
     await abrirAba(page);
     await page.getByTestId("updates-verificar").click();
-    await page.getByText(caso.titulo).waitFor();
+    await page.getByRole("heading", { name: caso.titulo, exact: true }).waitFor();
     await page.getByTestId("tab-inventory").click();
     await page.getByTestId(caso.outra).waitFor();
-    assert.match(await page.getByTestId(caso.outra).innerText(), new RegExp(caso.inventario.message.slice(0, 12)));
+    assert.ok((await page.getByTestId(caso.outra).innerText()).includes(caso.inventario.message), "é o erro do Inventário, não o de Atualizações");
     assert.equal(await page.getByTestId(caso.outra).count(), 1, "só o da aba aberta");
     assert.equal(await page.getByTestId(caso.daAba).count(), 1, "o de Atualizações segue no DOM, com testid próprio");
     assert.equal(await page.getByTestId(caso.daAba).isVisible(), false, "e escondido");
