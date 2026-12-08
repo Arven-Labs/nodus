@@ -2,6 +2,16 @@
 
 Mais recente no topo.
 
+### 2026-12-08 — Sessão 95, o `--json` do pai passa a valer no `updates apply` (P-26 B-4, #553)
+
+- **Sessão individual, plan mode** (1 tarefa no mesmo crate: a equipe só paralelizaria as mutações, que fiz eu mesmo, uma por PR rascunho). Antes: #552 (registro do limite (a) do Ctrl-C) mesclado em 2026-12-08. Decisão do dono: o `--json` do pai OU do `apply` vale, e só mostra o plano (as alternativas "recusar com erro" e "só documentar" foram descartadas).
+- **Mudança:** `main.rs` passa `json || apply_json` ao `updates_apply_command` (antes só o `json` do `Apply`); a ajuda do pai em `cli.rs` deixou de dizer "só vale para a listagem". A GUI só chama `updates apply` sem flag (`actions.rs:116`), então nada nela muda.
+- **Prova antes:** `b1c296f` (só os testes, `tests/updates_apply_json.rs`), CI: no passo Tests caiu 1 teste, `json_do_pai_antes_do_apply_so_mostra_o_plano`. Previ 2; o dos dois lugares (`updates --json apply --json`) passa de primeira porque o `--json` do `apply` já basta. **Caracterização, verde de primeira (fora da contagem de vermelhos):** `json_do_proprio_apply_so_mostra_o_plano`, `json_nos_dois_lugares_so_mostra_o_plano` e `sem_json_o_apply_recusa_sem_terminal_e_nao_executa`.
+- **Revisão:** 1 leitura do `adversarial-reviewer`, sem crítico. Aplicado: o comentário do teste dizia que o log vazio do `sudo` falso provava "não executa", mas sem terminal o `apply` faz `bail!` antes de qualquer `exec` (`c077a66`, só comentário). **Não aplicados (sugestões):** conferir `pacman_source` e `flatpak == null` no teste; citar o `--json` na ajuda do próprio `Updates`. O delta é só comentário e não voltou ao revisor.
+- **Mutações M1 a M6, base `c077a66` (#554 a #559, fechados), todas no passo Tests, `headSha` conferido, todas caíram nos testes previstos:** M1 só o json do apply → `json_do_pai_antes…`; M2 só o do pai → `json_do_proprio_apply…`; M3 `&&` → esses dois; M4 `false` → os 3 de `--json`; M5 `true` → `sem_json_o_apply_recusa…`; M6 `!=` → `json_nos_dois_lugares…`. M5 e M6 foram sugeridas pelo revisor. A 1ª tentativa da M1 caiu no `cargo fmt --check` do `mutacao.sh` (linha que o rustfmt junta) e foi refeita já no formato; nada foi publicado dela. Lidos por `pull_request`, sem sobrevivente a confirmar.
+- **Não verificado:** "não executa" com terminal (pty); o `nodusctl` instalado no PC do dono (precisa ser da `main` depois do merge).
+- CI: verde em `c077a66` (base das mutações); o commit de registro só toca docs.
+
 ### 2026-12-08 — Sessão 94, o limite (a) do Ctrl-C (P-26) estava descrito errado (só docs)
 
 - **Sessão individual, plan mode** (o dono pediu equipe; a leitura mostrou 0 ou 1 tarefa em paralelo e ele escolheu individual). Pedido: reabrir o limite (a) do P-26 ("segurar a `Guarda` até o `history::append`").

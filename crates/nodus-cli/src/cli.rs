@@ -20,7 +20,8 @@ pub enum Command {
     /// Lista atualizações pendentes de pacman e Flatpak (somente leitura, usa a rede). `apply`
     /// atualiza o sistema depois de mostrar o plano e pedir confirmação.
     Updates {
-        /// Emite JSON em vez de texto (só vale para a listagem; o `apply` tem o seu).
+        /// Emite JSON em vez de texto. Antes do `apply` vale igual ao `apply --json`: só mostra o
+        /// plano e não executa nada.
         #[arg(long)]
         json: bool,
         #[command(subcommand)]
