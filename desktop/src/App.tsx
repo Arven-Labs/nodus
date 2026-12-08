@@ -297,7 +297,7 @@ function UpdatesScreen() {
   // Vale a última leitura concluída (como `aplicavel`), não o estado de agora: durante o "Verificando…" que segue um mismatch o botão
   // continua escondido, em vez de piscar de volta, habilitado se o terminal nunca foi aberto.
   const [incompativel, setIncompativel] = useState(false);
-  if (state.status === "ok" || state.status === "error") {
+  if (state.status !== "idle") {
     const agora = state.status === "error" && state.kind === "version_mismatch";
     if (incompativel !== agora) setIncompativel(agora);
   }
