@@ -298,7 +298,7 @@ function UpdatesScreen() {
   // continua escondido, em vez de piscar de volta, habilitado se o terminal nunca foi aberto.
   const [incompativel, setIncompativel] = useState(false);
   if (state.status === "ok" || state.status === "error") {
-    const agora = state.status === "error" && state.kind === "version_mismatch";
+    const agora = state.status === "error";
     if (incompativel !== agora) setIncompativel(agora);
   }
 
