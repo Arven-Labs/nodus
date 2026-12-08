@@ -56,24 +56,26 @@ jobs:
       - name: e2e com backend falso
         run: npm run test:e2e
 
-      # Foto de cada aba (e 3 estados da Atualizações) no Chrome do runner, com o backend falso e as fixtures (dado inventado), no
-      # mesmo modelo do `polis/.github/workflows/ponta-a-ponta.yml`. Não compara imagem: falha só se uma aba não abre, mostra erro com a
-      # fixture ou a página lança exceção. Prova que o HTML e o CSS renderizam no Chrome, em UTC; NÃO prova o WebKitGTK do Tauri, o
-      # fuso nem o `nodusctl` real.
+      # Foto de cada aba (e 3 estados da Atualizações) no navegador do runner, com o backend falso e as fixtures (dado inventado), no
+      # mesmo modelo do `polis/.github/workflows/ponta-a-ponta.yml`. Não compara imagem: falha se uma aba não abre, não pede o comando
+      # dela, mostra erro com a fixture ou a página lança exceção (`pageerror`); na falha anexa também `NN-FALHA.png`. Prova que o HTML
+      # e o CSS renderizam nesse navegador; NÃO prova o WebKitGTK do Tauri, o fuso do PC do dono nem o `nodusctl` real.
       - name: Capturas das telas (Chrome do runner)
         timeout-minutes: 5
         env:
           CAPTURAS_DIR: ${{ runner.temp }}/telas
         run: node e2e/capturas.mjs
 
+      # `overwrite`: o `gh run rerun --failed` (AGENTS §9) repete o passo no mesmo run, e o nome `telas` já existiria.
       - name: Guarda as fotos como artefato
-        if: always()
+        if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v7
         with:
           name: telas
           path: ${{ runner.temp }}/telas/*.png
           if-no-files-found: warn
           retention-days: 7
+          overwrite: true
 
   rust:
     name: Desktop Rust (clippy and tests)

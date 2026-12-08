@@ -2,15 +2,19 @@
 // compilada (`dist`) com o backend de mentira e as fixtures de `tests/fixtures/` (dados inventados, nada do `nodusctl` real) e grava
 // um PNG por aba mais três da aba Atualizações (antes de verificar, lida, erro), para quem revisa VER a tela.
 //
-// Não é teste (não compara imagem): só falha se uma aba não abre, mostra erro com a fixture ou a página lança exceção. Prova que o HTML
-// e o CSS renderizam no Chrome do runner, em UTC; não prova o WebKitGTK do Tauri, o fuso nem o `nodusctl` real.
+// Não é teste (não compara imagem): falha se uma aba não abre, não pede o comando dela, mostra erro com a fixture ou a página lança
+// exceção `pageerror` (um `console.error` ou um 404 de asset passam). Na falha tira uma foto `NN-FALHA.png` da tela como ficou e
+// imprime as exceções da página. Prova que o HTML e o CSS renderizam no navegador do runner; não prova o WebKitGTK do Tauri, o
+// fuso do PC do dono (o relógio é fixado em hora local, então o texto não depende do fuso) nem o `nodusctl` real.
 //
-// Uso: `npm run build` e `CAPTURAS_DIR=<pasta> node e2e/capturas.mjs` (sem a variável, grava em `capturas/`).
+// Uso: `npm run build` e `CAPTURAS_DIR=<pasta> node e2e/capturas.mjs` (sem a variável, grava em `<tmp do sistema>/telas`).
 
 import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import { launchBrowser, openApp, serveDist } from "./harness.mjs";
 
-const out = process.env.CAPTURAS_DIR ?? "capturas";
+const out = process.env.CAPTURAS_DIR ?? path.join(os.tmpdir(), "telas");
 fs.mkdirSync(out, { recursive: true });
 const fixture = (comando) => fs.readFileSync(new URL(`../tests/fixtures/${comando}.json`, import.meta.url), "utf8");
 
@@ -47,13 +51,20 @@ async function foto(page, nome) {
   console.log(`foto ${arquivo}`);
 }
 
-/** A tela terminou de carregar: nenhuma linha visível termina em "…" ("Lendo o inventário…", "Verificando…"). */
-async function esperarCarregar(page, aba) {
+/**
+ * A aba carregou: tem título, nenhuma linha visível termina em "…" ("Lendo o inventário…"), ela pediu o comando dela e não mostra erro.
+ * O "Verificando… pode levar até 2 minutos." da aba Atualizações não termina em "…": ali quem sincroniza é o `waitFor` do resultado.
+ */
+async function esperarCarregar(page, calls, aba, comando) {
+  await page.locator("main h1").first().waitFor({ timeout: 10_000 });
   await page.waitForFunction(
     () => !document.querySelector("main").innerText.split("\n").some((linha) => linha.trim().endsWith("…")),
     undefined,
     { timeout: 10_000 },
   );
+  if (!calls.some((c) => c.cmd === "read_nodusctl" && c.args.command === comando)) {
+    throw new Error(`a aba ${aba} não pediu o comando "${comando}"`);
+  }
   // `erro` e `versao-incompativel` são das outras telas; os da aba Atualizações (escondida, mas no DOM) têm o prefixo `updates-`.
   for (const erro of ["erro", "versao-incompativel"]) {
     if ((await page.getByTestId(erro).count()) > 0) throw new Error(`a aba ${aba} mostrou "${erro}" com a fixture`);
@@ -62,35 +73,43 @@ async function esperarCarregar(page, aba) {
 
 const app = await serveDist();
 const browser = await launchBrowser();
-let errors = [];
+console.log(`navegador ${browser.version()}`);
+let aberta;
 try {
-  const aberta = await openApp(browser, app, { handlers });
-  const { page } = aberta;
-  errors = aberta.errors;
+  aberta = await openApp(browser, app, { handlers });
+  const { page, calls, errors } = aberta;
   await page.clock.setFixedTime(new Date(2026, 11, 8, 9, 5)); // a hora do "Lido às" não depende do dia do CI
   await page.getByTestId("tab-inventory").waitFor();
-  for (const [aba] of ABAS) {
+  for (const [aba, comando] of ABAS) {
     await page.getByTestId(`tab-${aba}`).click();
     if (aba === "updates") {
       await page.getByTestId("updates-verificar").waitFor();
       await foto(page, "updates-antes-de-verificar");
       await page.getByTestId("updates-verificar").click();
-      await page.getByTestId("updates-resultado").waitFor();
-      await esperarCarregar(page, aba);
+      await page.getByTestId("updates-resultado").waitFor({ timeout: 10_000 });
+      await esperarCarregar(page, calls, aba, comando);
       await foto(page, "updates-lido");
       falhar = true;
       await page.getByTestId("updates-verificar").click();
-      await page.getByTestId("updates-erro").waitFor();
+      await page.getByTestId("updates-erro").waitFor({ timeout: 10_000 });
       await foto(page, "updates-erro");
       falhar = false;
       continue;
     }
-    await esperarCarregar(page, aba);
+    await esperarCarregar(page, calls, aba, comando);
     await foto(page, aba);
   }
   if (errors.length > 0) throw new Error(`a página lançou exceção: ${errors.join(" | ")}`);
-  await aberta.close();
+} catch (erro) {
+  // A tela quebrada é justamente a que quem revisa quer ver, e a exceção da página explica o timeout que vem depois dela.
+  console.error(`FALHA: ${erro.message}`);
+  if (aberta) {
+    console.error(`exceções da página: ${JSON.stringify(aberta.errors)}`);
+    await foto(aberta.page, "FALHA").catch((e) => console.error(`sem foto da falha: ${e.message}`));
+  }
+  process.exitCode = 1;
 } finally {
+  await aberta?.close();
   await browser.close();
   await app.stop();
 }
