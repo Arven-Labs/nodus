@@ -4,8 +4,10 @@
 //! fazer com os dois é o `main`, e o teste de parse do `cli.rs` não chega lá.
 //!
 //! `checkupdates` e `sudo` são scripts falsos no `PATH` (que só tem a pasta dos fakes, então o
-//! `flatpak` não existe e a lista dele fica `None`). Sem terminal (`stdin` nulo) o `apply` nunca
-//! executa nada; o `sudo` falso grava cada chamada, e o teste confere que o log ficou vazio.
+//! `flatpak` não existe e a lista dele fica `None`). Sem terminal (`stdin` nulo) o `apply` faz
+//! `bail!` antes de qualquer `exec`, com ou sem `--json`: o `sudo` falso nunca é alcançado, e o log
+//! vazio dele **não prova** "não executa". Quem prova é o sucesso com o stdout em JSON, que só sai
+//! do ramo `PlanOnly`. "Não executa com terminal" exigiria um pty e **não foi verificado**.
 //!
 //! A pasta dos fakes é criada uma vez, antes de qualquer `spawn`, e com os arquivos já fechados:
 //! escrever um script enquanto outra thread cria um processo dá `ETXTBSY` ("Text file busy").
