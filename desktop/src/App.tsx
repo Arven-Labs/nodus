@@ -267,6 +267,7 @@ function DotfilesScreen({ onRefresh }: { onRefresh: () => void }) {
 function useRunOnDemand<T>(command: Command, parse: (text: string) => T): { state: RunState<T>; run: () => void } {
   const [state, setState] = useState<RunState<T>>({ status: "idle" });
   const alive = useRef(true);
+  const primeira = useRef<Date | null>(null);
   useEffect(() => {
     alive.current = true;
     return () => {
@@ -276,7 +277,7 @@ function useRunOnDemand<T>(command: Command, parse: (text: string) => T): { stat
   const run = () => {
     setState({ status: "loading" });
     readNodusctl(command)
-      .then((text): RunState<T> => ({ status: "ok", data: parse(text), lidoEm: new Date() }))
+      .then((text): RunState<T> => ({ status: "ok", data: parse(text), lidoEm: (primeira.current ??= new Date()) }))
       .catch(toError)
       .then((next) => {
         if (alive.current) setState(next);
