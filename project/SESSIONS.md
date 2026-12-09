@@ -2,6 +2,15 @@
 
 Mais recente no topo.
 
+### 2026-12-09 — Sessão 99, o que o `pacman -Syu` faz com `n`, medido num contêiner Arch (#578, medição descartável)
+
+- **Sessão individual, sem plan mode.** Abertura: `main` limpa, sem PR aberto, 0 alertas do Dependabot. O dono não quis rodar o roteiro no PC dele e pediu para medir pelo CI; **mudança de CI (workflow de medição à parte), confirmada por ele** antes de empurrar. Nenhum código de produto mudou.
+- **Medição** (`mut/medicao-pacman-n`, #578, fechado, NÃO MESCLADO; `medicao/pacman-n.sh` e `.github/workflows/medicao-pacman-n.yml`, commit final `af022e4`, run 48195261845, `pull_request`, `headSha` conferido): `nodusctl` compilado no runner e montado num contêiner `archlinux:base`; usuário `tester` com sudo NOPASSWD; pseudo-terminal por `script`. **Condição: contêiner Arch, sem Flatpak, plano por `pacman -Qu` (o `checkupdates` foi tirado do PATH, ver P-27), versão falsa de `sed` e `grep` no banco local para haver atualização pendente. Não é o PC do dono.**
+- **Rodadas que não valeram (3 CIs):** `ee87d93` (o download do `archive.archlinux.org` deu "Operation too slow", o `sudo` não foi instalado, S1 saiu com 127) e `0bccd92` (o `checkupdates` saiu com 1 para o usuário comum, o nodus abortou antes de qualquer pergunta; `which` não existia na imagem).
+- **Resultado:** (S1) `sudo pacman -Syu` com `n`: prompt `:: Proceed with installation? [Y/n]`, código 1, nada instalado (`pacman -Qu` ainda lista 2). (S2) `nodusctl updates apply`, `s` e `n`: `` `sudo pacman -Syu` não concluiu: `sudo` terminou com erro (código Some(1)) ``, código 1; confirma a decisão 5 do ADR 0037 no contêiner. (S3) **inconclusivo:** o `^C` no prompt do pacman terminou o `script` com 130 e o nodus não imprimiu nada; não sei se o guard agiu. (S4) `secure_path` do sudo 1.9.17p2 do contêiner é `/usr/local/sbin:/usr/local/bin:/usr/bin`; o `use_pty` não foi lido (meu `grep` casou outra linha).
+- **Achado novo (P-27):** sem `fakeroot`, o `checkupdates` sai com 1 e o nodus aborta em vez de cair para `pacman -Qu` (`updates.rs:119-128`, lido). Não sei se o PC do dono tem `fakeroot`.
+- **Não verificado:** o PC do dono (todos os itens do P-26 (1)), o Flatpak, o Ctrl-C, o `use_pty`, o WebKitGTK real. Revisão e mutações: não se aplicam (nenhum código mudou); o `security-auditor` não rodou (medição sem mudança de produto).
+
 ### 2026-12-08 — Sessão 98, o CI da GUI tira foto de todas as abas (#575; mudança de CI, modelo do polis)
 
 - **Sessão individual, plan mode.** Antes: #569 (B-2) mesclado em 2026-12-08 17:06 UTC. A VM não tem tela (`systemd-detect-virt` = `kvm`, sem `DISPLAY`) nem `webkit2gtk-4.1`, e o README:13 e o ADR 0017 proíbem rodar o Tauri nela; o dono pediu um jeito de eu ver as telas pelo CI e apontou o polis (`ponta-a-ponta.yml`, passo "Screenshot das páginas") como modelo. A leitura "polis = modelo" foi minha, confirmada pela aprovação do plano.
