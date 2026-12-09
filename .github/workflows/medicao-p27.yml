@@ -1,0 +1,42 @@
+name: Medição P-27 (descartável, NÃO MESCLAR)
+
+# Mede, num contêiner Arch, o `nodusctl updates` da branch do P-27 sem `fakeroot` (o `checkupdates`
+# falha) e com ele. Não é o PC do dono: contêiner no runner do GitHub, sem Flatpak.
+
+on:
+  pull_request:
+    paths:
+      - 'medicao/p27.sh'
+      - '.github/workflows/medicao-p27.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  medir:
+    name: updates sem fakeroot (contêiner Arch)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Rust
+        uses: Swatinem/rust-cache@v2
+
+      - name: Build do nodusctl
+        run: cargo build --locked -p nodus-cli
+
+      - name: Medição no contêiner Arch
+        # seccomp=unconfined: o pacman 7 usa Landlock no download; só do contêiner.
+        # pipefail: o job falha se alguma conferência falhou (o script sai com 1).
+        run: |
+          set -o pipefail
+          docker run --rm --security-opt seccomp=unconfined \
+            -v "$PWD/target/debug/nodusctl:/usr/local/bin/nodusctl:ro" \
+            -v "$PWD/medicao/p27.sh:/p27.sh:ro" \
+            archlinux:base bash /p27.sh 2>&1 | tee p27.log
