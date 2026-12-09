@@ -123,15 +123,10 @@ pub fn collect_updates(runner: &dyn CommandRunner) -> Result<Updates, InventoryE
     // `checkupdates` sai com 2 quando não há atualização (lido no script, ADR 0008); `pacman -Qu` sai com 1.
     let (pacman_source, pacman_output) = match run_or_empty(runner, "checkupdates", &[], 2) {
         Ok(output) => (PacmanSource::Checkupdates, output),
-        Err(
-            RunnerError::NotFound { .. }
-            | RunnerError::Spawn { .. }
-            | RunnerError::Failed { code: Some(_), .. },
-        ) => (
+        Err(_) => (
             PacmanSource::PacmanQu,
             run_or_empty(runner, "pacman", &["-Qu"], 1)?,
         ),
-        Err(erro) => return Err(erro.into()),
     };
     let pacman = parse_pacman_updates(&pacman_output)?;
     // Flatpak é opcional: só "programa não encontrado" vira `None`.
