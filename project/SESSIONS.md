@@ -2,6 +2,15 @@
 
 Mais recente no topo.
 
+### 2026-12-09 — Sessão 100, o Ctrl-C no prompt do pacman, refeito (#581, medição descartável; fecha o S3 inconclusivo da Sessão 99)
+
+- **Sessão individual, mesma conversa da 99.** O dono pediu para fechar o Ctrl-C inconclusivo. Nenhum código de produto mudou; workflow de medição à parte (mudança de CI no mesmo espírito do #578, pedida por ele). Antes: #579 e #580 mesclados em 2026-12-09; na VM (Arch, com `fakeroot`) o `nodusctl updates` funciona com `checkupdates` (P-27, sem pendência aqui).
+- **Medição** (`mut/medicao-ctrlc`, #581, fechado, NÃO MESCLADO; `medicao/ctrlc.sh`, `ctrlc.exp`, commit final `54cf0e3`, run 48209675529, `headSha` conferido): `expect` abre um pty de verdade, o `^C` é o byte 0x03 no pty; `setpriv` troca de usuário. Contêiner `archlinux:base`, sudo 1.9.17p2 NOPASSWD, sem Flatpak, versão falsa de `sed` e `grep` no banco local. **Não é o PC do dono.**
+- **Rodadas que não valeram (3 CIs, os 3 verdes e sem medir):** `2caf71f` (`expect` com `[Y/n]` entre aspas: o glob leu uma classe de caracteres, `TIMEOUT` nos 3 cenários, nenhum `^C` enviado) e `ccb744b` (com o `su tester -c` no meio, o `^C` matou o `su`, que matou o `nodusctl` com SIGKILL; a guarda do nodus nunca recebeu o sinal, e o "pacman sobrou" daquele log era artefato do `su`).
+- **Resultado (C1, 1 `^C`):** árvore no prompt: `nodusctl` (PGID 157, `pts/0`) e o 1º `sudo` no mesmo grupo; o 2º `sudo` e o `pacman` em sessão e `pts/1` próprios (**o sudo usa pty**). Após o `^C`: `Interrupt signal received`, `` `sudo pacman -Syu` não concluiu: `sudo` terminou com erro (código Some(130)) ``, `nodusctl` sai com 1 (não morreu por sinal), nenhum processo sobrando. (C2, 2 `^C` com 1 s: o 1º fez o mesmo; o 2º chegou depois de o nodus sair, então **não testa** um 2º `^C` durante o pacman.) (C3, sem nodus) `sudo pacman -Syu` sai com 130, sem sobras.
+- **Conclusão e limite:** no contêiner, a premissa "com `sudo` usando pty o `^C` pode chegar como byte" não se confirmou: o pacman foi interrompido e o nodus sobreviveu. **Não medido:** o `^C` no **prompt de senha** do sudo (NOPASSWD aqui; era onde o bug original aparecia), um 2º `^C` com o pacman instalando, o PC do dono. P-26 (c) e ADR 0037 atualizados (frase antiga riscada).
+- **Mutações e `security-auditor`:** não se aplicam (nenhum código mudou).
+
 ### 2026-12-09 — Sessão 99, o que o `pacman -Syu` faz com `n`, medido num contêiner Arch (#578, medição descartável)
 
 - **Sessão individual, sem plan mode.** Abertura: `main` limpa, sem PR aberto, 0 alertas do Dependabot. O dono não quis rodar o roteiro no PC dele e pediu para medir pelo CI; **mudança de CI (workflow de medição à parte), confirmada por ele** antes de empurrar. Nenhum código de produto mudou.
