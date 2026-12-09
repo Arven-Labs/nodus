@@ -23,7 +23,7 @@ echo "exit_ferramentas=${PIPESTATUS[0]}"
 # diretório e %VERSION% do desc). O mirror volta a oferecer a versão real. Só metadado, nenhum arquivo
 # do pacote muda; `n` no pacman não instala nada de qualquer jeito.
 sec "0a2. Versão falsa no banco local"
-for pacote in which sed; do
+for pacote in sed grep; do
   dir=$(ls -d /var/lib/pacman/local/${pacote}-[0-9]* | head -1)
   versao=$(pacman -Q "$pacote" | cut -d' ' -f2)
   mv "$dir" "/var/lib/pacman/local/${pacote}-0.0.1-1"
@@ -34,6 +34,17 @@ done
 useradd -m tester
 printf 'tester ALL=(ALL) NOPASSWD: ALL\n' >/etc/sudoers.d/tester
 chmod 440 /etc/sudoers.d/tester
+
+sec "0a3. checkupdates como usuário comum (diagnóstico; 0 = há, 2 = nenhuma, outro = erro)"
+su tester -c 'checkupdates' 2>&1 | head -8
+cu=${PIPESTATUS[0]}
+echo "exit_checkupdates=$cu"
+if [ "$cu" -ne 0 ] && [ "$cu" -ne 2 ]; then
+  # O nodus cai para `pacman -Qu` quando o `checkupdates` NÃO EXISTE; aqui ele existe e falha, então
+  # tira-se do PATH só para a medição seguir. Condição declarada no registro: fonte `pacman -Qu`.
+  mv /usr/bin/checkupdates /usr/bin/checkupdates.off
+  echo "FALLBACK: checkupdates removido do PATH; o plano vem de pacman -Qu"
+fi
 
 sec "0b. Atualizações pendentes segundo o nodusctl (JSON, só o resumo)"
 su tester -c 'nodusctl updates --json' >/tmp/plano.json 2>/tmp/plano.err
