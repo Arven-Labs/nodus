@@ -1,0 +1,44 @@
+name: Medição Ctrl-C senha e hook (descartável, NÃO MESCLAR)
+
+# Mede, num contêiner Arch, o ^C no prompt de senha do sudo e um 2º ^C com o pacman em hook lento
+# (P-26, limite (c)). Não é o PC do dono: contêiner no runner do GitHub, sem Flatpak, sudo COM senha.
+
+on:
+  pull_request:
+    paths:
+      - 'medicao/ctrlc.sh'
+      - 'medicao/ctrlc.exp'
+      - '.github/workflows/medicao-ctrlc-senha.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  medir:
+    name: Ctrl-C no prompt de senha e no hook (contêiner Arch)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Rust
+        uses: Swatinem/rust-cache@v2
+
+      - name: Build do nodusctl
+        run: cargo build --locked -p nodus-cli
+
+      - name: Medição no contêiner Arch
+        # seccomp=unconfined: o pacman 7 usa Landlock no download; só do contêiner.
+        # pipefail: o job falha se algum cenário não chegou ao ponto medido (o script sai com 1).
+        run: |
+          set -o pipefail
+          docker run --rm --security-opt seccomp=unconfined \
+            -v "$PWD/target/debug/nodusctl:/usr/local/bin/nodusctl:ro" \
+            -v "$PWD/medicao/ctrlc.sh:/ctrlc.sh:ro" \
+            -v "$PWD/medicao/ctrlc.exp:/ctrlc.exp:ro" \
+            archlinux:base bash /ctrlc.sh 2>&1 | tee ctrlc.log
