@@ -1,0 +1,70 @@
+# MEDIÇÃO DESCARTÁVEL. Variáveis de ambiente (ver ctrlc.sh):
+#   CMD      comando (vira `bash -c`, que faz exec: o programa medido é o líder do pty)
+#   PRIMEIRO regex do 1º prompt (o do nodus, responde "s"); vazio se não houver
+#   PONTO    onde o ^C é enviado: controle (responde "n" no [Y/n], sem ^C) | senha | pacman | hook
+#   N, GAP   quantos ^C e quantos segundos entre eles
+# Sai com 3, 4, 5 se o cenário não chegou ao ponto medido (TIMEOUT, EOF antes, marcador ausente).
+set timeout 60
+log_user 1
+set senha "senha-teste"
+proc ps_agora {rotulo} {
+  puts "\n--PS $rotulo--"
+  catch { puts [exec ps -eo pid,ppid,pgid,sid,tty,stat,args --forest] } erro
+}
+spawn bash -c $env(CMD)
+if {$env(PRIMEIRO) ne ""} {
+  expect -re $env(PRIMEIRO)
+  send "s\r"
+}
+expect {
+  -ex "password for tester:" {}
+  timeout { puts "\nTIMEOUT esperando o prompt de senha do sudo"; exit 3 }
+  eof { puts "\nEOF antes do prompt de senha do sudo"; exit 4 }
+}
+if {$env(PONTO) eq "senha"} {
+  sleep 1
+  ps_agora "no prompt de senha"
+  puts "--ENVIO ^C x$env(N)--"
+  for {set i 0} {$i < $env(N)} {incr i} {
+    send "\003"
+    if {$env(GAP) > 0} { sleep $env(GAP) }
+  }
+} else {
+  send "$senha\r"
+  expect {
+    -ex "Proceed with installation? \[Y/n\]" {}
+    timeout { puts "\nTIMEOUT esperando o prompt do pacman"; exit 3 }
+    eof { puts "\nEOF antes do prompt do pacman"; exit 4 }
+  }
+  sleep 1
+  if {$env(PONTO) eq "controle"} {
+    send "n\r"
+  } elseif {$env(PONTO) eq "pacman"} {
+    ps_agora "no prompt do pacman"
+    puts "--ENVIO ^C x$env(N)--"
+    for {set i 0} {$i < $env(N)} {incr i} {
+      send "\003"
+      if {$env(GAP) > 0} { sleep $env(GAP) }
+    }
+  } else {
+    send "Y\r"
+    set t 0
+    while {![file exists /tmp/hook-iniciou] && $t < 60} { sleep 1; incr t }
+    if {![file exists /tmp/hook-iniciou]} { puts "\nMARCADOR do hook ausente: o pacman não chegou ao hook"; exit 5 }
+    sleep 1
+    ps_agora "com o hook rodando"
+    puts "--ENVIO ^C x$env(N)--"
+    for {set i 0} {$i < $env(N)} {incr i} {
+      send "\003"
+      if {$env(GAP) > 0} { sleep $env(GAP) }
+    }
+  }
+}
+expect {
+  eof {}
+  timeout { puts "\nTIMEOUT depois do ^C: o programa não terminou" }
+}
+catch { wait } resultado
+puts "\n--wait: $resultado (4º campo = código de saída; morte por sinal aparece como CHILDKILLED)--"
+ps_agora "depois"
+puts "--db.lck existe: [file exists /var/lib/pacman/db.lck]--"
