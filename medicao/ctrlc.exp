@@ -1,5 +1,5 @@
 # MEDIÇÃO DESCARTÁVEL. Variáveis de ambiente: CMD, PRIMEIRO, N, GAP (ver ctrlc.sh).
-set timeout 120
+set timeout 60
 log_user 1
 spawn bash -c $env(CMD)
 set pid_filho [exp_pid]
@@ -8,7 +8,7 @@ if {$env(PRIMEIRO) ne ""} {
   send "s\r"
 }
 expect {
-  "Proceed with installation? \[Y/n\]" {}
+  -ex "Proceed with installation? \[Y/n\]" {}
   timeout { puts "\nTIMEOUT esperando o prompt do pacman"; exit 3 }
   eof { puts "\nEOF antes do prompt do pacman"; exit 4 }
 }
