@@ -128,7 +128,7 @@ pub fn collect_updates(runner: &dyn CommandRunner) -> Result<Updates, InventoryE
             | RunnerError::Spawn { .. }
             | RunnerError::Failed { code: Some(_), .. },
         ) => (
-            PacmanSource::PacmanQu,
+            PacmanSource::Checkupdates,
             run_or_empty(runner, "pacman", &["-Qu"], 1)?,
         ),
         Err(erro) => return Err(erro.into()),
