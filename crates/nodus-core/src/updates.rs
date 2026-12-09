@@ -343,11 +343,56 @@ mod tests {
     }
 
     #[test]
-    fn checkupdates_com_outro_codigo_e_erro_e_nao_cai_para_pacman() {
-        let runner = Falso::com_checkupdates(Err(falhou("checkupdates", 1)));
-        let erro = collect_updates(&runner).unwrap_err();
-        assert_eq!(erro, InventoryError::Runner(falhou("checkupdates", 1)));
+    fn checkupdates_com_codigo_1_cai_para_pacman_qu_e_marca_a_fonte() {
+        // Visto no #578: sem `fakeroot` o `checkupdates` sai com 1 (P-27).
+        let runner = Falso::com_checkupdates(Err(falhou("checkupdates", 1)))
+            .com_pacman(Ok(PACMAN_QU.into()));
+        let updates = collect_updates(&runner).unwrap();
+        assert_eq!(updates.pacman_source, PacmanSource::PacmanQu);
+        assert_eq!(updates.pacman.len(), 6);
+        assert_eq!(
+            runner.programas(),
+            vec!["checkupdates", "pacman", "flatpak"]
+        );
+        assert_eq!(runner.chamadas.borrow()[1].1, vec!["-Qu".to_string()]);
+    }
+
+    #[test]
+    fn checkupdates_que_nao_inicia_cai_para_pacman_qu() {
+        let runner = Falso::com_checkupdates(Err(RunnerError::Spawn {
+            program: "checkupdates".into(),
+            reason: "permissão negada".into(),
+        }))
+        .com_pacman(Ok(PACMAN_QU.into()));
+        let updates = collect_updates(&runner).unwrap();
+        assert_eq!(updates.pacman_source, PacmanSource::PacmanQu);
+        assert_eq!(updates.pacman.len(), 6);
+    }
+
+    #[test]
+    fn checkupdates_morto_por_sinal_e_erro_e_nao_cai_para_pacman() {
+        // `code: None` é morte por sinal (Ctrl-C, kill): não é falha do programa, e uma lista
+        // velha logo depois de o dono cancelar seria falsa segurança.
+        let morto = RunnerError::Failed {
+            program: "checkupdates".into(),
+            code: None,
+        };
+        let runner = Falso::com_checkupdates(Err(morto.clone())).com_pacman(Ok(PACMAN_QU.into()));
+        assert_eq!(
+            collect_updates(&runner).unwrap_err(),
+            InventoryError::Runner(morto)
+        );
         assert!(!runner.programas().contains(&"pacman".to_string()));
+    }
+
+    #[test]
+    fn checkupdates_com_falha_e_pacman_qu_com_falha_devolve_o_erro_do_pacman() {
+        let runner = Falso::com_checkupdates(Err(falhou("checkupdates", 1)))
+            .com_pacman(Err(falhou("pacman", 2)));
+        assert_eq!(
+            collect_updates(&runner).unwrap_err(),
+            InventoryError::Runner(falhou("pacman", 2))
+        );
     }
 
     #[test]

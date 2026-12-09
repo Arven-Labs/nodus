@@ -1385,7 +1385,12 @@ Informe a pasta: `nodusctl workspace <pasta>` ou a variável NODUS_WORKSPACE.\n"
     #[test]
     fn updates_texto_avisa_quando_a_fonte_e_pacman_qu() {
         let texto = render_updates(&atualizacoes(PacmanSource::PacmanQu));
-        assert!(texto.starts_with("Pacman (1) [pode estar desatualizado"));
+        assert!(
+            texto.starts_with(
+                "Pacman (1) [pode estar desatualizado: `checkupdates` indisponível ou com erro, usei `pacman -Qu`]:"
+            ),
+            "{texto}"
+        );
     }
 
     #[test]

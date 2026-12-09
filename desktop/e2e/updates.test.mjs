@@ -106,7 +106,11 @@ test("`pacman-qu` mostra o aviso de lista possivelmente desatualizada", async ()
   await abrirAba(page);
   await page.getByTestId("updates-verificar").click();
   await page.getByTestId("updates-aviso-desatualizado").waitFor();
-  assert.match(await page.getByTestId("updates-aviso-desatualizado").innerText(), /pode estar desatualizado/i);
+  const aviso = await page.getByTestId("updates-aviso-desatualizado").innerText();
+  assert.match(aviso, /pode estar desatualizado/i);
+  // P-27: o `checkupdates` também cai para o `pacman -Qu` quando existe e falha; a frase vale para as duas causas.
+  assert.match(aviso, /`checkupdates` indisponível ou com erro/);
+  assert.doesNotMatch(aviso, /não foi encontrado/);
   await close();
 });
 
