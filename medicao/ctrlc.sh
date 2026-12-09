@@ -66,6 +66,23 @@ cenario "C4. updates apply: s, ^C no prompt de senha do sudo" "$COM_NODUS" "$P1"
 cenario "C5. SEM nodus: sudo pacman -Syu, ^C no prompt de senha (linha de base)" "$SEM_NODUS" '' senha 1 0
 cenario "C6. updates apply: s, senha, Y, hook lento rodando, 2 ^C (1 s)" "$COM_NODUS" "$P1" hook 2 1
 cenario "C7. SEM nodus: sudo pacman -Syu, senha, Y, hook lento, 2 ^C (1 s)" "$SEM_NODUS" '' hook 2 1
+# Na rodada 2 o 1º ^C interrompeu só o `sleep` do hook; o pacman seguiu, terminou e o nodus saiu antes
+# do 2º ^C. Então C6 e C7 NÃO testam o 2º ^C com o pacman ainda em transação. Os cenários abaixo usam
+# um hook que ignora SIGINT (o `sleep` herda o "ignorado"), para o pacman continuar na transação.
+rm -f /etc/pacman.d/hooks/lento.hook
+cat >/etc/pacman.d/hooks/surdo.hook <<'EOF'
+[Trigger]
+Operation = Upgrade
+Type = Package
+Target = *
+
+[Action]
+Description = hook falso, lento e que ignora SIGINT
+When = PostTransaction
+Exec = /bin/sh -c 'trap "" INT; touch /tmp/hook-iniciou; sleep 20'
+EOF
+cenario "C8. updates apply: s, senha, Y, hook que ignora SIGINT, 2 ^C (1 s)" "$COM_NODUS" "$P1" hook 2 1
+cenario "C9. SEM nodus: sudo pacman -Syu, senha, Y, hook que ignora SIGINT, 2 ^C (1 s)" "$SEM_NODUS" '' hook 2 1
 sec "fim"
 echo "cenarios_que_nao_mediram=$falhas"
 [ "$falhas" -eq 0 ]
