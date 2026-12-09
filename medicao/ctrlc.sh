@@ -32,11 +32,16 @@ Exec = /bin/sh -c 'touch /tmp/hook-iniciou; sleep 20'
 EOF
 
 # Atualização pendente de verdade: versão falsa de sed e grep no banco local (só metadado).
-for pacote in sed grep; do
-  dir=$(ls -d /var/lib/pacman/local/${pacote}-[0-9]* | head -1)
-  mv "$dir" "/var/lib/pacman/local/${pacote}-0.0.1-1"
-  sed -i "/^%VERSION%$/{n;s/.*/0.0.1-1/}" "/var/lib/pacman/local/${pacote}-0.0.1-1/desc"
-done
+# Roda antes de CADA cenário: um cenário que confirma o `Y` atualiza de verdade e o seguinte
+# acharia "there is nothing to do" (visto na 1ª rodada, C7).
+falsificar() {
+  for pacote in sed grep; do
+    dir=$(ls -d /var/lib/pacman/local/${pacote}-[0-9]* | head -1)
+    [ "$dir" = "/var/lib/pacman/local/${pacote}-0.0.1-1" ] || mv "$dir" "/var/lib/pacman/local/${pacote}-0.0.1-1"
+    sed -i "/^%VERSION%$/{n;s/.*/0.0.1-1/}" "/var/lib/pacman/local/${pacote}-0.0.1-1/desc"
+  done
+}
+falsificar
 setpriv --reuid=tester --regid=tester --init-groups --reset-env nodusctl updates --json | head -c 300; echo
 
 SEM_NODUS="setpriv --reuid=tester --regid=tester --init-groups --reset-env sudo pacman -Syu"
@@ -48,6 +53,7 @@ cenario() {
   sec "$1"
   echo "comando: $2"
   rm -f /tmp/hook-iniciou
+  falsificar
   CMD="$2" PRIMEIRO="$3" PONTO="$4" N="$5" GAP="$6" expect -f /ctrlc.exp 2>&1 | tr -d '\r' | cat -v | sed 's/\^\[\]3008;[^\\]*\^\[\\//g'
   local st=${PIPESTATUS[0]}
   echo "exit_expect=$st"
