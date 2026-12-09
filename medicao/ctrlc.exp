@@ -1,0 +1,30 @@
+# MEDIÇÃO DESCARTÁVEL. Variáveis de ambiente: CMD, PRIMEIRO, N, GAP (ver ctrlc.sh).
+set timeout 120
+log_user 1
+spawn bash -c $env(CMD)
+set pid_filho [exp_pid]
+if {$env(PRIMEIRO) ne ""} {
+  expect -re $env(PRIMEIRO)
+  send "s\r"
+}
+expect {
+  "Proceed with installation? \[Y/n\]" {}
+  timeout { puts "\nTIMEOUT esperando o prompt do pacman"; exit 3 }
+  eof { puts "\nEOF antes do prompt do pacman"; exit 4 }
+}
+sleep 1
+puts "\n--PS (processos no prompt)--"
+catch { puts [exec ps -eo pid,ppid,pgid,sid,tty,stat,args --forest] } erro
+puts "--ENVIO ^C x$env(N)--"
+for {set i 0} {$i < $env(N)} {incr i} {
+  send "\003"
+  if {$env(GAP) > 0} { sleep $env(GAP) }
+}
+expect {
+  eof {}
+  timeout { puts "\nTIMEOUT depois do ^C: o programa não terminou" }
+}
+catch { wait } resultado
+puts "\n--wait: $resultado (pid ppid? status: 4º campo é o código de saída; sinal aparece como 'CHILDKILLED')--"
+puts "--PS depois--"
+catch { puts [exec ps -eo pid,ppid,pgid,tty,stat,args --forest] } erro
