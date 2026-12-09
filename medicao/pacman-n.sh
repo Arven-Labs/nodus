@@ -11,18 +11,25 @@ sec "0. Preparo: versões e usuário"
 pacman --version | sed -n '2p'
 date -u +%FT%TZ
 
-# Volta o banco e os pacotes para um mês atrás (archive.archlinux.org), para que haja atualização
-# pendente de verdade. Falhar aqui não aborta: o S2 diz "Nada a atualizar" e o log mostra.
-ARQUIVO_DATA="${ARQUIVO_DATA:-2026/11/01}"
-sec "0a. Downgrade para $ARQUIVO_DATA"
-printf 'Server = https://archive.archlinux.org/repos/%s/$repo/os/$arch\n' "$ARQUIVO_DATA" >/etc/pacman.d/mirrorlist
-pacman -Syyuu --noconfirm 2>&1 | tail -5
-echo "exit_downgrade=${PIPESTATUS[0]}"
-pacman -S --noconfirm --needed sudo pacman-contrib util-linux 2>&1 | tail -3
+printf 'Server = https://geo.mirror.pkgbuild.com/$repo/os/$arch\n' >/etc/pacman.d/mirrorlist
+
+# Upgrade completo e as ferramentas (a rodada anterior tentou o archive.archlinux.org e estourou
+# "Operation too slow"; não se usa mais).
+sec "0a. Upgrade completo e ferramentas"
+pacman -Syu --noconfirm sudo pacman-contrib util-linux 2>&1 | tail -3
 echo "exit_ferramentas=${PIPESTATUS[0]}"
 
-# Mirror atual: o `-Sy` do `-Syu` e o `checkupdates` passam a ver o estado de hoje.
-printf 'Server = https://geo.mirror.pkgbuild.com/$repo/os/$arch\n' >/etc/pacman.d/mirrorlist
+# Cria atualização pendente de verdade: rebaixa no banco LOCAL a versão de dois pacotes (nome do
+# diretório e %VERSION% do desc). O mirror volta a oferecer a versão real. Só metadado, nenhum arquivo
+# do pacote muda; `n` no pacman não instala nada de qualquer jeito.
+sec "0a2. Versão falsa no banco local"
+for pacote in which sed; do
+  dir=$(ls -d /var/lib/pacman/local/${pacote}-[0-9]* | head -1)
+  versao=$(pacman -Q "$pacote" | cut -d' ' -f2)
+  mv "$dir" "/var/lib/pacman/local/${pacote}-0.0.1-1"
+  sed -i "/^%VERSION%$/{n;s/.*/0.0.1-1/}" "/var/lib/pacman/local/${pacote}-0.0.1-1/desc"
+  echo "$pacote: $versao -> $(pacman -Q "$pacote")"
+done
 
 useradd -m tester
 printf 'tester ALL=(ALL) NOPASSWD: ALL\n' >/etc/sudoers.d/tester
