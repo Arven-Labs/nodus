@@ -116,12 +116,18 @@ pub(crate) fn run_or_empty(
     }
 }
 
-/// Levanta as atualizações pendentes. `checkupdates` é a fonte principal; sem ele, cai para `pacman -Qu`.
+/// Levanta as atualizações pendentes. `checkupdates` é a fonte principal; se ele não existe, não
+/// inicia ou sai com erro (sem `fakeroot`, sem rede: P-27), cai para `pacman -Qu` e marca a fonte.
+/// Morte por sinal (`code: None`, Ctrl-C) continua erro: não é falha do programa.
 pub fn collect_updates(runner: &dyn CommandRunner) -> Result<Updates, InventoryError> {
     // `checkupdates` sai com 2 quando não há atualização (lido no script, ADR 0008); `pacman -Qu` sai com 1.
     let (pacman_source, pacman_output) = match run_or_empty(runner, "checkupdates", &[], 2) {
         Ok(output) => (PacmanSource::Checkupdates, output),
-        Err(RunnerError::NotFound { .. }) => (
+        Err(
+            RunnerError::NotFound { .. }
+            | RunnerError::Spawn { .. }
+            | RunnerError::Failed { code: Some(_), .. },
+        ) => (
             PacmanSource::PacmanQu,
             run_or_empty(runner, "pacman", &["-Qu"], 1)?,
         ),

@@ -366,7 +366,7 @@ function UpdatesResult({ updates, lidoEm }: { updates: Updates; lidoEm: Date }) 
       <p data-testid="updates-lido-em">{lidoEmTexto(lidoEm, new Date())}</p>
       {updates.pacmanSource === "pacman-qu" && (
         <p data-testid="updates-aviso-desatualizado">
-          Pode estar desatualizado: `checkupdates` não foi encontrado, usei `pacman -Qu` (banco local).
+          Pode estar desatualizado: `checkupdates` indisponível ou com erro, usei `pacman -Qu` (banco local).
         </p>
       )}
       <h2>{`Pacman (${updates.pacman.length})`}</h2>

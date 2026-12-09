@@ -73,7 +73,7 @@ pub fn render_updates(updates: &Updates) -> String {
         PacmanSource::Checkupdates => writeln!(out, "Pacman ({}):", updates.pacman.len()),
         PacmanSource::PacmanQu => writeln!(
             out,
-            "Pacman ({}) [pode estar desatualizado: `checkupdates` não encontrado, usei `pacman -Qu`]:",
+            "Pacman ({}) [pode estar desatualizado: `checkupdates` indisponível ou com erro, usei `pacman -Qu`]:",
             updates.pacman.len()
         ),
     };
