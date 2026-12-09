@@ -2,6 +2,14 @@
 
 Mais recente no topo.
 
+### 2026-12-09 — Sessão 103, o Ctrl-C com e sem `use_pty` (#596, medição descartável; parte B da Sessão 102)
+
+- **Sessão individual, mesma conversa da 102.** Nenhum código de produto mudou. Receita da #583, sem plan mode (repete uma receita já feita).
+- **Medição** (`mut/medicao-ctrlc-pty`, #596, fechado, NÃO MESCLADO; `medicao/ctrlc.sh`/`ctrlc.exp`, commit `3a07f17`, run 48317548703, `headSha` conferido, 1 rodada): contêiner `archlinux:base`, sudo 1.9.17p2 com senha, sem Flatpak, hook falso que ignora SIGINT. Dois `sudoers`: o padrão e `Defaults !use_pty` (premissa conferida por `sudo -l -U tester`, que lista `!use_pty` só no 2º). **Não é o PC do dono.** `cenarios_que_nao_mediram=0` nos dois modos.
+- **Resultado:** no padrão, igual à Sessão 101. Com `!use_pty`: o pacman fica no mesmo grupo de processos do nodus (`ps`: PGID igual, `pts/0`), 1 `^C` no prompt de senha aborta o `sudo` (`a password is required`, código 1; nodus sai com 1, sem sobras), e 2 `^C` com o pacman na transação chegam ao pacman duas vezes (`Interrupt signal received` ×2); o nodus recebe o SIGINT e a `Guarda` o engole (sai com 0 e imprime o aviso final), sem sobras nem `db.lck`; sem o nodus, igual.
+- **Limites:** o `^C` durante a **extração** de arquivos não foi medido (o hook roda depois de os pacotes serem atualizados); o `sudoers` e o terminal reais do dono não. O `esperar-ci.sh` saiu com 2 ("nenhum run desse SHA") com o run `queued` e depois `success`: o resultado veio do run pelo id.
+- P-26 (c) e ADR 0037 atualizados.
+
 ### 2026-12-09 — Sessão 102, P-27: `checkupdates` com falha cai para `pacman -Qu` (#585)
 
 - **Sessão individual.** O dono perguntou se o P-27 e o resto do P-26 não dava para fazer no CI; decidiu **cair para `pacman -Qu` em qualquer falha do `checkupdates`**. Plano aprovado em plan mode. Parte B do plano (`use_pty`/`sudoers` no CI) **não feita nesta sessão**, fica para a próxima.
