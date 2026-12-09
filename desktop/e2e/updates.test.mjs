@@ -99,6 +99,31 @@ test("'Verificar de novo' refaz o pedido", async () => {
   await close();
 });
 
+test("`pacman-qu` com lista vazia não afirma que o sistema está em dia", async () => {
+  const data = updatesFixture();
+  data.pacman_source = "pacman-qu";
+  data.pacman = [];
+  const { page, close } = await openApp(browser, app, { handlers: handlers(JSON.stringify(data)) });
+  await abrirAba(page);
+  await page.getByTestId("updates-verificar").click();
+  await page.getByTestId("updates-pacman").waitFor();
+  const bloco = await page.getByTestId("updates-pacman").innerText();
+  assert.match(bloco, /não prova que o sistema está em dia/);
+  assert.doesNotMatch(bloco, /^Nenhuma atualização\.$/m);
+  await close();
+});
+
+test("`checkupdates` com lista vazia continua dizendo `Nenhuma atualização.`", async () => {
+  const data = updatesFixture();
+  data.pacman = [];
+  const { page, close } = await openApp(browser, app, { handlers: handlers(JSON.stringify(data)) });
+  await abrirAba(page);
+  await page.getByTestId("updates-verificar").click();
+  await page.getByTestId("updates-pacman").waitFor();
+  assert.match(await page.getByTestId("updates-pacman").innerText(), /^Nenhuma atualização\.$/m);
+  await close();
+});
+
 test("`pacman-qu` mostra o aviso de lista possivelmente desatualizada", async () => {
   const data = updatesFixture();
   data.pacman_source = "pacman-qu";

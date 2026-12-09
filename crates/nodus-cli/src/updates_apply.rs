@@ -253,6 +253,27 @@ mod tests {
     }
 
     #[test]
+    fn lista_vazia_pela_fonte_pacman_qu_nao_afirma_que_o_sistema_esta_em_dia() {
+        // Auditor do #585: banco local velho + `checkupdates` com falha dá lista vazia; "Nada a
+        // atualizar." seria falsa segurança (era impossível antes de P-27, a falha abortava).
+        let updates = Updates {
+            pacman_source: PacmanSource::PacmanQu,
+            pacman: vec![],
+            flatpak: Some(vec![]),
+        };
+        let r = rodar(&updates, &TERMINAL, "s\n", false);
+        assert_eq!(r.resultado.unwrap(), Outcome::NothingToDo);
+        assert!(
+            r.saida.contains("não prova que o sistema está em dia"),
+            "{}",
+            r.saida
+        );
+        assert!(!r.saida.contains("Nada a atualizar.\n"), "{}", r.saida);
+        assert_eq!(perguntas(&r.saida), 0);
+        assert!(r.comandos.is_empty());
+    }
+
+    #[test]
     fn sem_nada_a_atualizar_nao_pergunta_nem_executa() {
         for flatpak in [None, Some(vec![])] {
             let updates = Updates {
