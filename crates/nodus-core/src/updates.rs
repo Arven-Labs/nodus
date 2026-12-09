@@ -124,9 +124,7 @@ pub fn collect_updates(runner: &dyn CommandRunner) -> Result<Updates, InventoryE
     let (pacman_source, pacman_output) = match run_or_empty(runner, "checkupdates", &[], 2) {
         Ok(output) => (PacmanSource::Checkupdates, output),
         Err(
-            RunnerError::NotFound { .. }
-            | RunnerError::Spawn { .. }
-            | RunnerError::Failed { code: Some(_), .. },
+            RunnerError::NotFound { .. } | RunnerError::Spawn { .. } | RunnerError::Failed { .. },
         ) => (
             PacmanSource::PacmanQu,
             run_or_empty(runner, "pacman", &["-Qu"], 1)?,
