@@ -2,6 +2,17 @@
 
 Mais recente no topo.
 
+### 2026-12-09 — Sessão 101, o Ctrl-C no prompt de senha do sudo e com o pacman em transação (#583, medição descartável; P-26 (c))
+
+- **Sessão individual.** O dono pediu para seguir a recomendação da abertura (verificações do P-26 e do P-27) "no CI". Nenhum código de produto mudou; workflow de medição à parte (mudança de CI, aprovada no plano).
+- **O que o CI NÃO responde e continua do dono:** `which fakeroot` no PC dele e a decisão do P-27; `nodusctl updates apply` no PC real (sudoers, `use_pty`).
+- **Medição** (`mut/medicao-ctrlc-senha`, #583, fechado, NÃO MESCLADO; `medicao/ctrlc.sh`, `ctrlc.exp`, commit final `b54b05b`, run 48306563580, `headSha` conferido): `expect` com pty, `setpriv`, contêiner `archlinux:base`, sudo 1.9.17p2 **com senha** (`chpasswd`), sem Flatpak, hook de pacman falso. **Não é o PC do dono.**
+- **Rodadas que não valeram:** `e0b3cdf` (run 48305609446): o C6 atualizou os pacotes de verdade e o C7 não achou o que atualizar (`there is nothing to do`, `EOF antes do prompt`; o script saiu com 1, o job ficou vermelho); corrigido com a versão falsa refeita antes de cada cenário. `726e4ef` (run 48306085994) passou, mas o C6 e o C7 **não testavam** o 2º `^C`: o 1º matou só o `sleep` do hook, o pacman terminou e o nodus saiu antes do 2º. Por isso o C8 e o C9.
+- **Resultado (`b54b05b`, 5 cenários chegaram ao ponto medido, `cenarios_que_nao_mediram=0`):** C0 (controle, senha certa e `n`): o nodus diz código 1, como a decisão 5 do ADR 0037. C4 (`^C` no prompt de senha): `sudo: a password is required`, o nodus sobrevive, sai com 1, sem sobras; C5 (sem nodus): mesma mensagem do sudo. C8 (2 `^C` com o hook que ignora SIGINT, pacman em transação): `Interrupt signal received` duas vezes, o pacman termina com 0, o nodus sobrevive, sai com 0 e imprime o aviso final; C9 (sem nodus): igual; nenhum processo sobrando, sem `db.lck`. Com o hook que não ignora SIGINT (C6, C7) o 1º `^C` só mata o hook e o pacman termina com 0 também sem o nodus.
+- **Limites:** o hook é falso e escrito por mim, e roda **depois** de os pacotes serem atualizados: o `^C` durante a **extração** de arquivos não foi medido. `use_pty` e `sudoers` do contêiner não são os do dono. A causa de o `^C` do prompt de senha chegar ao `sudo` e não matar o nodus é leitura de código (`process.rs:36-103`), a medição só mostra o efeito.
+- **P-27 não mexido:** a medição de 2026-12-09 na VM (com `fakeroot` funciona) continua valendo, e a decisão é do dono.
+- P-26 (c) e ADR 0037 atualizados (frases antigas riscadas). **Mutações e `security-auditor`:** não se aplicam (nenhum código mudou).
+
 ### 2026-12-09 — Sessão 100, o Ctrl-C no prompt do pacman, refeito (#581, medição descartável; fecha o S3 inconclusivo da Sessão 99)
 
 - **Sessão individual, mesma conversa da 99.** O dono pediu para fechar o Ctrl-C inconclusivo. Nenhum código de produto mudou; workflow de medição à parte (mudança de CI no mesmo espírito do #578, pedida por ele). Antes: #579 e #580 mesclados em 2026-12-09; na VM (Arch, com `fakeroot`) o `nodusctl updates` funciona com `checkupdates` (P-27, sem pendência aqui).
