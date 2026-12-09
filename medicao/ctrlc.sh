@@ -35,9 +35,9 @@ cenario() {
 }
 
 cenario "C1. nodusctl updates apply: s, depois 1 Ctrl-C no [Y/n] do pacman" \
-  "su tester -c 'nodusctl updates apply'" 'Executar\? \[s/N\]' 1 0
+  "setpriv --reuid=tester --regid=tester --init-groups --reset-env nodusctl updates apply" 'Executar\? \[s/N\]' 1 0
 cenario "C2. nodusctl updates apply: s, depois 2 Ctrl-C (intervalo 1 s)" \
-  "su tester -c 'nodusctl updates apply'" 'Executar\? \[s/N\]' 2 1
+  "setpriv --reuid=tester --regid=tester --init-groups --reset-env nodusctl updates apply" 'Executar\? \[s/N\]' 2 1
 cenario "C3. SEM nodusctl: sudo pacman -Syu, 1 Ctrl-C no [Y/n] (linha de base)" \
-  "su tester -c 'sudo pacman -Syu'" '' 1 0
+  "setpriv --reuid=tester --regid=tester --init-groups --reset-env sudo pacman -Syu" '' 1 0
 sec "fim"
