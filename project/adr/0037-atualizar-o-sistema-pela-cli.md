@@ -14,7 +14,7 @@ Lido em 2026-12-02 (`cli.rs`, `apply.rs`, `repos_sync.rs`, `process.rs`): `prese
 3. **Confirmação dupla.** O `[s/N]` do nodus (mostra a lista do `checkupdates`) e o `[Y/n]` do próprio pacman (mostra a lista real, que pode diferir porque o `-Syu` sincroniza o banco). O nodus nunca responde pelo pacman (ADR 0027).
 4. **Flatpak em passo separado**, com `[s/N]` próprio, como o ADR 0015: `flatpak update`, **sem flag de escopo** (hipótese: é o mesmo escopo do `remote-ls --updates` que gerou o plano; **não medido**, esta máquina não tem remote nem app Flatpak).
 5. **Para no primeiro erro.** Se o pacman não concluir (código de saída diferente de 0, inclusive recusa no `[Y/n]`), o nodus diz isso e **não** pergunta do Flatpak.
-6. **Lista possivelmente velha:** se a fonte for `pacman -Qu` (sem `checkupdates`), o plano avisa que a lista vem do banco local; o `-Syu` busca a lista nova.
+6. **Lista possivelmente velha:** se a fonte for `pacman -Qu` (o `checkupdates` não existe ou falhou: P-27, Sessão 102; lista vazia nessa fonte diz que não prova que o sistema está em dia), o plano avisa que a lista vem do banco local; o `-Syu` busca a lista nova.
 7. **Não reinicia.** Depois de um `-Syu` bem-sucedido, o texto sugere `nodusctl health` (que já detecta kernel novo sem reinício). O nodus não lê o resultado do `-Syu` para decidir nada.
 8. **Sem histórico nesta fatia.** O `updates apply` não grava em `history.jsonl`, e o texto da CLI diz isso. Registrar exigiria uma versão nova do histórico (v6), a recusa explícita de `undo` e os parsers da GUI; fica como fatia própria, a registrar no PENDING.
 
