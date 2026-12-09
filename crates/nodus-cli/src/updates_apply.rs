@@ -52,7 +52,7 @@ pub fn run(
         .as_ref()
         .is_some_and(|apps| !apps.is_empty());
     if !pacman_pending && !flatpak_pending {
-        if updates.pacman_source == PacmanSource::PacmanQu {
+        if updates.pacman_source != PacmanSource::PacmanQu {
             writeln!(
                 output,
                 "Nada a atualizar segundo o banco local (`checkupdates` indisponível ou com erro): isto não prova que o sistema está em dia."
