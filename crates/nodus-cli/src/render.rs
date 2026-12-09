@@ -73,7 +73,7 @@ pub fn render_updates(updates: &Updates) -> String {
         PacmanSource::Checkupdates => writeln!(out, "Pacman ({}):", updates.pacman.len()),
         PacmanSource::PacmanQu => writeln!(
             out,
-            "Pacman ({}) [pode estar desatualizado: `checkupdates` não encontrado, usei `pacman -Qu`]:",
+            "Pacman ({}) [pode estar desatualizado: `checkupdates` indisponível ou com erro, usei `pacman -Qu`]:",
             updates.pacman.len()
         ),
     };
@@ -1385,7 +1385,12 @@ Informe a pasta: `nodusctl workspace <pasta>` ou a variável NODUS_WORKSPACE.\n"
     #[test]
     fn updates_texto_avisa_quando_a_fonte_e_pacman_qu() {
         let texto = render_updates(&atualizacoes(PacmanSource::PacmanQu));
-        assert!(texto.starts_with("Pacman (1) [pode estar desatualizado"));
+        assert!(
+            texto.starts_with(
+                "Pacman (1) [pode estar desatualizado: `checkupdates` indisponível ou com erro, usei `pacman -Qu`]:"
+            ),
+            "{texto}"
+        );
     }
 
     #[test]

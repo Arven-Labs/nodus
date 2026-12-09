@@ -6,7 +6,7 @@
 
 import { array, field, nullableText, object, ParseError, text } from "./parse.ts";
 
-/** `pacman-qu` olha o banco local e pode estar desatualizado (o `checkupdates` não foi encontrado). */
+/** `pacman-qu` olha o banco local e pode estar desatualizado (o `checkupdates` não existe ou falhou). */
 export type PacmanSource = "checkupdates" | "pacman-qu";
 
 export interface PacmanUpdate {

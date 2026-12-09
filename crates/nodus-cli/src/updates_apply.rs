@@ -3,7 +3,7 @@
 //! passa `--noconfirm` e não grava histórico nesta fatia; o `[Y/n]` do pacman é a lista autoritativa.
 
 use anyhow::{Result, anyhow, bail};
-use nodus_core::updates::Updates;
+use nodus_core::updates::{PacmanSource, Updates};
 use std::io::{BufRead, Write};
 
 /// Tudo o que o `apply` precisa saber, já resolvido pelo `main`.
@@ -52,7 +52,14 @@ pub fn run(
         .as_ref()
         .is_some_and(|apps| !apps.is_empty());
     if !pacman_pending && !flatpak_pending {
-        writeln!(output, "Nada a atualizar.")?;
+        if updates.pacman_source == PacmanSource::PacmanQu {
+            writeln!(
+                output,
+                "Nada a atualizar segundo o banco local (`checkupdates` indisponível ou com erro): isto não prova que o sistema está em dia."
+            )?;
+        } else {
+            writeln!(output, "Nada a atualizar.")?;
+        }
         return Ok(Outcome::NothingToDo);
     }
     if !req.interactive {
@@ -126,7 +133,7 @@ fn owned(command: &[&str]) -> Vec<String> {
 mod tests {
     use super::*;
     use anyhow::bail;
-    use nodus_core::updates::{FlatpakUpdate, PacmanSource, PacmanUpdate};
+    use nodus_core::updates::{FlatpakUpdate, PacmanUpdate};
 
     fn pacote(nome: &str, velha: &str, nova: &str) -> PacmanUpdate {
         PacmanUpdate {
@@ -248,6 +255,27 @@ mod tests {
         let json: serde_json::Value = serde_json::from_str(&r.saida).unwrap();
         assert_eq!(json["pacman"][0]["name"], "bash");
         assert_eq!(json["flatpak"][0]["application"], "org.example.App");
+        assert_eq!(perguntas(&r.saida), 0);
+        assert!(r.comandos.is_empty());
+    }
+
+    #[test]
+    fn lista_vazia_pela_fonte_pacman_qu_nao_afirma_que_o_sistema_esta_em_dia() {
+        // Auditor do #585: banco local velho + `checkupdates` com falha dá lista vazia; "Nada a
+        // atualizar." seria falsa segurança (era impossível antes de P-27, a falha abortava).
+        let updates = Updates {
+            pacman_source: PacmanSource::PacmanQu,
+            pacman: vec![],
+            flatpak: Some(vec![]),
+        };
+        let r = rodar(&updates, &TERMINAL, "s\n", false);
+        assert_eq!(r.resultado.unwrap(), Outcome::NothingToDo);
+        assert!(
+            r.saida.contains("não prova que o sistema está em dia"),
+            "{}",
+            r.saida
+        );
+        assert!(!r.saida.contains("Nada a atualizar.\n"), "{}", r.saida);
         assert_eq!(perguntas(&r.saida), 0);
         assert!(r.comandos.is_empty());
     }

@@ -22,7 +22,7 @@ Exit codes: `pacman -Qu` e `checkupdates` saíram com 0 com atualizações pende
 
 ## Decisão
 1. **Instalados:** `pacman -Q` (já em uso) e `flatpak list --columns=application,version,branch,origin,installation`, com a lista de colunas fixada pelo nodus, nunca o padrão do Flatpak.
-2. **Atualizações de pacman:** `checkupdates` como fonte principal, por ver o repositório de fato. `pacman -Qu` fica como alternativa offline, rotulada como "pode estar desatualizada". Nenhuma das duas atualiza nada.
+2. **Atualizações de pacman:** `checkupdates` como fonte principal, por ver o repositório de fato. `pacman -Qu` fica como alternativa offline, rotulada como "pode estar desatualizada". **Emenda de 2026-12-09 (Sessão 102, P-27):** o fallback vale também quando o `checkupdates` existe e falha (sem `fakeroot`, sem rede: sai com código ≠ 2, ou não inicia); morte por sinal continua erro. O código só cobria "não existe", mais estrito que esta linha e que a das Consequências. Nenhuma das duas atualiza nada.
 3. **Atualizações de Flatpak:** `flatpak remote-ls --updates` com colunas fixas.
 4. **O nodus não compara versões no MVP.** `-Qu` e `checkupdates` já entregam o par `velha -> nova`; basta interpretá-lo. Logo, `alpm-types` **não entra agora** (reavaliar se um dia o nodus precisar ordenar versões; `vercmp` como processo é a alternativa antes de uma dependência).
 5. **Parser tolerante só no que o formato permite:** pacman exige exatamente os campos esperados, sem caracteres de controle (como já faz o `parse_pacman_q`); Flatpak divide por tabulação **sem descartar campos vazios** e exige o número de colunas pedido. Linha fora do formato é erro tipado, não é pulada.
