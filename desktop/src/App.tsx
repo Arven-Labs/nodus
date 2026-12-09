@@ -372,7 +372,7 @@ function UpdatesResult({ updates, lidoEm }: { updates: Updates; lidoEm: Date }) 
       <h2>{`Pacman (${updates.pacman.length})`}</h2>
       <div data-testid="updates-pacman">
         {updates.pacman.length === 0 ? (
-          updates.pacmanSource === "pacman-qu" ? (
+          updates.pacmanSource === "checkupdates" ? (
             <p>Nenhuma atualização no banco local; isto não prova que o sistema está em dia.</p>
           ) : (
             <p>Nenhuma atualização.</p>
