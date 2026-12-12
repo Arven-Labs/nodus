@@ -2,6 +2,16 @@
 
 Mais recente no topo.
 
+### 2026-12-12 — Sessão 108, P-29 a1: `history undo` valida o `dir` do histórico contra o HOME real e o cru (#628; mutações #629 a #631, fechadas)
+
+- **Sessão individual, plan mode** (plano aprovado; o dono pediu "vamos de a1"). Quem usa: o dono, só com HOME por symlink e histórico escrito à mão; endurecimento, não aproxima o produto da vez de um pagante (não li `docs/`). Etapa 0: a causa nunca tinha sido reproduzida; o teste de binário com linha v4 escrita à mão a reproduziu.
+- **Mudança:** `dotfiles_history_undo` usa `canonical_home` (falha fechada) e passa também o HOME cru em `Request.raw_home`; `make_plan` valida o `dir` contra o cru e o core contra o real. Docstring de `canonical_home` com a saída manual certa para adoção e ligação.
+- **Provas "antes":** `2b3d77d` (run 49039805544): o teste do HOME real caiu nos 4 casos (`adopt` e `link`, `.ssh` e `.gnupg`), todos parando em "sem terminal". Depois da 1ª correção (só o real), `9cf375e` (run 49040463504): o teste do texto cru caiu nos 4 casos (`.ssh`, `.config/gh`), mesma causa lida no log. Caracterização, verde de primeira: `undo_com_home_symlink_aceita_dir_comum_do_historico_e_para_no_terminal`.
+- **`security-auditor`:** achou que trocar só pelo HOME real inverte o furo (sonda numa cópia da lógica); virou o 2º teste e a validação dupla. Informativos: mensagem sem saída, ordem dos erros, registro (todos tratados acima ou no P-29).
+- **Revisor adversarial (1 leitura):** sem crítico. Aplicados: docstring errada para adoção, asserção da frase `pasta-fonte inválida`, caracterização do `dir` comum na forma crua, docs. Não aplicado, vai ao dono: validar também `canonicalize(dir)` (falharia fechado quando a fonte sumiu, impedindo desfazer uma ligação cuja fonte foi apagada). Sem 2ª leitura do delta final (só teste e docs).
+- **Mutações (base `ca188e8`, #629 a #631, fechadas; nomes conferidos contra a previsão):** U1 `home_dir` no lugar de `canonical_home` → `undo_com_home_symlink_recusa_dir_de_segredo_vindo_do_historico`; U2 só o HOME real na validação do CLI → `undo_com_home_symlink_recusa_dir_de_segredo_escrito_com_o_texto_cru_do_home`; U3 sem o contexto `pasta-fonte inválida` → o mesmo teste. Nenhum unitário antigo de `dotfiles_undo.rs` pega U2 (a camada do core esconde); nenhuma sobrevivente.
+- **Não verificado:** o binário com HOME symlink real fora do CI; o caminho de sucesso do `undo` com o HOME real (os testes de binário param em "sem terminal"); HOME inexistente no `undo` (sem teste); `IsHome` cru e real no teste de CLI (o helper não monta o caso).
+
 ### 2026-12-12 — Sessão 107, P-29 a2 e a3: `link --all` e relatório com HOME por symlink (#622; mutações #623 a #627, fechadas)
 
 - **Sessão individual, plan mode** (plano aprovado). O dono respondeu "siga a recomendação" (a2 + a3 num PR, mesma classe de bug do #615). Quem usa: o dono, só com HOME por symlink; não aproxima o produto da vez de um pagante (não li `docs/`).
