@@ -669,7 +669,8 @@ fn dotfiles_command(json: bool) -> Result<()> {
     // não resolve, o relatório (só leitura, uma nota na tela) segue com o cru, como antes.
     let home_text = std::env::var("HOME").ok();
     let raw = dotfiles::home_dir(home_text.as_deref())?;
-    let real = dotfiles::canonical_home(home_text.as_deref()).unwrap_or_else(|_| raw.clone());
+    let real = dotfiles::canonical_home(home_text.as_deref())
+        .unwrap_or_else(|_| std::path::PathBuf::from("/"));
     let config = config::read(&config_file()?)?;
     let list = nodus_core::dotfiles::effective_list(&config.dotfiles_extra, &config.dotfiles_skip);
     let entries = dotfiles::report(&real, &[&real, &raw], &list)?;
