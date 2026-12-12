@@ -296,6 +296,43 @@ fn com_home_symlink_recusa_pasta_de_segredo() {
     assert!(errados.is_empty(), "{errados:#?}");
 }
 
+/// HOME que não existe (ou symlink quebrado): o `set` recusa dizendo que o HOME não resolve, sem
+/// criar o config. O processo roda na raiz do cenário, porque o HOME não pode ser o diretório atual.
+#[test]
+fn home_que_nao_existe_recusa_dizendo_que_o_home_nao_resolve() {
+    let c = cenario("home-inexistente");
+    let fonte = pasta(&c, "dotfiles");
+    let sumiu = c.raiz.join("sumiu");
+    symlink(c.raiz.join("nao-existe"), &sumiu).unwrap();
+    let errados: Vec<String> = [sumiu, c.raiz.join("outro-que-nao-existe")]
+        .iter()
+        .filter_map(|home| {
+            let saida = Command::new(env!("CARGO_BIN_EXE_nodusctl"))
+                .env_clear()
+                .env("PATH", "/usr/bin:/bin")
+                .env("HOME", home)
+                .env("XDG_CONFIG_HOME", &c.config_home)
+                .env("XDG_STATE_HOME", c.raiz.join("state"))
+                .current_dir(&c.raiz)
+                .args(["dotfiles", "dir", "set", fonte.to_str().unwrap()])
+                .stdin(Stdio::null())
+                .output()
+                .unwrap();
+            let stderr = String::from_utf8_lossy(&saida.stderr).into_owned();
+            (saida.status.success()
+                || config_texto(&c).is_some()
+                || !stderr.contains("resolvendo o HOME"))
+            .then(|| {
+                format!(
+                    "{home:?}: sucesso={} stderr={stderr}",
+                    saida.status.success()
+                )
+            })
+        })
+        .collect();
+    assert!(errados.is_empty(), "{errados:#?}");
+}
+
 /// Caracterização: com o HOME por symlink, uma pasta comum continua sendo gravada (pelo caminho
 /// real). Passa de primeira; prende que a correção não recusa tudo.
 #[test]
