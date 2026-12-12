@@ -122,6 +122,19 @@ fn caminho_relativo_vira_o_caminho_absoluto_real() {
     assert!(r.sucesso, "{}", r.stderr);
     let texto = config_texto(&c).expect("o config não foi criado");
     assert!(texto.contains(&linha_do_dir(&fonte)), "{texto}");
+    // A saída diz o caminho gravado (o real), não o digitado.
+    assert!(r.stdout.contains(fonte.to_str().unwrap()), "{}", r.stdout);
+}
+
+#[test]
+fn gravar_a_mesma_pasta_de_novo_nao_diz_que_antes_era_outra() {
+    let c = cenario("repete");
+    let fonte = pasta(&c, "dotfiles");
+    assert!(rodar(&c, &[fonte.to_str().unwrap()]).sucesso);
+    let r = rodar(&c, &[fonte.to_str().unwrap()]);
+    assert!(r.sucesso, "{}", r.stderr);
+    assert!(r.stdout.contains(fonte.to_str().unwrap()), "{}", r.stdout);
+    assert!(!r.stdout.contains("Antes era"), "{}", r.stdout);
 }
 
 #[test]
