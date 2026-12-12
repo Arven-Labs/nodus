@@ -131,11 +131,30 @@ fn relatorio_nao_marca_fora_do_home_o_link_para_a_pasta_fonte_com_home_symlink()
     assert_eq!(e["outside_home"], false, "{e}");
 }
 
-/// Caracterização: um link para fora do HOME continua marcado, com o HOME por symlink.
+/// P-29 a3, revisão: um link feito à mão com `ln -s ~/dotfiles/.bashrc ~/.bashrc` guarda o texto
+/// cru do HOME (`/home/u/dotfiles/.bashrc`, aqui o caminho do symlink). Está dentro do HOME: o
+/// kernel passa por ele. O relatório compara com o HOME cru e com o real.
+#[test]
+fn relatorio_nao_marca_fora_do_home_o_link_feito_a_mao_com_o_texto_cru_do_home() {
+    let c = cenario("relatorio-texto-cru");
+    let fonte = c.real.join("dotfiles");
+    std::fs::create_dir_all(&fonte).unwrap();
+    std::fs::write(fonte.join(".bashrc"), "# teste\n").unwrap();
+    let alvo_cru = c.home.join("dotfiles/.bashrc");
+    symlink(&alvo_cru, c.real.join(".bashrc")).unwrap();
+    let e = entrada(&rodar(&c, &c.home, &["dotfiles", "--json"]), ".bashrc");
+    assert_eq!(e["kind"], "symlink", "{e}");
+    assert_eq!(e["target"], alvo_cru.to_str().unwrap(), "{e}");
+    assert_eq!(e["outside_home"], false, "{e}");
+}
+
+/// Caracterização: um link para fora do HOME continua marcado, com o HOME por symlink. O alvo é
+/// uma pasta irmã do HOME real (`dados/u2` ao lado de `dados/u`): o prefixo em texto é comum, mas
+/// a comparação é por componente.
 #[test]
 fn relatorio_marca_fora_do_home_o_link_para_outra_pasta_com_home_symlink() {
     let c = cenario("relatorio-fora");
-    let fora = c.raiz.join("fora");
+    let fora = c.raiz.join("dados/u2");
     std::fs::create_dir_all(&fora).unwrap();
     std::fs::write(fora.join(".bashrc"), "# teste\n").unwrap();
     symlink(fora.join(".bashrc"), c.real.join(".bashrc")).unwrap();
