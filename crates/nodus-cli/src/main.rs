@@ -1,8 +1,8 @@
 use anyhow::{Context, Result};
 use clap::Parser;
 use cli::{
-    Cli, Command, DotfilesAction, HistoryAction, PresetAction, ReposAction, UpdatesAction,
-    WorkspaceAction,
+    Cli, Command, DotfilesAction, DotfilesDirAction, HistoryAction, PresetAction, ReposAction,
+    UpdatesAction, WorkspaceAction,
 };
 use nodus_core::history::Manager;
 use nodus_core::runner::CommandRunner;
@@ -73,6 +73,9 @@ fn main() -> Result<()> {
             }) => dotfiles_link(&path),
             Some(DotfilesAction::Link { all: true, .. }) => dotfiles_link_all(),
             Some(DotfilesAction::Link { .. }) => unreachable!("o clap exige um caminho ou --all"),
+            Some(DotfilesAction::Dir {
+                action: DotfilesDirAction::Set { dir },
+            }) => dotfiles_dir_set(&dir),
         },
         Command::Repos {
             dir,
@@ -605,6 +608,11 @@ fn workspace_set(dir: &std::path::Path) -> Result<()> {
         chosen.repo_count,
         file.display()
     ))
+}
+
+// ESQUELETO (só para a rodada vermelha dos testes; a implementação vem depois).
+fn dotfiles_dir_set(dir: &std::path::Path) -> Result<()> {
+    config::write_dotfiles_dir(&config_file()?, dir)
 }
 
 fn workspace_unset() -> Result<()> {

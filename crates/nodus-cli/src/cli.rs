@@ -167,6 +167,21 @@ pub enum DotfilesAction {
         #[arg(long)]
         all: bool,
     },
+    /// A pasta-fonte dos dotfiles (`dotfiles_dir` no config.toml).
+    Dir {
+        #[command(subcommand)]
+        action: DotfilesDirAction,
+    },
+}
+
+#[derive(Subcommand, Debug)]
+pub enum DotfilesDirAction {
+    /// Grava a pasta como pasta-fonte no config do usuário (`~/.config/nodus/config.toml`), sem
+    /// editar o arquivo à mão. Recusa o que o `adopt` recusaria (o próprio HOME, pasta de segredo).
+    Set {
+        /// Pasta-fonte (precisa existir; grava o caminho real).
+        dir: PathBuf,
+    },
 }
 
 #[derive(Subcommand, Debug)]
@@ -400,6 +415,30 @@ mod tests {
             ["nodus", "health", "/tmp"],
         ] {
             assert!(Cli::try_parse_from(args).is_err(), "{args:?} foi aceito");
+        }
+    }
+
+    #[test]
+    fn dotfiles_dir_set_pede_a_pasta_e_o_dir_pede_a_acao() {
+        match Cli::try_parse_from(["nodus", "dotfiles", "dir", "set", "/x"])
+            .unwrap()
+            .command
+        {
+            Command::Dotfiles {
+                action:
+                    Some(DotfilesAction::Dir {
+                        action: DotfilesDirAction::Set { dir },
+                    }),
+                ..
+            } => assert_eq!(dir, PathBuf::from("/x")),
+            outro => panic!("comando errado: {outro:?}"),
+        }
+        for args in [
+            vec!["nodus", "dotfiles", "dir"],
+            vec!["nodus", "dotfiles", "dir", "set"],
+            vec!["nodus", "dotfiles", "dir", "set", "/x", "/y"],
+        ] {
+            assert!(Cli::try_parse_from(&args).is_err(), "{args:?} foi aceito");
         }
     }
 
