@@ -737,7 +737,7 @@ fn dotfiles_link_all() -> Result<()> {
 
 fn dotfiles_adopt(path: &str) -> Result<()> {
     use std::io::IsTerminal;
-    let home = dotfiles::canonical_home(std::env::var("HOME").ok().as_deref())?;
+    let home = dotfiles::home_dir(std::env::var("HOME").ok().as_deref())?;
     let dir = dotfiles_source_dir()?;
     let history_path = history_file()?;
     let now_unix = std::time::SystemTime::now()
