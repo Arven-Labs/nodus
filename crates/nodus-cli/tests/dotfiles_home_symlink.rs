@@ -29,6 +29,11 @@ fn cenario(nome: &str) -> Cenario {
         home, real,
         "premissa: o HOME e o caminho real são textos diferentes"
     );
+    assert_eq!(
+        std::fs::canonicalize(&home).unwrap(),
+        real,
+        "premissa: o symlink do HOME resolve para a pasta real"
+    );
     Cenario {
         config_home: raiz.join("config"),
         home,

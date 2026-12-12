@@ -18,9 +18,10 @@ pub fn home_dir(home: Option<&str>) -> Result<PathBuf> {
 /// vem canônica, então com `HOME=/home/u -> /data/u` o HOME cru nunca casaria com ela e a recusa do
 /// próprio HOME e das pastas de segredo não valeria (P-29 a). Usado por `dir set`, `adopt`, `link`
 /// e `link --all`, que também fazem todo o I/O e mostram os caminhos a partir dele (o efeito no
-/// disco é o mesmo, o texto mostra `/data/u/...`). O `undo`, o `snapshot` e o relatório seguem com
-/// o `home_dir` cru: o `undo` revalida a pasta-fonte do histórico contra o HOME cru de propósito,
-/// para não impedir desfazer uma adoção antiga (limite no P-29).
+/// disco é o mesmo, o texto mostra `/data/u/...`). O `undo` e o `snapshot` seguem com o `home_dir`
+/// cru: o `undo` revalida a pasta-fonte do histórico contra o HOME cru de propósito, para não
+/// impedir desfazer uma adoção antiga (limite no P-29). O relatório `dotfiles` observa pelo real e
+/// compara os alvos com as duas formas (cru e real), com o cru como fallback se o HOME não resolve.
 pub fn canonical_home(home: Option<&str>) -> Result<PathBuf> {
     let home = home_dir(home)?;
     std::fs::canonicalize(&home).with_context(|| format!("resolvendo o HOME {}", home.display()))
@@ -68,11 +69,14 @@ pub fn dotfile_entries(home: &Path, dir: &Path, list: &[String]) -> Result<Vec<D
 
 /// Uma entrada por item da lista, na ordem dela. Valida cada caminho de novo, mesmo vindo do
 /// config (que já valida): o relatório não confia em quem o chamou para barrar segredo.
-pub fn report(home: &Path, list: &[String]) -> Result<Vec<Entry>> {
+///
+/// `home` é onde se observa; `homes` são as formas do HOME contra as quais o alvo de um symlink é
+/// comparado (o texto cru da variável e o caminho real, que diferem com o HOME por symlink).
+pub fn report(home: &Path, homes: &[&Path], list: &[String]) -> Result<Vec<Entry>> {
     list.iter()
         .map(|path| {
             validate_path(path).with_context(|| format!("dotfile {path:?}"))?;
-            Ok(classify(home, path, observe(home, path)?))
+            Ok(classify(homes, path, observe(home, path)?))
         })
         .collect()
 }
@@ -270,7 +274,7 @@ mod tests {
             .map(|p| p.to_string())
             .collect();
 
-        let entradas = report(tmp.path(), &lista).unwrap();
+        let entradas = report(tmp.path(), &[tmp.path()], &lista).unwrap();
 
         let caminhos: Vec<&str> = entradas.iter().map(|e| e.path.as_str()).collect();
         assert_eq!(caminhos, [".profile", ".gitconfig", ".bashrc"]);
@@ -290,7 +294,7 @@ mod tests {
         // Defesa em profundidade: o config já valida, mas o relatório não confia nisso.
         let tmp = TmpDir::novo();
         fs::create_dir_all(tmp.path().join(".ssh")).unwrap();
-        let erro = report(tmp.path(), &[".ssh/id_ed25519".to_string()]).unwrap_err();
+        let erro = report(tmp.path(), &[tmp.path()], &[".ssh/id_ed25519".to_string()]).unwrap_err();
         assert!(format!("{erro:#}").contains(".ssh/id_ed25519"), "{erro:#}");
     }
 }
