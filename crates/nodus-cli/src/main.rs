@@ -616,9 +616,6 @@ fn workspace_set(dir: &std::path::Path) -> Result<()> {
 fn dotfiles_dir_set(dir: &std::path::Path) -> Result<()> {
     let home = dotfiles::home_dir(std::env::var("HOME").ok().as_deref())?;
     let real = std::fs::canonicalize(dir).with_context(|| format!("abrindo {}", dir.display()))?;
-    if !real.is_dir() {
-        anyhow::bail!("{} não é uma pasta", dir.display());
-    }
     nodus_core::dotfiles::validate_dir(&home, &real)
         .map_err(|e| anyhow::anyhow!("pasta-fonte {}: {e}", dir.display()))?;
     let file = config_file()?;
