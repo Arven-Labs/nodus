@@ -217,7 +217,10 @@ fn dotfiles_history_undo(
     history_path: &std::path::Path,
 ) -> Result<()> {
     use std::io::IsTerminal;
-    let home = dotfiles::home_dir(std::env::var("HOME").ok().as_deref())?;
+    // A pasta-fonte vem do histórico (não assinado) e é revalidada contra o HOME real e contra o
+    // texto cru do `$HOME`: um `dir` escrito à mão pode usar qualquer uma das formas (P-29 a1).
+    let raw_home = dotfiles::home_dir(std::env::var("HOME").ok().as_deref())?;
+    let home = dotfiles::canonical_home(std::env::var("HOME").ok().as_deref())?;
     let now_unix = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .context("o relógio do sistema está antes de 1970")?
@@ -225,6 +228,7 @@ fn dotfiles_history_undo(
     let stdin = std::io::stdin();
     let request = dotfiles_undo::Request {
         home: &home,
+        raw_home: &raw_home,
         entries,
         n,
         interactive: stdin.is_terminal(),
