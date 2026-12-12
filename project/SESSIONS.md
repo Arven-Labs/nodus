@@ -2,6 +2,14 @@
 
 Mais recente no topo.
 
+### 2026-12-10 — Sessão 104, `updates apply` rodado numa VM Arch real (P-26 (1)); `serde` yanked (P-28)
+
+- **Sessão individual.** Nenhum código de produto mudou. A abertura não achou tarefa de código com premissa conferida; o dono decidiu que a VM serve para a verificação que era "do PC dele" e a rodou aqui.
+- **O que foi feito:** `cargo install --locked --path crates/nodus-cli` (`main` em `184b126`, 15 s), `nodusctl --version` 0.1.0, `updates apply --help` com o subcomando. Pelo `!` do Claude Code o `apply` recusou ("precisa de terminal interativo", `exit=1`, nada executado). Num terminal normal: `s` no passo, senha do `sudo`, `y` no `[Y/n]` (o dono respondeu `y`, não `n`): 16 pacotes atualizados, kernel incluído, `exit=0`, aviso final do nodus. Depois, `updates` com 0 pendentes e `health` com "Reinicialização: pendente (em uso 7.3.6-arch1-2; instalado 7.3.8-arch1-1)".
+- **Registro:** P-26 (1) ganhou o caminho de sucesso medido (VM, não o PC do dono). O `-&gt;` do painel do `!` era escape do painel; no terminal sai `->`.
+- **Achado fora do plano:** `Cargo.lock` tem `serde`, `serde_core` e `serde_derive` 1.0.229 yanked (aviso do `cargo`); virou **P-28**, sem leitura do `deny.toml`.
+- **Não verificado:** o `n` no `[Y/n]` do pacman na VM, o `use_pty` do `sudoers` da VM, o `^C`, a GUI, o PC do dono.
+
 ### 2026-12-09 — Sessão 103, o Ctrl-C com e sem `use_pty` (#596, medição descartável; parte B da Sessão 102)
 
 - **Sessão individual, mesma conversa da 102.** Nenhum código de produto mudou. Receita da #583, sem plan mode (repete uma receita já feita).
