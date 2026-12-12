@@ -16,12 +16,14 @@ pub fn home_dir(home: Option<&str>) -> Result<PathBuf> {
 
 /// O `$HOME` pelo caminho real (`canonicalize`). O `validate_dir` compara texto: a pasta-fonte já
 /// vem canônica, então com `HOME=/home/u -> /data/u` o HOME cru nunca casaria com ela e a recusa do
-/// próprio HOME e das pastas de segredo não valeria (P-29 a). Usado por `dir set`, `adopt`, `link`
-/// e `link --all`, que também fazem todo o I/O e mostram os caminhos a partir dele (o efeito no
-/// disco é o mesmo, o texto mostra `/data/u/...`). O `undo` e o `snapshot` seguem com o `home_dir`
-/// cru: o `undo` revalida a pasta-fonte do histórico contra o HOME cru de propósito, para não
-/// impedir desfazer uma adoção antiga (limite no P-29). O relatório `dotfiles` observa pelo real e
-/// compara os alvos com as duas formas (cru e real), com o cru como fallback se o HOME não resolve.
+/// próprio HOME e das pastas de segredo não valeria (P-29 a). Usado por `dir set`, `adopt`, `link`,
+/// `link --all` e `history undo` de dotfile (que revalida a pasta-fonte vinda do histórico), que
+/// também fazem todo o I/O e mostram os caminhos a partir dele (o efeito no disco é o mesmo, o texto
+/// mostra `/data/u/...`). Quem tem uma adoção antiga numa pasta de segredo, feita com HOME por
+/// symlink antes do #615, não desfaz mais pelo nodus (remova o symlink à mão; a fonte não é tocada).
+/// O `snapshot` segue com o `home_dir` cru (não revalida pasta-fonte). O relatório `dotfiles`
+/// observa pelo real e compara os alvos com as duas formas (cru e real), com o cru como fallback se
+/// o HOME não resolve.
 pub fn canonical_home(home: Option<&str>) -> Result<PathBuf> {
     let home = home_dir(home)?;
     std::fs::canonicalize(&home).with_context(|| format!("resolvendo o HOME {}", home.display()))
