@@ -14,6 +14,15 @@ pub fn home_dir(home: Option<&str>) -> Result<PathBuf> {
     }
 }
 
+/// O `$HOME` pelo caminho real (`canonicalize`). O `validate_dir` compara texto: a pasta-fonte já
+/// vem canônica, então com `HOME=/home/u -> /data/u` o HOME cru nunca casaria com ela e a recusa do
+/// próprio HOME e das pastas de segredo não valeria (P-29 a). Só para validar a pasta-fonte; os
+/// outros comandos seguem com o `home_dir` cru.
+pub fn canonical_home(home: Option<&str>) -> Result<PathBuf> {
+    let home = home_dir(home)?;
+    std::fs::canonicalize(&home).with_context(|| format!("resolvendo o HOME {}", home.display()))
+}
+
 /// O que há em `home/path`, sem abrir o arquivo e sem seguir o symlink. Ausente (inclusive pai
 /// ausente) não é erro; qualquer outra falha (permissão no pai, por exemplo) é.
 pub fn observe(home: &Path, path: &str) -> Result<Observed> {
