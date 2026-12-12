@@ -217,8 +217,6 @@ pub fn write_workspace(path: &Path, workspace: &Path) -> Result<()> {
 /// leitura recusaria (absoluta, sem componente estranho): gravar outra coisa deixaria o config
 /// ilegível para todos os comandos. HOME e denylist são do `validate_dir`, que o CLI chama antes.
 pub fn write_dotfiles_dir(path: &Path, dir: &Path) -> Result<()> {
-    dotfiles::check_dir_shape(dir)
-        .map_err(|e| anyhow!("`dotfiles_dir`: {}: {e}", dir.display()))?;
     let mut config = read(path)?;
     config.dotfiles_dir = Some(dir.to_path_buf());
     store(path, &config)
