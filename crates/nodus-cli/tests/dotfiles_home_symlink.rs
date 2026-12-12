@@ -251,8 +251,10 @@ fn undo_com_home_symlink_recusa_dir_de_segredo_escrito_com_o_texto_cru_do_home()
         .filter_map(|(acao, dir)| {
             let nome = format!("undo-cru-{acao}{}", dir.replace('/', "-"));
             let r = desfazer_com_dir_do_historico(&nome, acao, dir, true);
-            (r.sucesso || !r.stderr.contains("segredo ou credencial"))
-                .then(|| format!("{acao} {dir}: sucesso={} stderr={}", r.sucesso, r.stderr))
+            (r.sucesso
+                || !r.stderr.contains("pasta-fonte inválida")
+                || !r.stderr.contains("segredo ou credencial"))
+            .then(|| format!("{acao} {dir}: sucesso={} stderr={}", r.sucesso, r.stderr))
         })
         .collect();
     assert!(errados.is_empty(), "{errados:#?}");
@@ -267,8 +269,14 @@ fn undo_com_home_symlink_aceita_dir_comum_do_historico_e_para_no_terminal() {
         .filter_map(|acao| {
             let nome = format!("undo-comum-{acao}");
             let r = desfazer_com_dir_do_historico(&nome, acao, "dotfiles", false);
-            (r.sucesso || !r.stderr.contains("sem terminal interativo"))
-                .then(|| format!("{acao}: sucesso={} stderr={}", r.sucesso, r.stderr))
+            let nome_cru = format!("undo-comum-cru-{acao}");
+            let cru = desfazer_com_dir_do_historico(&nome_cru, acao, "dotfiles", true);
+            [("real", r), ("cru", cru)]
+                .into_iter()
+                .find(|(_, r)| r.sucesso || !r.stderr.contains("sem terminal interativo"))
+                .map(|(forma, r)| {
+                    format!("{acao} {forma}: sucesso={} stderr={}", r.sucesso, r.stderr)
+                })
         })
         .collect();
     assert!(errados.is_empty(), "{errados:#?}");

@@ -19,8 +19,10 @@ pub fn home_dir(home: Option<&str>) -> Result<PathBuf> {
 /// próprio HOME e das pastas de segredo não valeria (P-29 a). Usado por `dir set`, `adopt`, `link`,
 /// `link --all` e `history undo` de dotfile (que revalida a pasta-fonte vinda do histórico), que
 /// também fazem todo o I/O e mostram os caminhos a partir dele (o efeito no disco é o mesmo, o texto
-/// mostra `/data/u/...`). Quem tem uma adoção antiga numa pasta de segredo, feita com HOME por
-/// symlink antes do #615, não desfaz mais pelo nodus (remova o symlink à mão; a fonte não é tocada).
+/// mostra `/data/u/...`). O `undo` valida o `dir` do histórico também contra o texto cru do `$HOME`
+/// (`Request.raw_home`). Quem tem uma adoção ou ligação antiga numa pasta de segredo, feita com HOME
+/// por symlink antes do #615, não desfaz mais pelo nodus: numa ligação, remova o symlink à mão; numa
+/// adoção, copie `<dir>/<caminho>` por cima do symlink (a fonte não é tocada).
 /// O `snapshot` segue com o `home_dir` cru (não revalida pasta-fonte). O relatório `dotfiles`
 /// observa pelo real e compara os alvos com as duas formas (cru e real), com o cru como fallback se
 /// o HOME não resolve.

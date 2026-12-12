@@ -2,7 +2,7 @@
 //! adoção troca o symlink do HOME por uma cópia do conteúdo atual da pasta-fonte; desfazer uma
 //! ligação remove só o symlink. A pasta-fonte não é alterada nos dois casos. Tudo o que pode ser recusado é
 //! recusado **antes** da pergunta. O histórico não é assinado (T5): `path` e `dir` vêm dele e são
-//! revalidados pelo core. A troca é atômica: cópia para um temporário ao lado do symlink, conferida
+//! revalidados pelo core (contra o HOME real) e aqui (contra o texto cru do `$HOME`). A troca é atômica: cópia para um temporário ao lado do symlink, conferida
 //! byte a byte, e `rename` por cima.
 
 use crate::dotfiles::observe;
@@ -20,6 +20,7 @@ use std::path::Path;
 
 /// Tudo o que o undo precisa saber, já resolvido pelo `main`.
 pub struct Request<'a> {
+    /// O HOME real (`canonicalize`), onde o undo observa e desfaz.
     pub home: &'a Path,
     /// O `$HOME` como o ambiente o escreveu (pode ser um symlink). O `dir` do histórico é
     /// revalidado contra `home` (real) e contra este texto: um histórico escrito à mão pode usar
