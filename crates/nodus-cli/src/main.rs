@@ -663,10 +663,16 @@ fn workspace_command(dir: Option<&std::path::Path>, json: bool) -> Result<()> {
 }
 
 fn dotfiles_command(json: bool) -> Result<()> {
-    let home = dotfiles::home_dir(std::env::var("HOME").ok().as_deref())?;
+    // Os alvos dos links são comparados com o HOME cru e com o real: o `adopt` e o `link` gravam a
+    // pasta-fonte canônica, e um `ln -s ~/x ~/y` feito à mão guarda o texto cru; com o HOME por
+    // symlink, só um dos dois marcaria "fora do HOME" um link que está dentro (P-29 a3). Se o HOME
+    // não resolve, o relatório (só leitura, uma nota na tela) segue com o cru, como antes.
+    let home_text = std::env::var("HOME").ok();
+    let raw = dotfiles::home_dir(home_text.as_deref())?;
+    let real = dotfiles::canonical_home(home_text.as_deref()).unwrap_or_else(|_| raw.clone());
     let config = config::read(&config_file()?)?;
     let list = nodus_core::dotfiles::effective_list(&config.dotfiles_extra, &config.dotfiles_skip);
-    let entries = dotfiles::report(&home, &list)?;
+    let entries = dotfiles::report(&real, &[&real, &raw], &list)?;
     if json {
         emit(&format!("{}\n", serde_json::to_string_pretty(&entries)?))?;
     } else {

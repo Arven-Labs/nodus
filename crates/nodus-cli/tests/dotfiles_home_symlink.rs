@@ -1,0 +1,185 @@
+//! `nodusctl dotfiles` e `dotfiles link --all` pelo binário de verdade, com o `$HOME` por symlink
+//! (`/home/u -> /data/u`, P-29 a2 e a3). Os outros testes de dotfiles resolvem a raiz do cenário,
+//! então esse caso nunca era montado. `HOME`, `XDG_CONFIG_HOME` e `XDG_STATE_HOME` apontam para
+//! pastas temporárias do teste.
+
+use std::os::unix::fs::{PermissionsExt, symlink};
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+
+struct Cenario {
+    /// O que vai na variável `HOME`: o symlink.
+    home: PathBuf,
+    /// A pasta para onde o `HOME` aponta (caminho real, já resolvido).
+    real: PathBuf,
+    raiz: PathBuf,
+    config_home: PathBuf,
+}
+
+fn cenario(nome: &str) -> Cenario {
+    let raiz = std::fs::canonicalize(env!("CARGO_TARGET_TMPDIR"))
+        .unwrap()
+        .join(format!("dotfiles-home-symlink-{nome}"));
+    let _ = std::fs::remove_dir_all(&raiz);
+    let real = raiz.join("dados/u");
+    std::fs::create_dir_all(&real).unwrap();
+    let home = raiz.join("home");
+    symlink(&real, &home).unwrap();
+    assert_ne!(
+        home, real,
+        "premissa: o HOME e o caminho real são textos diferentes"
+    );
+    assert_eq!(
+        std::fs::canonicalize(&home).unwrap(),
+        real,
+        "premissa: o symlink do HOME resolve para a pasta real"
+    );
+    Cenario {
+        config_home: raiz.join("config"),
+        home,
+        real,
+        raiz,
+    }
+}
+
+struct Saida {
+    sucesso: bool,
+    stdout: String,
+    stderr: String,
+}
+
+/// Roda o `nodusctl` com o HOME dado, na raiz do cenário (o HOME pode não existir).
+fn rodar(c: &Cenario, home: &Path, args: &[&str]) -> Saida {
+    let saida = Command::new(env!("CARGO_BIN_EXE_nodusctl"))
+        .env_clear()
+        .env("PATH", "/usr/bin:/bin")
+        .env("HOME", home)
+        .env("XDG_CONFIG_HOME", &c.config_home)
+        .env("XDG_STATE_HOME", c.raiz.join("state"))
+        .current_dir(&c.raiz)
+        .args(args)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .output()
+        .unwrap();
+    Saida {
+        sucesso: saida.status.success(),
+        stdout: String::from_utf8_lossy(&saida.stdout).into_owned(),
+        stderr: String::from_utf8_lossy(&saida.stderr).into_owned(),
+    }
+}
+
+/// Config escrito à mão, com as permissões que o nodus exige (pasta 0700, arquivo 0600).
+fn escrever_config(c: &Cenario, conteudo: &str) {
+    let dir = c.config_home.join("nodus");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700)).unwrap();
+    let arquivo = dir.join("config.toml");
+    std::fs::write(&arquivo, conteudo).unwrap();
+    std::fs::set_permissions(&arquivo, std::fs::Permissions::from_mode(0o600)).unwrap();
+}
+
+/// Lê `dotfiles --json` e devolve a entrada de `path`.
+fn entrada(saida: &Saida, path: &str) -> serde_json::Value {
+    assert!(saida.sucesso, "{}", saida.stderr);
+    let lista: serde_json::Value = serde_json::from_str(&saida.stdout).unwrap();
+    lista
+        .as_array()
+        .expect("o `--json` devia ser uma lista")
+        .iter()
+        .find(|e| e["path"] == path)
+        .unwrap_or_else(|| panic!("sem a entrada {path}: {}", saida.stdout))
+        .clone()
+}
+
+/// P-29 a2. Com o HOME por symlink e a pasta-fonte em `~/.ssh` (config à mão), o `link --all` pula
+/// o item pela denylist: nada a ligar, saída 0. Com o HOME cru (a mutação) o item ficaria pronto e
+/// o comando falharia por falta de terminal.
+#[test]
+fn link_all_com_home_symlink_pula_o_item_cuja_fonte_esta_em_pasta_de_segredo() {
+    let c = cenario("link-all");
+    let ssh = c.real.join(".ssh");
+    std::fs::create_dir_all(&ssh).unwrap();
+    std::fs::write(ssh.join(".bashrc"), "# teste\n").unwrap();
+    escrever_config(
+        &c,
+        &format!("version = 1\ndotfiles_dir = {:?}\n", ssh.to_str().unwrap()),
+    );
+    let r = rodar(&c, &c.home, &["dotfiles", "link", "--all"]);
+    assert!(r.sucesso, "{}", r.stderr);
+    assert!(r.stdout.contains("Nada a ligar."), "{}", r.stdout);
+    let linha = r
+        .stdout
+        .lines()
+        .find(|l| l.contains(".bashrc: pulado:"))
+        .unwrap_or_else(|| panic!("o .bashrc não aparece como pulado: {}", r.stdout));
+    assert!(linha.contains("segredo ou credencial"), "{linha}");
+    assert!(
+        std::fs::symlink_metadata(c.real.join(".bashrc")).is_err(),
+        "o link não devia ter sido criado"
+    );
+}
+
+/// P-29 a3. O link que o `adopt`/`link` cria aponta para a pasta-fonte canônica
+/// (`/data/u/dotfiles/...`); com o HOME por symlink isso não é "fora do HOME".
+#[test]
+fn relatorio_nao_marca_fora_do_home_o_link_para_a_pasta_fonte_com_home_symlink() {
+    let c = cenario("relatorio-dentro");
+    let fonte = c.real.join("dotfiles");
+    std::fs::create_dir_all(&fonte).unwrap();
+    std::fs::write(fonte.join(".bashrc"), "# teste\n").unwrap();
+    symlink(fonte.join(".bashrc"), c.real.join(".bashrc")).unwrap();
+    let e = entrada(&rodar(&c, &c.home, &["dotfiles", "--json"]), ".bashrc");
+    assert_eq!(e["kind"], "symlink", "{e}");
+    assert_eq!(e["target"], fonte.join(".bashrc").to_str().unwrap(), "{e}");
+    assert_eq!(e["outside_home"], false, "{e}");
+}
+
+/// P-29 a3, revisão: um link feito à mão com `ln -s ~/dotfiles/.bashrc ~/.bashrc` guarda o texto
+/// cru do HOME (`/home/u/dotfiles/.bashrc`, aqui o caminho do symlink). Está dentro do HOME: o
+/// kernel passa por ele. O relatório compara com o HOME cru e com o real.
+#[test]
+fn relatorio_nao_marca_fora_do_home_o_link_feito_a_mao_com_o_texto_cru_do_home() {
+    let c = cenario("relatorio-texto-cru");
+    let fonte = c.real.join("dotfiles");
+    std::fs::create_dir_all(&fonte).unwrap();
+    std::fs::write(fonte.join(".bashrc"), "# teste\n").unwrap();
+    let alvo_cru = c.home.join("dotfiles/.bashrc");
+    symlink(&alvo_cru, c.real.join(".bashrc")).unwrap();
+    let e = entrada(&rodar(&c, &c.home, &["dotfiles", "--json"]), ".bashrc");
+    assert_eq!(e["kind"], "symlink", "{e}");
+    assert_eq!(e["target"], alvo_cru.to_str().unwrap(), "{e}");
+    assert_eq!(e["outside_home"], false, "{e}");
+}
+
+/// Caracterização: um link para fora do HOME continua marcado, com o HOME por symlink. O alvo é
+/// uma pasta irmã do HOME real (`dados/u2` ao lado de `dados/u`): o prefixo em texto é comum, mas
+/// a comparação é por componente.
+#[test]
+fn relatorio_marca_fora_do_home_o_link_para_outra_pasta_com_home_symlink() {
+    let c = cenario("relatorio-fora");
+    let fora = c.raiz.join("dados/u2");
+    std::fs::create_dir_all(&fora).unwrap();
+    std::fs::write(fora.join(".bashrc"), "# teste\n").unwrap();
+    symlink(fora.join(".bashrc"), c.real.join(".bashrc")).unwrap();
+    let e = entrada(&rodar(&c, &c.home, &["dotfiles", "--json"]), ".bashrc");
+    assert_eq!(e["kind"], "symlink", "{e}");
+    assert_eq!(e["outside_home"], true, "{e}");
+}
+
+/// Caracterização: o relatório é só leitura e segue rodando com um HOME que não existe (tudo
+/// "ausente"), como antes de o `canonical_home` existir.
+#[test]
+fn relatorio_roda_com_home_que_nao_existe() {
+    let c = cenario("relatorio-home-inexistente");
+    let sumiu = c.raiz.join("nao-existe");
+    let r = rodar(&c, &sumiu, &["dotfiles", "--json"]);
+    assert!(r.sucesso, "{}", r.stderr);
+    let lista: serde_json::Value = serde_json::from_str(&r.stdout).unwrap();
+    let lista = lista.as_array().expect("o `--json` devia ser uma lista");
+    assert!(!lista.is_empty(), "{}", r.stdout);
+    let nao_ausentes: Vec<&serde_json::Value> =
+        lista.iter().filter(|e| e["kind"] != "missing").collect();
+    assert!(nao_ausentes.is_empty(), "{nao_ausentes:#?}");
+}

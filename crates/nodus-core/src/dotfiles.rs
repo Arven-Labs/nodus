@@ -110,15 +110,23 @@ pub struct Entry {
 }
 
 /// Transforma a observação em entrada. Para symlink, marca se o alvo sai do `$HOME`, só por texto
-/// (nada é seguido nem lido).
-pub fn classify(home: &Path, path: &str, observed: Observed) -> Entry {
+/// (nada é seguido nem lido). `homes` são as formas do mesmo HOME (o texto cru da variável e o
+/// caminho real, quando o HOME é um symlink): o alvo só sai do HOME se sair de todas, porque um
+/// link feito à mão guarda o texto cru e um link do nodus guarda o caminho real (P-29 a3).
+///
+/// Limite: a comparação é léxica. Um alvo com `..` e um HOME cru de nome ou profundidade diferentes
+/// do real (`/home/u -> /srv/dados/u`) pode ser dado como "dentro" pela forma crua enquanto o kernel
+/// o leva para fora; o efeito é só a nota "(fora do HOME)" que deixa de aparecer (P-29 a3). `homes`
+/// precisa ter ao menos uma forma.
+pub fn classify(homes: &[&Path], path: &str, observed: Observed) -> Entry {
+    debug_assert!(!homes.is_empty(), "classify sem nenhuma forma do HOME");
     let kind = match observed {
         Observed::Missing => Kind::Missing,
         Observed::File { size } => Kind::File { size },
         Observed::Dir => Kind::Dir,
         Observed::Other => Kind::Other,
         Observed::Symlink { target } => {
-            let outside_home = leaves_home(home, path, &target);
+            let outside_home = homes.iter().all(|home| leaves_home(home, path, &target));
             Kind::Symlink {
                 target,
                 outside_home,
@@ -599,7 +607,41 @@ mod tests {
     const HOME: &str = "/home/u";
 
     fn classify_at(path: &str, observed: Observed) -> Entry {
-        classify(Path::new(HOME), path, observed)
+        classify(&[Path::new(HOME)], path, observed)
+    }
+
+    /// P-29 a3: com o HOME por symlink (`/home/u -> /data/u`) o alvo só sai do HOME se sair do texto
+    /// cru e do caminho real; a ordem das duas formas não importa. `/home/u2` não está em `/home/u`.
+    #[test]
+    fn symlink_so_sai_do_home_se_sair_de_todas_as_formas_do_home() {
+        let casos = [
+            ("/home/u/dotfiles/.bashrc", false),
+            ("/data/u/dotfiles/.bashrc", false),
+            ("../dotfiles/.bashrc", false),
+            ("/home/u2/dotfiles/.bashrc", true),
+            ("/data/u2/dotfiles/.bashrc", true),
+            ("/etc/profile", true),
+        ];
+        let ordens = [
+            [Path::new("/data/u"), Path::new("/home/u")],
+            [Path::new("/home/u"), Path::new("/data/u")],
+        ];
+        let errados: Vec<String> = ordens
+            .iter()
+            .flat_map(|homes| casos.iter().map(move |caso| (homes, caso)))
+            .filter_map(|(homes, (alvo, fora))| {
+                let observed = Observed::Symlink {
+                    target: (*alvo).to_string(),
+                };
+                match classify(homes, ".config/git/config", observed).kind {
+                    Kind::Symlink { outside_home, .. } if outside_home == *fora => None,
+                    outro => Some(format!(
+                        "{homes:?} {alvo}: esperava fora={fora}, deu {outro:?}"
+                    )),
+                }
+            })
+            .collect();
+        assert!(errados.is_empty(), "{errados:#?}");
     }
 
     #[test]
