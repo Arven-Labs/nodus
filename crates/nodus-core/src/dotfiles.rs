@@ -126,7 +126,7 @@ pub fn classify(homes: &[&Path], path: &str, observed: Observed) -> Entry {
         Observed::Dir => Kind::Dir,
         Observed::Other => Kind::Other,
         Observed::Symlink { target } => {
-            let outside_home = homes.iter().all(|home| leaves_home(home, path, &target));
+            let outside_home = homes.iter().any(|home| leaves_home(home, path, &target));
             Kind::Symlink {
                 target,
                 outside_home,
