@@ -713,7 +713,7 @@ fn dotfiles_link(path: &str) -> Result<()> {
 
 fn dotfiles_link_all() -> Result<()> {
     use std::io::IsTerminal;
-    let home = dotfiles::canonical_home(std::env::var("HOME").ok().as_deref())?;
+    let home = dotfiles::home_dir(std::env::var("HOME").ok().as_deref())?;
     let dir = dotfiles_source_dir()?;
     let config = config::read(&config_file()?)?;
     let paths = nodus_core::dotfiles::effective_list(&config.dotfiles_extra, &config.dotfiles_skip);
