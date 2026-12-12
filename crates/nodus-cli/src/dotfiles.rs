@@ -23,7 +23,7 @@ pub fn home_dir(home: Option<&str>) -> Result<PathBuf> {
 /// para não impedir desfazer uma adoção antiga (limite no P-29).
 pub fn canonical_home(home: Option<&str>) -> Result<PathBuf> {
     let home = home_dir(home)?;
-    std::fs::canonicalize(&home).with_context(|| format!("resolvendo o HOME {}", home.display()))
+    Ok(std::fs::canonicalize(&home).unwrap_or(home))
 }
 
 /// O que há em `home/path`, sem abrir o arquivo e sem seguir o symlink. Ausente (inclusive pai
