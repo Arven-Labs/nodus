@@ -691,7 +691,7 @@ fn dotfiles_source_dir() -> Result<std::path::PathBuf> {
 
 fn dotfiles_link(path: &str) -> Result<()> {
     use std::io::IsTerminal;
-    let home = dotfiles::canonical_home(std::env::var("HOME").ok().as_deref())?;
+    let home = dotfiles::home_dir(std::env::var("HOME").ok().as_deref())?;
     let dir = dotfiles_source_dir()?;
     let history_path = history_file()?;
     let now_unix = std::time::SystemTime::now()
