@@ -626,7 +626,7 @@ fn dotfiles_dir_set(dir: &std::path::Path) -> Result<()> {
     config::write_dotfiles_dir(&file, &real)?;
     let mut text = format!(
         "Pasta-fonte dos dotfiles gravada: {}; config: {}\n",
-        real.display(),
+        dir.display(),
         file.display()
     );
     if let Some(old) = previous.filter(|old| *old != real) {
