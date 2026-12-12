@@ -629,7 +629,7 @@ fn dotfiles_dir_set(dir: &std::path::Path) -> Result<()> {
         real.display(),
         file.display()
     );
-    if let Some(old) = previous.filter(|old| *old != real) {
+    if let Some(old) = previous {
         text.push_str(&format!("Antes era: {}\n", old.display()));
     }
     emit(&text)
