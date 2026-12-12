@@ -188,12 +188,18 @@ fn relatorio_roda_com_home_que_nao_existe() {
 
 /// Monta o estado de um `adopt` ou `link` já feito (`~/.bashrc -> <dir>/.bashrc`, com o arquivo na
 /// pasta-fonte) e uma linha v4 escrita à mão no histórico com `dir = <real>/<dir_rel>`: o histórico
-/// não é assinado, então o `dir` pode ser qualquer um. Roda `history undo 1` sem terminal.
-fn desfazer_com_dir_do_historico(nome: &str, acao: &str, dir_rel: &str) -> Saida {
+/// não é assinado, então o `dir` pode ser qualquer um. Roda `history undo 1` sem terminal. Com
+/// `texto_cru`, o `dir` gravado no histórico usa o texto do `HOME` (o symlink) no lugar do real.
+fn desfazer_com_dir_do_historico(nome: &str, acao: &str, dir_rel: &str, texto_cru: bool) -> Saida {
     let c = cenario(nome);
-    let dir = c.real.join(dir_rel);
-    std::fs::create_dir_all(&dir).unwrap();
-    std::fs::write(dir.join(".bashrc"), "# teste\n").unwrap();
+    let real = c.real.join(dir_rel);
+    std::fs::create_dir_all(&real).unwrap();
+    std::fs::write(real.join(".bashrc"), "# teste\n").unwrap();
+    let dir = if texto_cru {
+        c.home.join(dir_rel)
+    } else {
+        real
+    };
     symlink(dir.join(".bashrc"), c.real.join(".bashrc")).unwrap();
     let linha = serde_json::json!({
         "version": 4,
@@ -225,7 +231,26 @@ fn undo_com_home_symlink_recusa_dir_de_segredo_vindo_do_historico() {
         .iter()
         .flat_map(|acao| [".ssh", ".gnupg"].map(|dir| (*acao, dir)))
         .filter_map(|(acao, dir)| {
-            let r = desfazer_com_dir_do_historico(&format!("undo-segredo-{acao}{dir}"), acao, dir);
+            let nome = format!("undo-segredo-{acao}{dir}");
+            let r = desfazer_com_dir_do_historico(&nome, acao, dir, false);
+            (r.sucesso || !r.stderr.contains("segredo ou credencial"))
+                .then(|| format!("{acao} {dir}: sucesso={} stderr={}", r.sucesso, r.stderr))
+        })
+        .collect();
+    assert!(errados.is_empty(), "{errados:#?}");
+}
+
+/// P-29 a1, revisão do auditor: o `dir` do histórico escrito com o texto cru do HOME
+/// (`/home/u/.ssh`) também é recusado; trocar o HOME cru pelo real só moveria o furo para esta
+/// forma. A revalidação vale contra as duas.
+#[test]
+fn undo_com_home_symlink_recusa_dir_de_segredo_escrito_com_o_texto_cru_do_home() {
+    let errados: Vec<String> = ["adopt", "link"]
+        .iter()
+        .flat_map(|acao| [".ssh", ".config/gh"].map(|dir| (*acao, dir)))
+        .filter_map(|(acao, dir)| {
+            let nome = format!("undo-cru-{acao}{}", dir.replace('/', "-"));
+            let r = desfazer_com_dir_do_historico(&nome, acao, dir, true);
             (r.sucesso || !r.stderr.contains("segredo ou credencial"))
                 .then(|| format!("{acao} {dir}: sucesso={} stderr={}", r.sucesso, r.stderr))
         })
@@ -240,7 +265,8 @@ fn undo_com_home_symlink_aceita_dir_comum_do_historico_e_para_no_terminal() {
     let errados: Vec<String> = ["adopt", "link"]
         .iter()
         .filter_map(|acao| {
-            let r = desfazer_com_dir_do_historico(&format!("undo-comum-{acao}"), acao, "dotfiles");
+            let nome = format!("undo-comum-{acao}");
+            let r = desfazer_com_dir_do_historico(&nome, acao, "dotfiles", false);
             (r.sucesso || !r.stderr.contains("sem terminal interativo"))
                 .then(|| format!("{acao}: sucesso={} stderr={}", r.sucesso, r.stderr))
         })
