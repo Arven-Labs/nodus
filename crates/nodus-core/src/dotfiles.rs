@@ -113,7 +113,13 @@ pub struct Entry {
 /// (nada é seguido nem lido). `homes` são as formas do mesmo HOME (o texto cru da variável e o
 /// caminho real, quando o HOME é um symlink): o alvo só sai do HOME se sair de todas, porque um
 /// link feito à mão guarda o texto cru e um link do nodus guarda o caminho real (P-29 a3).
+///
+/// Limite: a comparação é léxica. Um alvo com `..` e um HOME cru de nome ou profundidade diferentes
+/// do real (`/home/u -> /srv/dados/u`) pode ser dado como "dentro" pela forma crua enquanto o kernel
+/// o leva para fora; o efeito é só a nota "(fora do HOME)" que deixa de aparecer (P-29 a3). `homes`
+/// precisa ter ao menos uma forma.
 pub fn classify(homes: &[&Path], path: &str, observed: Observed) -> Entry {
+    debug_assert!(!homes.is_empty(), "classify sem nenhuma forma do HOME");
     let kind = match observed {
         Observed::Missing => Kind::Missing,
         Observed::File { size } => Kind::File { size },
