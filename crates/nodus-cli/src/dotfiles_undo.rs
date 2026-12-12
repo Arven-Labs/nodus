@@ -9,7 +9,7 @@ use crate::dotfiles::observe;
 use crate::dotfiles_adopt::{check_parents, snapshot};
 use anyhow::{Context, Result, bail};
 use nodus_core::dotfiles::{
-    UndoAdoptPlan, UndoLinkPlan, plan_undo_adopt, plan_undo_link, validate_path,
+    UndoAdoptPlan, UndoLinkPlan, plan_undo_adopt, plan_undo_link, validate_dir, validate_path,
 };
 use nodus_core::history::{HistoryEntry, entry_for_dotfile_undo};
 use nodus_core::undo::{DotfileKind, select_dotfile_entry};
@@ -21,6 +21,10 @@ use std::path::Path;
 /// Tudo o que o undo precisa saber, já resolvido pelo `main`.
 pub struct Request<'a> {
     pub home: &'a Path,
+    /// O `$HOME` como o ambiente o escreveu (pode ser um symlink). O `dir` do histórico é
+    /// revalidado contra `home` (real) e contra este texto: um histórico escrito à mão pode usar
+    /// qualquer uma das formas (P-29 a1).
+    pub raw_home: &'a Path,
     pub entries: &'a [HistoryEntry],
     /// Número da entrada, como `nodusctl history` mostra (a partir de 1).
     pub n: u32,
@@ -67,6 +71,10 @@ fn render_plan(plan: &Plan) -> String {
 fn make_plan(request: &Request, kind: DotfileKind, path: &str, dir: &Path) -> Result<Plan> {
     let context = || format!("dotfile {path:?}");
     validate_path(path).with_context(context)?;
+    // O core valida contra `home` (real); a forma crua do HOME também vale para um `dir` escrito à mão.
+    validate_dir(request.raw_home, dir)
+        .context("pasta-fonte inválida")
+        .with_context(context)?;
     check_parents(request.home, path).with_context(context)?;
     let link = observe(request.home, path)?;
     match kind {
@@ -304,6 +312,7 @@ mod tests {
     ) -> (Result<Outcome>, String) {
         let pedido = Request {
             home: &c.home,
+            raw_home: &c.home,
             entries,
             n,
             interactive,
