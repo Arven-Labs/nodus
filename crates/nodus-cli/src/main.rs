@@ -612,9 +612,9 @@ fn workspace_set(dir: &std::path::Path) -> Result<()> {
 
 /// Grava a pasta-fonte dos dotfiles no config. Confere o que o `adopt` conferiria (existe, é pasta,
 /// não é o HOME nem pasta de segredo) e grava o caminho real, não o digitado; o HOME é o da
-/// variável, como no `adopt`.
+/// variável (pelo caminho real), como no `adopt`.
 fn dotfiles_dir_set(dir: &std::path::Path) -> Result<()> {
-    let home = dotfiles::home_dir(std::env::var("HOME").ok().as_deref())?;
+    let home = dotfiles::canonical_home(std::env::var("HOME").ok().as_deref())?;
     let real = std::fs::canonicalize(dir).with_context(|| format!("abrindo {}", dir.display()))?;
     if !real.is_dir() {
         anyhow::bail!("{} não é uma pasta", dir.display());
@@ -691,7 +691,7 @@ fn dotfiles_source_dir() -> Result<std::path::PathBuf> {
 
 fn dotfiles_link(path: &str) -> Result<()> {
     use std::io::IsTerminal;
-    let home = dotfiles::home_dir(std::env::var("HOME").ok().as_deref())?;
+    let home = dotfiles::canonical_home(std::env::var("HOME").ok().as_deref())?;
     let dir = dotfiles_source_dir()?;
     let history_path = history_file()?;
     let now_unix = std::time::SystemTime::now()
@@ -713,7 +713,7 @@ fn dotfiles_link(path: &str) -> Result<()> {
 
 fn dotfiles_link_all() -> Result<()> {
     use std::io::IsTerminal;
-    let home = dotfiles::home_dir(std::env::var("HOME").ok().as_deref())?;
+    let home = dotfiles::canonical_home(std::env::var("HOME").ok().as_deref())?;
     let dir = dotfiles_source_dir()?;
     let config = config::read(&config_file()?)?;
     let paths = nodus_core::dotfiles::effective_list(&config.dotfiles_extra, &config.dotfiles_skip);
@@ -737,7 +737,7 @@ fn dotfiles_link_all() -> Result<()> {
 
 fn dotfiles_adopt(path: &str) -> Result<()> {
     use std::io::IsTerminal;
-    let home = dotfiles::home_dir(std::env::var("HOME").ok().as_deref())?;
+    let home = dotfiles::canonical_home(std::env::var("HOME").ok().as_deref())?;
     let dir = dotfiles_source_dir()?;
     let history_path = history_file()?;
     let now_unix = std::time::SystemTime::now()
