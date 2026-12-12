@@ -220,7 +220,7 @@ pub fn write_dotfiles_dir(path: &Path, dir: &Path) -> Result<()> {
     dotfiles::check_dir_shape(dir)
         .map_err(|e| anyhow!("`dotfiles_dir`: {}: {e}", dir.display()))?;
     let mut config = read(path)?;
-    config.dotfiles_dir = Some(dir.to_path_buf());
+    config.dotfiles_dir = config.dotfiles_dir.take().or(Some(dir.to_path_buf()));
     store(path, &config)
 }
 
