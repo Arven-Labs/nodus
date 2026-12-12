@@ -663,7 +663,12 @@ fn workspace_command(dir: Option<&std::path::Path>, json: bool) -> Result<()> {
 }
 
 fn dotfiles_command(json: bool) -> Result<()> {
-    let home = dotfiles::home_dir(std::env::var("HOME").ok().as_deref())?;
+    // Pelo caminho real: o `adopt` e o `link` gravam links para a pasta-fonte canônica, e com o HOME
+    // por symlink o HOME cru os marcaria "fora do HOME" (P-29 a3). Se o HOME não resolve, o relatório
+    // (só leitura, uma nota na tela) segue com o cru, como antes.
+    let home_text = std::env::var("HOME").ok();
+    let home = dotfiles::canonical_home(home_text.as_deref())
+        .or_else(|_| dotfiles::home_dir(home_text.as_deref()))?;
     let config = config::read(&config_file()?)?;
     let list = nodus_core::dotfiles::effective_list(&config.dotfiles_extra, &config.dotfiles_skip);
     let entries = dotfiles::report(&home, &list)?;
