@@ -672,7 +672,7 @@ fn dotfiles_command(json: bool) -> Result<()> {
     let real = dotfiles::canonical_home(home_text.as_deref()).unwrap_or_else(|_| raw.clone());
     let config = config::read(&config_file()?)?;
     let list = nodus_core::dotfiles::effective_list(&config.dotfiles_extra, &config.dotfiles_skip);
-    let entries = dotfiles::report(&real, &[&real, &raw], &list)?;
+    let entries = dotfiles::report(&real, &[&real], &list)?;
     if json {
         emit(&format!("{}\n", serde_json::to_string_pretty(&entries)?))?;
     } else {
