@@ -213,9 +213,15 @@ pub fn write_workspace(path: &Path, workspace: &Path) -> Result<()> {
     store(path, &config)
 }
 
-// ESQUELETO (só para a rodada vermelha dos testes; a implementação vem depois).
-pub fn write_dotfiles_dir(_path: &Path, _dir: &Path) -> Result<()> {
-    Ok(())
+/// Grava a pasta-fonte dos dotfiles (`dotfiles_dir`), mantendo o resto do config. Recusa o que a
+/// leitura recusaria (absoluta, sem componente estranho): gravar outra coisa deixaria o config
+/// ilegível para todos os comandos. HOME e denylist são do `validate_dir`, que o CLI chama antes.
+pub fn write_dotfiles_dir(path: &Path, dir: &Path) -> Result<()> {
+    dotfiles::check_dir_shape(dir)
+        .map_err(|e| anyhow!("`dotfiles_dir`: {}: {e}", dir.display()))?;
+    let mut config = read(path)?;
+    config.dotfiles_dir = Some(dir.to_path_buf());
+    store(path, &config)
 }
 
 /// Esquece a pasta de workspace, mantendo as listas. `false` se não havia pasta gravada.

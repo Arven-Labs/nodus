@@ -610,9 +610,29 @@ fn workspace_set(dir: &std::path::Path) -> Result<()> {
     ))
 }
 
-// ESQUELETO (só para a rodada vermelha dos testes; a implementação vem depois).
+/// Grava a pasta-fonte dos dotfiles no config. Confere o que o `adopt` conferiria (existe, é pasta,
+/// não é o HOME nem pasta de segredo) e grava o caminho real, não o digitado; o HOME é o da
+/// variável, como no `adopt`.
 fn dotfiles_dir_set(dir: &std::path::Path) -> Result<()> {
-    config::write_dotfiles_dir(&config_file()?, dir)
+    let home = dotfiles::home_dir(std::env::var("HOME").ok().as_deref())?;
+    let real = std::fs::canonicalize(dir).with_context(|| format!("abrindo {}", dir.display()))?;
+    if !real.is_dir() {
+        anyhow::bail!("{} não é uma pasta", dir.display());
+    }
+    nodus_core::dotfiles::validate_dir(&home, &real)
+        .map_err(|e| anyhow::anyhow!("pasta-fonte {}: {e}", dir.display()))?;
+    let file = config_file()?;
+    let previous = config::read(&file)?.dotfiles_dir;
+    config::write_dotfiles_dir(&file, &real)?;
+    let mut text = format!(
+        "Pasta-fonte dos dotfiles gravada: {}; config: {}\n",
+        real.display(),
+        file.display()
+    );
+    if let Some(old) = previous.filter(|old| *old != real) {
+        text.push_str(&format!("Antes era: {}\n", old.display()));
+    }
+    emit(&text)
 }
 
 fn workspace_unset() -> Result<()> {
