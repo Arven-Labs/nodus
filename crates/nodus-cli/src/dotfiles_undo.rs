@@ -73,9 +73,7 @@ fn make_plan(request: &Request, kind: DotfileKind, path: &str, dir: &Path) -> Re
     let context = || format!("dotfile {path:?}");
     validate_path(path).with_context(context)?;
     // O core valida contra `home` (real); a forma crua do HOME também vale para um `dir` escrito à mão.
-    validate_dir(request.raw_home, dir)
-        .context("pasta-fonte inválida")
-        .with_context(context)?;
+    validate_dir(request.raw_home, dir).with_context(context)?;
     check_parents(request.home, path).with_context(context)?;
     let link = observe(request.home, path)?;
     match kind {
