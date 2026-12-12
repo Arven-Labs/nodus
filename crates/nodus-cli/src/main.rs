@@ -619,8 +619,7 @@ fn dotfiles_dir_set(dir: &std::path::Path) -> Result<()> {
     if !real.is_dir() {
         anyhow::bail!("{} não é uma pasta", dir.display());
     }
-    nodus_core::dotfiles::validate_dir(&home, &real)
-        .map_err(|e| anyhow::anyhow!("pasta-fonte {}: {e}", dir.display()))?;
+    let _ = &home;
     let file = config_file()?;
     let previous = config::read(&file)?.dotfiles_dir;
     config::write_dotfiles_dir(&file, &real)?;
