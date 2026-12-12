@@ -614,7 +614,7 @@ fn workspace_set(dir: &std::path::Path) -> Result<()> {
 /// não é o HOME nem pasta de segredo) e grava o caminho real, não o digitado; o HOME é o da
 /// variável (pelo caminho real), como no `adopt`.
 fn dotfiles_dir_set(dir: &std::path::Path) -> Result<()> {
-    let home = dotfiles::canonical_home(std::env::var("HOME").ok().as_deref())?;
+    let home = dotfiles::home_dir(std::env::var("HOME").ok().as_deref())?;
     let real = std::fs::canonicalize(dir).with_context(|| format!("abrindo {}", dir.display()))?;
     if !real.is_dir() {
         anyhow::bail!("{} não é uma pasta", dir.display());
