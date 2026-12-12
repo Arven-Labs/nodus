@@ -34,6 +34,10 @@ struct Saida {
 }
 
 fn rodar(c: &Cenario, args: &[&str]) -> Saida {
+    rodar_comando(c, &["dotfiles", "dir", "set"], args)
+}
+
+fn rodar_comando(c: &Cenario, comando: &[&str], args: &[&str]) -> Saida {
     let saida = Command::new(env!("CARGO_BIN_EXE_nodusctl"))
         .env_clear()
         .env("PATH", "/usr/bin:/bin")
@@ -41,7 +45,7 @@ fn rodar(c: &Cenario, args: &[&str]) -> Saida {
         .env("XDG_CONFIG_HOME", &c.config_home)
         .env("XDG_STATE_HOME", c.raiz.join("state"))
         .current_dir(&c.home)
-        .args(["dotfiles", "dir", "set"])
+        .args(comando)
         .args(args)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
@@ -65,6 +69,25 @@ fn config_texto(c: &Cenario) -> Option<String> {
 
 fn modo(path: &Path) -> u32 {
     std::fs::metadata(path).unwrap().permissions().mode() & 0o777
+}
+
+/// Como `cenario`, mas o `$HOME` é um symlink para a pasta real (`/home/u -> /data/u`). Os outros
+/// cenários resolvem a raiz, então esse caso nunca era montado (P-29 a). `pasta` devolve o caminho
+/// real, e `c.home` é o caminho do symlink, o que vai para a variável `HOME`.
+fn cenario_com_home_symlink(nome: &str) -> Cenario {
+    let raiz = std::fs::canonicalize(env!("CARGO_TARGET_TMPDIR"))
+        .unwrap()
+        .join(format!("dotfiles-dir-set-{nome}"));
+    let _ = std::fs::remove_dir_all(&raiz);
+    let real = raiz.join("dados/u");
+    std::fs::create_dir_all(&real).unwrap();
+    let home = raiz.join("home");
+    symlink(&real, &home).unwrap();
+    Cenario {
+        config_home: raiz.join("config"),
+        home,
+        raiz,
+    }
 }
 
 /// Cria uma pasta dentro do HOME e devolve o caminho real.
@@ -217,6 +240,89 @@ fn recusa_o_home_e_pasta_de_segredo_como_o_adopt_recusaria() {
             let alterou = config_texto(&c).as_deref() != Some(antes.as_str());
             (r.sucesso || alterou)
                 .then(|| format!("{caso}: sucesso={} alterou={alterou}", r.sucesso))
+        })
+        .collect();
+    assert!(errados.is_empty(), "{errados:#?}");
+}
+
+// ---- P-29 (a): o HOME é um symlink (`/home/u -> /data/u`) ----
+
+#[test]
+fn com_home_symlink_recusa_o_proprio_home() {
+    let c = cenario_com_home_symlink("home-symlink-home");
+    let real = std::fs::canonicalize(&c.home).unwrap();
+    // Premissa: o caminho do `HOME` e o real são textos diferentes.
+    assert_ne!(c.home, real);
+    let casos = [c.home.clone(), real];
+    let errados: Vec<String> = casos
+        .iter()
+        .filter_map(|caso| {
+            let r = rodar(&c, &[caso.to_str().unwrap()]);
+            let alterou = config_texto(&c).is_some();
+            (r.sucesso || alterou || !r.stderr.contains("próprio HOME")).then(|| {
+                format!(
+                    "{caso:?}: sucesso={} alterou={alterou} stderr={}",
+                    r.sucesso, r.stderr
+                )
+            })
+        })
+        .collect();
+    assert!(errados.is_empty(), "{errados:#?}");
+}
+
+#[test]
+fn com_home_symlink_recusa_pasta_de_segredo() {
+    let c = cenario_com_home_symlink("home-symlink-segredo");
+    let fonte = pasta(&c, "dotfiles");
+    assert!(rodar(&c, &[fonte.to_str().unwrap()]).sucesso);
+    let antes = config_texto(&c).unwrap();
+    let ssh = pasta(&c, ".ssh");
+    let chaves = pasta(&c, ".ssh/chaves");
+    // O caminho digitado pelo symlink e o real caem no mesmo lugar depois do `canonicalize`.
+    let casos = [ssh, chaves, c.home.join(".ssh"), c.home.join(".ssh/chaves")];
+    let errados: Vec<String> = casos
+        .iter()
+        .filter_map(|caso| {
+            let r = rodar(&c, &[caso.to_str().unwrap()]);
+            let alterou = config_texto(&c).as_deref() != Some(antes.as_str());
+            (r.sucesso || alterou || !r.stderr.contains("segredo ou credencial")).then(|| {
+                format!(
+                    "{caso:?}: sucesso={} alterou={alterou} stderr={}",
+                    r.sucesso, r.stderr
+                )
+            })
+        })
+        .collect();
+    assert!(errados.is_empty(), "{errados:#?}");
+}
+
+/// Caracterização: com o HOME por symlink, uma pasta comum continua sendo gravada (pelo caminho
+/// real). Passa de primeira; prende que a correção não recusa tudo.
+#[test]
+fn com_home_symlink_grava_uma_pasta_comum() {
+    let c = cenario_com_home_symlink("home-symlink-comum");
+    let fonte = pasta(&c, "dotfiles");
+    let r = rodar(&c, &[c.home.join("dotfiles").to_str().unwrap()]);
+    assert!(r.sucesso, "{}", r.stderr);
+    let texto = config_texto(&c).expect("o config não foi criado");
+    assert!(texto.contains(&linha_do_dir(&fonte)), "{texto}");
+}
+
+/// O `adopt` e o `link` recebem a pasta-fonte do config (por `canonicalize`) e o HOME da variável;
+/// com o HOME por symlink, a pasta de segredo escrita à mão no config também tem de ser recusada.
+/// A recusa vem do plano, antes da checagem de terminal (stdin é nulo no teste).
+#[test]
+fn com_home_symlink_adopt_e_link_recusam_fonte_em_pasta_de_segredo() {
+    let c = cenario_com_home_symlink("home-symlink-adopt");
+    let ssh = pasta(&c, ".ssh");
+    std::fs::write(c.home.join(".bashrc"), "# teste\n").unwrap();
+    escrever_config(&c, &format!("version = 1\n{}\n", linha_do_dir(&ssh)));
+    let errados: Vec<String> = [["dotfiles", "adopt"], ["dotfiles", "link"]]
+        .iter()
+        .filter_map(|comando| {
+            let r = rodar_comando(&c, comando, &[".bashrc"]);
+            (r.sucesso || !r.stderr.contains("segredo ou credencial"))
+                .then(|| format!("{comando:?}: sucesso={} stderr={}", r.sucesso, r.stderr))
         })
         .collect();
     assert!(errados.is_empty(), "{errados:#?}");
