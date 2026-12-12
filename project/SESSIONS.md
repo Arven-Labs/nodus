@@ -2,6 +2,15 @@
 
 Mais recente no topo.
 
+### 2026-12-12 — Sessão 106, P-29 (a): HOME por symlink (#615; mutações #616 a #621, fechadas)
+
+- **Sessão individual, plan mode** (plano aprovado). Abertura: nenhum item de código com premissa conferida; o dono respondeu "siga a recomendação" (item (a) do P-29, que dizia "reabre quando o dono decidir (a) ou (b)"; a dispensa cobre só (a)). Quem usa: o dono, só com HOME por symlink; endurecimento, não aproxima o produto da vez de um pagante (não li `docs/`).
+- **Mudança:** `canonical_home` (`nodus-cli/src/dotfiles.rs`) e uso em `dir set`, `adopt`, `link` e `link --all` (`main.rs`); `validate_dir` continua pura. `undo`, `snapshot` e o relatório seguem com o HOME cru (limites a1 e a3 no P-29).
+- **Prova "antes":** `51144bc` (só testes), run 49029664735: **3 caíram por asserção** (`com_home_symlink_recusa_o_proprio_home`, `com_home_symlink_recusa_pasta_de_segredo`, `com_home_symlink_adopt_e_link_recusam_fonte_em_pasta_de_segredo`); o `set` gravou o HOME e `.ssh` com saída 0, e `adopt`/`link` passaram pela validação e só pararam adiante (sem terminal; arquivo ausente). **Caracterização, verde de primeira:** `com_home_symlink_grava_uma_pasta_comum`. Implementação `9716aa2`, verde. Reforço `95f4b63` (teste de HOME inexistente, docstring corrigida), verde, base das mutações.
+- **`security-auditor`** (leitura, sem rodar o binário): sem achado crítico, alto nem médio; B1 (undo), B2 (`link --all` sem teste), B3 (docstring falso, corrigido), B4 e B5 (anteriores) viraram os limites a1 a a4 do P-29.
+- **Mutações (base `95f4b63`, #616 a #621, fechadas):** M1 sem usar o real → os 3 de recusa (como previsto); M2 `set` com HOME cru → `recusa_o_proprio_home`, `recusa_pasta_de_segredo` **e** `home_que_nao_existe_…` (não previ o terceiro); M3 `adopt` e M4 `link` com HOME cru → `adopt_e_link_…` (o mesmo teste, não separa os dois); **M5 `link --all` com HOME cru: sobrevive**, confirmada por `workflow_dispatch` (run 49030763886); M6 erro do `canonicalize` engolido → `home_que_nao_existe_…`.
+- **Não verificado:** o binário com HOME symlink real (só o binário de teste no CI); `undo` e `link --all` com HOME symlink; HOME em FUSE ou rede.
+
 ### 2026-12-12 — Sessão 105, `nodusctl dotfiles dir set` (#604; mutações #605 a #614, fechadas)
 
 - **Sessão individual, plan mode** (plano aprovado; hash do commit em `--version` descartado nesta rodada: não medi se o checkout do `cargo install --git --tag` traz `.git`). Pedido: código, sem tarefa em mente; a abertura não achou item de código com premissa conferida, e a "dor de uso" (config à mão, `SESSIONS.md:1065`) virou a tarefa. Quem usa: o dono, numa máquina; não aproxima o produto da vez de um pagante (não li `docs/`).
