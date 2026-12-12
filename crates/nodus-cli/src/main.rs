@@ -622,7 +622,9 @@ fn dotfiles_dir_set(dir: &std::path::Path) -> Result<()> {
     nodus_core::dotfiles::validate_dir(&home, &real)
         .map_err(|e| anyhow::anyhow!("pasta-fonte {}: {e}", dir.display()))?;
     let file = config_file()?;
-    let previous = config::read(&file)?.dotfiles_dir;
+    let previous = config::read(&file)?
+        .dotfiles_dir
+        .and(None::<std::path::PathBuf>);
     config::write_dotfiles_dir(&file, &real)?;
     let mut text = format!(
         "Pasta-fonte dos dotfiles gravada: {}; config: {}\n",
