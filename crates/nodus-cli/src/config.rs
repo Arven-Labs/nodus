@@ -213,6 +213,17 @@ pub fn write_workspace(path: &Path, workspace: &Path) -> Result<()> {
     store(path, &config)
 }
 
+/// Grava a pasta-fonte dos dotfiles (`dotfiles_dir`), mantendo o resto do config. Recusa o que a
+/// leitura recusaria (absoluta, sem componente estranho): gravar outra coisa deixaria o config
+/// ilegível para todos os comandos. HOME e denylist são do `validate_dir`, que o CLI chama antes.
+pub fn write_dotfiles_dir(path: &Path, dir: &Path) -> Result<()> {
+    dotfiles::check_dir_shape(dir)
+        .map_err(|e| anyhow!("`dotfiles_dir`: {}: {e}", dir.display()))?;
+    let mut config = read(path)?;
+    config.dotfiles_dir = Some(dir.to_path_buf());
+    store(path, &config)
+}
+
 /// Esquece a pasta de workspace, mantendo as listas. `false` se não havia pasta gravada.
 pub fn clear_workspace(path: &Path) -> Result<bool> {
     let mut config = read(path)?;
@@ -737,6 +748,54 @@ mod tests {
                 ..Config::default()
             }
         );
+    }
+
+    #[test]
+    fn write_dotfiles_dir_grava_e_a_leitura_devolve_a_pasta() {
+        let tmp = TmpDir::novo();
+        let path = caminho(&tmp);
+        write_dotfiles_dir(&path, Path::new("/home/u/dotfiles")).unwrap();
+        assert_eq!(
+            read(&path).unwrap().dotfiles_dir,
+            Some(PathBuf::from("/home/u/dotfiles"))
+        );
+    }
+
+    #[test]
+    fn write_dotfiles_dir_preserva_o_workspace_e_as_listas_e_troca_a_pasta_antiga() {
+        let tmp = TmpDir::novo();
+        let path = caminho(&tmp);
+        add_ignored(&path, &nomes(&["a"]), &nomes(&["org.x.A"])).unwrap();
+        write_workspace(&path, Path::new("/ws")).unwrap();
+        write_dotfiles_dir(&path, Path::new("/home/u/antiga")).unwrap();
+        write_dotfiles_dir(&path, Path::new("/home/u/nova")).unwrap();
+        assert_eq!(
+            read(&path).unwrap(),
+            Config {
+                workspace: Some(PathBuf::from("/ws")),
+                dotfiles_dir: Some(PathBuf::from("/home/u/nova")),
+                ignore_pacman: nomes(&["a"]),
+                ignore_flatpak: nomes(&["org.x.A"]),
+                ..Config::default()
+            }
+        );
+    }
+
+    #[test]
+    fn write_dotfiles_dir_recusa_pasta_que_a_leitura_recusaria_e_nao_altera_o_config() {
+        // Gravar o que `read` recusa deixaria o config ilegível para todos os comandos.
+        let tmp = TmpDir::novo();
+        let path = caminho(&tmp);
+        write_dotfiles_dir(&path, Path::new("/home/u/dotfiles")).unwrap();
+        let errados: Vec<String> = ["relativo/dir", "", "/a/../b", "/a/./b", "/a//b", "/a/b\nc"]
+            .iter()
+            .filter(|caso| {
+                write_dotfiles_dir(&path, Path::new(caso)).is_ok()
+                    || read(&path).unwrap().dotfiles_dir != Some(PathBuf::from("/home/u/dotfiles"))
+            })
+            .map(|caso| format!("{caso:?}"))
+            .collect();
+        assert!(errados.is_empty(), "{errados:#?}");
     }
 
     #[test]

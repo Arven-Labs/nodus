@@ -1,8 +1,8 @@
 use anyhow::{Context, Result};
 use clap::Parser;
 use cli::{
-    Cli, Command, DotfilesAction, HistoryAction, PresetAction, ReposAction, UpdatesAction,
-    WorkspaceAction,
+    Cli, Command, DotfilesAction, DotfilesDirAction, HistoryAction, PresetAction, ReposAction,
+    UpdatesAction, WorkspaceAction,
 };
 use nodus_core::history::Manager;
 use nodus_core::runner::CommandRunner;
@@ -73,6 +73,9 @@ fn main() -> Result<()> {
             }) => dotfiles_link(&path),
             Some(DotfilesAction::Link { all: true, .. }) => dotfiles_link_all(),
             Some(DotfilesAction::Link { .. }) => unreachable!("o clap exige um caminho ou --all"),
+            Some(DotfilesAction::Dir {
+                action: DotfilesDirAction::Set { dir },
+            }) => dotfiles_dir_set(&dir),
         },
         Command::Repos {
             dir,
@@ -605,6 +608,31 @@ fn workspace_set(dir: &std::path::Path) -> Result<()> {
         chosen.repo_count,
         file.display()
     ))
+}
+
+/// Grava a pasta-fonte dos dotfiles no config. Confere o que o `adopt` conferiria (existe, é pasta,
+/// não é o HOME nem pasta de segredo) e grava o caminho real, não o digitado; o HOME é o da
+/// variável, como no `adopt`.
+fn dotfiles_dir_set(dir: &std::path::Path) -> Result<()> {
+    let home = dotfiles::home_dir(std::env::var("HOME").ok().as_deref())?;
+    let real = std::fs::canonicalize(dir).with_context(|| format!("abrindo {}", dir.display()))?;
+    if !real.is_dir() {
+        anyhow::bail!("{} não é uma pasta", dir.display());
+    }
+    nodus_core::dotfiles::validate_dir(&home, &real)
+        .map_err(|e| anyhow::anyhow!("pasta-fonte {}: {e}", dir.display()))?;
+    let file = config_file()?;
+    let previous = config::read(&file)?.dotfiles_dir;
+    config::write_dotfiles_dir(&file, &real)?;
+    let mut text = format!(
+        "Pasta-fonte dos dotfiles gravada: {}; config: {}\n",
+        real.display(),
+        file.display()
+    );
+    if let Some(old) = previous.filter(|old| *old != real) {
+        text.push_str(&format!("Antes era: {}\n", old.display()));
+    }
+    emit(&text)
 }
 
 fn workspace_unset() -> Result<()> {
