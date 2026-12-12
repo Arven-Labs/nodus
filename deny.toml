@@ -1,6 +1,11 @@
 # cargo-deny (P-11, ADR 0007): licenças, avisos do RustSec, bans e fontes. Roda no job `cargo-deny` do CI.
-# O que não está aqui usa o default do cargo-deny 0.20 (advisories: unmaintained = "all", yanked = "warn";
+# O que não está aqui usa o default do cargo-deny 0.20 (advisories: unmaintained = "all";
 # bans: multiple-versions = "warn"; sources: só crates.io).
+
+[advisories]
+# Crate yanked no Cargo.lock deixa o job vermelho (P-28: o serde 1.0.229 yanked só aparecia como aviso no log).
+# O job não é obrigatório no ruleset, então isto avisa e não bloqueia o merge.
+yanked = "deny"
 
 [licenses]
 # Mínimo que cobre o Cargo.lock: o `unicode-ident` exige Unicode-3.0 (com AND); Zlib e Unlicense
