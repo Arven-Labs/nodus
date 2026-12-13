@@ -10,7 +10,7 @@ pub trait CommandRunner {
 /// Como o programa terminou, em palavras para a pessoa (e não o `Debug` do `Option`).
 pub fn exit_description(code: Option<i32>) -> String {
     match code {
-        Some(code) => format!("código {code}"),
+        Some(code) => format!("código {:?}", Some(code)),
         None => "interrompido por sinal".to_string(),
     }
 }
