@@ -114,11 +114,18 @@ pub struct Entry {
 /// caminho real, quando o HOME é um symlink): o alvo só sai do HOME se sair de todas, porque um
 /// link feito à mão guarda o texto cru e um link do nodus guarda o caminho real (P-29 a3).
 ///
-/// Limite: a comparação é léxica. Um alvo com `..` e um HOME cru de nome ou profundidade diferentes
-/// do real (`/home/u -> /srv/dados/u`) pode ser dado como "dentro" pela forma crua enquanto o kernel
-/// o leva para fora; o efeito é só a nota "(fora do HOME)" que deixa de aparecer (P-29 a3). `homes`
-/// precisa ter ao menos uma forma.
-pub fn classify(homes: &[&Path], path: &str, observed: Observed) -> Entry {
+/// O alvo é resolvido a partir da pasta do link no HOME real (`real`), porque o kernel resolve um
+/// alvo relativo a partir da pasta física do link, e o resultado é comparado com todas as formas.
+/// Resolver pelo texto cru daria outro resultado quando o `..` sobe (`/x/home -> /x/dados/u`,
+/// alvo `../home/x`); resolver só pelo real erraria quando o caminho volta pelo symlink do HOME
+/// (`/home/u -> /data/u`, alvo `../../home/u/x`, que o kernel segue de volta para dentro).
+///
+/// Limite: a comparação é léxica e não segue nenhum symlink do caminho. Alvo ABSOLUTO com `..`
+/// depois do HOME cru (`/data/home/../home/x` com `/data/home -> /data/dados/u`: o kernel segue o
+/// symlink do HOME antes do `..` e cai em `/data/dados/home/x`, fora; o texto diz dentro);
+/// pasta intermediária por symlink (`~/.config` do stow) muda a pasta física do link. O efeito é só a
+/// nota "(fora do HOME)" errada. `homes` precisa ter ao menos uma forma.
+pub fn classify(real: &Path, homes: &[&Path], path: &str, observed: Observed) -> Entry {
     debug_assert!(!homes.is_empty(), "classify sem nenhuma forma do HOME");
     let kind = match observed {
         Observed::Missing => Kind::Missing,
@@ -126,7 +133,9 @@ pub fn classify(homes: &[&Path], path: &str, observed: Observed) -> Entry {
         Observed::Dir => Kind::Dir,
         Observed::Other => Kind::Other,
         Observed::Symlink { target } => {
-            let outside_home = homes.iter().all(|home| leaves_home(home, path, &target));
+            let outside_home = homes
+                .iter()
+                .all(|home| leaves_home(real, home, path, &target));
             Kind::Symlink {
                 target,
                 outside_home,
@@ -481,11 +490,12 @@ pub fn plan_undo_adopt(
     })
 }
 
-/// O alvo, resolvido a partir da pasta do link, cai fora do `$HOME`? Normalização léxica: `..`
-/// sobe um nível, `.` some. Compara componente a componente (`/home/u2` não está em `/home/u`).
-fn leaves_home(home: &Path, link: &str, target: &str) -> bool {
-    let link_dir = home.join(link).parent().map(Path::to_path_buf);
-    let resolved = link_dir.unwrap_or_else(|| home.to_path_buf()).join(target);
+/// O alvo, resolvido a partir da pasta do link em `base` (o HOME real), cai fora de `home`?
+/// Normalização léxica: `..` sobe um nível, `.` some. Compara componente a componente (`/home/u2`
+/// não está em `/home/u`). Alvo absoluto ignora `base`.
+fn leaves_home(base: &Path, home: &Path, link: &str, target: &str) -> bool {
+    let link_dir = base.join(link).parent().map(Path::to_path_buf);
+    let resolved = link_dir.unwrap_or_else(|| base.to_path_buf()).join(target);
     !normalize(&resolved).starts_with(&normalize(home))
 }
 
@@ -746,7 +756,7 @@ mod tests {
     const HOME: &str = "/home/u";
 
     fn classify_at(path: &str, observed: Observed) -> Entry {
-        classify(&[Path::new(HOME)], path, observed)
+        classify(Path::new(HOME), &[Path::new(HOME)], path, observed)
     }
 
     /// P-29 a3: com o HOME por symlink (`/home/u -> /data/u`) o alvo só sai do HOME se sair do texto
@@ -772,7 +782,65 @@ mod tests {
                 let observed = Observed::Symlink {
                     target: (*alvo).to_string(),
                 };
-                match classify(homes, ".config/git/config", observed).kind {
+                match classify(Path::new("/data/u"), homes, ".config/git/config", observed).kind {
+                    Kind::Symlink { outside_home, .. } if outside_home == *fora => None,
+                    outro => Some(format!(
+                        "{homes:?} {alvo}: esperava fora={fora}, deu {outro:?}"
+                    )),
+                }
+            })
+            .collect();
+        assert!(errados.is_empty(), "{errados:#?}");
+    }
+
+    /// P-29 a3: o kernel resolve um alvo RELATIVO a partir da pasta física do link (a do HOME real),
+    /// e depois segue os symlinks do caminho, inclusive o do próprio HOME. Por isso o alvo é
+    /// resolvido a partir do real e o resultado é comparado com TODAS as formas do HOME. Cada linha:
+    /// (HOME real, HOME cru, alvo, sai do HOME?); o que o kernel faz está em cada comentário. A ordem
+    /// das formas não importa.
+    #[test]
+    fn alvo_relativo_e_resolvido_pela_pasta_fisica_do_link_e_comparado_com_todas_as_formas() {
+        let casos = [
+            // Layout de profundidades diferentes: real `/data/dados/u`, cru `/data/home`.
+            // `../home/x` -> `/data/dados/home/x` (fora); pelo texto cru daria `/data/home/x`.
+            ("/data/dados/u", "/data/home", "../home/x", true),
+            ("/data/dados/u", "/data/home", "dotfiles/../../home/x", true),
+            // `../u/x` -> `/data/dados/u/x` (dentro do real; fora pelo texto cru).
+            ("/data/dados/u", "/data/home", "../u/x", false),
+            ("/data/dados/u", "/data/home", "dotfiles/x", false),
+            // Absoluto: como antes, fora só se sair de todas as formas. `/data/home/a/../x`: o
+            // kernel segue `/data/home` até o real, volta de `a` e cai dentro dele.
+            (
+                "/data/dados/u",
+                "/data/home",
+                "/data/home/dotfiles/x",
+                false,
+            ),
+            ("/data/dados/u", "/data/home", "/data/home/a/../x", false),
+            (
+                "/data/dados/u",
+                "/data/home",
+                "/data/dados/u/dotfiles/x",
+                false,
+            ),
+            ("/data/dados/u", "/data/home", "/etc/profile", true),
+            // Layout comum: real `/data/u`, cru `/home/u`. `../../home/u/x` -> `/home/u/x`, e o
+            // kernel segue o symlink do HOME de volta para `/data/u/x` (dentro).
+            ("/data/u", "/home/u", "../../home/u/dotfiles/x", false),
+            ("/data/u", "/home/u", "../../home/x", true),
+            ("/data/u", "/home/u", "../home/x", true),
+            ("/data/u", "/home/u", "../../u/x", true),
+        ];
+        let errados: Vec<String> = casos
+            .iter()
+            .flat_map(|caso| [false, true].map(move |invertida| (caso, invertida)))
+            .filter_map(|((real, cru, alvo, fora), invertida)| {
+                let (real, cru) = (Path::new(real), Path::new(cru));
+                let homes = if invertida { [cru, real] } else { [real, cru] };
+                let observed = Observed::Symlink {
+                    target: (*alvo).to_string(),
+                };
+                match classify(real, &homes, ".bashrc", observed).kind {
                     Kind::Symlink { outside_home, .. } if outside_home == *fora => None,
                     outro => Some(format!(
                         "{homes:?} {alvo}: esperava fora={fora}, deu {outro:?}"
