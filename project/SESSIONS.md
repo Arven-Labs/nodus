@@ -2,6 +2,16 @@
 
 Mais recente no topo.
 
+### 2026-12-13 — Sessão 117, texto da falha por sinal: "encerrado por sinal" (#703)
+
+- **Sessão individual, sem plan mode (troca mecânica de texto já decidida).** Quem usa: o dono, na mensagem de falha de `git`, `pacman` e `flatpak` mortos por sinal. Manutenção: **não aproxima um pagante**.
+- **Decisão do dono (2026-12-13, pergunta com 3 opções):** "encerrado por sinal", no lugar de "interrompido por sinal" (sugere Ctrl-C; SIGSEGV e OOM-killer também caem aqui). Fecha a decisão em aberto da Sessão 116.
+- **Mudança:** `exit_description` (`runner.rs:14`) e 3 testes que fixam o texto (`runner.rs`, `repos.rs`, `process.rs`). `PENDING.md` P-26 (e) atualizado.
+- **Rodada vermelha (`68dc350`, só testes):** 3 testes caíram por asserção no passo Tests, depois do clippy: `process::tests::programa_morto_por_sinal_vira_code_none_e_o_texto_diz_sinal`, `repos::tests::git_error_sem_codigo_diz_que_foi_interrompido_por_sinal`, `runner::tests::falha_sem_codigo_diz_que_foi_interrompido_por_sinal`. Verde com a implementação (`12299f2`): `CI` e `CI Private Files` `success`.
+- **Não feito:** mutações (só troca de literal; os testes de igualdade exata o prendem), revisor e `security-auditor` (texto, fora do §4). O ADR 0037:60 também citava o texto antigo e foi atualizado (meu primeiro registro dizia que não citava; o `grep` mostrou que sim). Os nomes dos 2 testes ainda dizem "interrompido" (`..._que_foi_interrompido_por_sinal`): ficaram, para não ampliar o PR.
+- **Não verificado:** a GUI real; o `undo.rs:78-81` ainda escreve "falhou (código sem código)" (anterior).
+- **Próximo:** não escrevi.
+
 ### 2026-12-13 — Sessão 116, P-26 (e): a falha de programa diz "código 1", não "código Some(1)" (#698; mutações #699 a #702, fechadas)
 
 - **Sessão individual, plano aprovado em plan mode.** Quem usa: o dono, em toda mensagem de falha de programa (CLI e GUI). Manutenção: **não aproxima um pagante** (não existe definição de "produto da vez" em `docs/`; `docs/agents.md:19` diz que o arquivo não existe). Saiu do `/backlog nodus` (item B; o `pm` pôs o item A, P-27 `[ignored]`, na frente, e eu o rebaixei: só aparece com `IgnorePkg` **e** `checkupdates` falhando).
