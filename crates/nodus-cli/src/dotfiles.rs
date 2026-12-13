@@ -97,7 +97,7 @@ fn check_secret_dirs(home: &Path, dir: &Path, also_contains: bool) -> Result<()>
                 denied.display()
             )
         })?;
-        if also_contains {
+        if also_contains && real == denied {
             // Sem `{e}`: o texto de `Denied` diz "está dentro de", falso para "contém".
             check_dir_contains(dir, std::slice::from_ref(&real)).map_err(|_| {
                 anyhow::anyhow!(
