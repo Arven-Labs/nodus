@@ -210,7 +210,10 @@ pub fn denied_dirs(home: &Path) -> Vec<PathBuf> {
 /// `resolved` são os destinos já resolvidos pelo CLI. Por componente, não por prefixo de texto:
 /// `/mnt/cofre/ssh2` não está dentro de `/mnt/cofre/ssh`. Pura: não toca o disco.
 pub fn check_dir_resolved(dir: &Path, resolved: &[PathBuf]) -> Result<(), DirError> {
-    if resolved.iter().any(|denied| dir.starts_with(denied)) {
+    if resolved.iter().any(|denied| {
+        dir.to_string_lossy()
+            .starts_with(&*denied.to_string_lossy())
+    }) {
         return Err(DirError::Denied);
     }
     Ok(())
