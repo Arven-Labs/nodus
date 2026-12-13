@@ -186,7 +186,9 @@ pub fn refuse_system_update(entries: &[HistoryEntry], n: u32) -> Result<(), Undo
         .and_then(|n| n.checked_sub(1))
         .and_then(|index| entries.get(index));
     match entry {
-        Some(entry) if entry.action == Action::Update => Err(UndoError::SystemUpdate(n)),
+        Some(entry) if matches!(entry.action, Action::Update | Action::Sync) => {
+            Err(UndoError::SystemUpdate(n))
+        }
         _ => Ok(()),
     }
 }
