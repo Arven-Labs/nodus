@@ -1695,6 +1695,40 @@ Informe a pasta: `nodusctl workspace <pasta>` ou a variável NODUS_WORKSPACE.\n"
     }
 
     #[test]
+    fn historico_mostra_a_atualizacao_do_sistema_com_o_plano_e_sem_desfazer() {
+        let comando = ["sudo", "pacman", "-Syu"].map(String::from);
+        let ok = nodus_core::history::entry_from_update(
+            Manager::Pacman,
+            &["bash".to_string(), "linux".to_string()],
+            &comando,
+            ExecResult::Ok,
+            1_700_000_000,
+        );
+        let falhou = nodus_core::history::entry_from_update(
+            Manager::Flatpak,
+            &["org.example.App".to_string()],
+            &["flatpak".to_string(), "update".to_string()],
+            ExecResult::Failed { code: Some(1) },
+            1_700_000_100,
+        );
+        let saida = render_history(&[ok, falhou]);
+        assert!(
+            saida.contains(
+                "[1] 2023-11-14T22:13:20Z  ok  atualização do sistema (pacman)  plano: bash, linux  (sem desfazer)\n"
+            ),
+            "{saida}"
+        );
+        assert!(
+            saida.contains(
+                "[2] 2023-11-14T22:15:00Z  falhou (código 1)  atualização do sistema (flatpak)  plano: org.example.App  (sem desfazer)\n"
+            ),
+            "{saida}"
+        );
+        // Não usa o formato de instalação ("pedidos N, instalados N, ...").
+        assert!(!saida.contains("pedidos"), "{saida}");
+    }
+
+    #[test]
     fn historico_mostra_a_adocao_de_dotfile_com_o_caminho_e_a_pasta_fonte() {
         let adocao = nodus_core::history::entry_from_adopt(
             ".bashrc",

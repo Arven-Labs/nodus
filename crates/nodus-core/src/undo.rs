@@ -741,6 +741,35 @@ mod tests {
     }
 
     #[test]
+    fn nao_desfaz_uma_atualizacao_do_sistema_no_pacman_nem_no_flatpak() {
+        // `updates apply` (v6, ADR 0037): pacman não tem desfazer e o nodus não o inventa.
+        let pacman = crate::history::entry_from_update(
+            Manager::Pacman,
+            &["bash".to_string()],
+            &["sudo".to_string(), "pacman".to_string(), "-Syu".to_string()],
+            ExecResult::Ok,
+            1_700_000_000,
+        );
+        assert_eq!(pacman.action, Action::Update, "premissa: é uma atualização");
+        assert_eq!(
+            select_entry(&[pacman], 1).unwrap_err(),
+            UndoError::NotAnInstall(1)
+        );
+        let flatpak = crate::history::entry_from_update(
+            Manager::Flatpak,
+            &["org.example.App".to_string()],
+            &["flatpak".to_string(), "update".to_string()],
+            ExecResult::Ok,
+            1_700_000_000,
+        );
+        assert_eq!(flatpak.manager, Manager::Flatpak, "premissa: é do Flatpak");
+        assert_eq!(
+            select_flatpak_entry(&[flatpak], 1).unwrap_err(),
+            UndoError::NotAnInstall(1)
+        );
+    }
+
+    #[test]
     fn nao_desfaz_uma_entrada_que_ja_e_remocao() {
         let entradas = vec![instalacao(&["sl"]), remocao(1)];
         assert_eq!(

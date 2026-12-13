@@ -3,15 +3,20 @@
 //! passa `--noconfirm` e não grava histórico nesta fatia; o `[Y/n]` do pacman é a lista autoritativa.
 
 use anyhow::{Result, anyhow, bail};
+use nodus_core::runner::RunnerError;
 use nodus_core::updates::{PacmanSource, Updates};
 use std::io::{BufRead, Write};
 
 /// Tudo o que o `apply` precisa saber, já resolvido pelo `main`.
-pub struct Request {
+pub struct Request<'a> {
     /// A entrada é um terminal: sem ele não há confirmação possível.
     pub interactive: bool,
     /// Só mostra o plano em JSON; não pergunta nem executa.
     pub json: bool,
+    /// Onde gravar o histórico (v6): uma entrada por passo que rodou.
+    pub history_path: &'a std::path::Path,
+    /// Hora da execução, em segundos desde 1970 (UTC), para a entrada do histórico.
+    pub now_unix: u64,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -39,8 +44,9 @@ pub fn run(
     req: &Request,
     input: &mut impl BufRead,
     output: &mut impl Write,
-    mut exec: impl FnMut(&[String]) -> Result<()>,
+    mut exec: impl FnMut(&[String]) -> Result<(), RunnerError>,
 ) -> Result<Outcome> {
+    let _ = (req.history_path, req.now_unix); // esqueleto: ainda não grava
     if req.json {
         writeln!(output, "{}", serde_json::to_string_pretty(updates)?)?;
         return Ok(Outcome::PlanOnly);
@@ -132,7 +138,8 @@ fn owned(command: &[&str]) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use anyhow::bail;
+    use crate::testutil::TmpDir;
+    use nodus_core::history::{Action, ExecResult, HistoryEntry, Manager};
     use nodus_core::updates::{FlatpakUpdate, PacmanUpdate};
 
     fn pacote(nome: &str, velha: &str, nova: &str) -> PacmanUpdate {
@@ -174,49 +181,90 @@ mod tests {
         }
     }
 
-    const TERMINAL: Request = Request {
+    /// O que os testes escolhem do `Request`; o histórico e a hora o auxiliar monta.
+    struct Modo {
+        interactive: bool,
+        json: bool,
+    }
+
+    const TERMINAL: Modo = Modo {
         interactive: true,
         json: false,
     };
+
+    /// Hora fixa da execução: um valor que nenhum outro campo do teste usa.
+    const AGORA: u64 = 1_700_000_500;
 
     struct Rodada {
         resultado: Result<Outcome>,
         saida: String,
         comandos: Vec<Vec<String>>,
+        /// O histórico gravado (vazio se o arquivo não existe ou a pasta não era gravável).
+        historico: Vec<HistoryEntry>,
+        _tmp: TmpDir,
     }
 
-    /// `falha_em`: o programa (`sudo` ou `flatpak`) cujo comando sai com erro; os outros saem bem.
-    fn rodar_falhando(
+    /// `falha_em`: o programa (`sudo` ou `flatpak`) cujo comando sai com erro (código 1); os outros
+    /// saem bem. `historico_em`: onde gravar, relativo à pasta temporária (padrão `history.jsonl`).
+    fn rodar_em(
         updates: &Updates,
-        req: &Request,
+        modo: &Modo,
         entrada: &str,
         falha_em: Option<&str>,
+        historico_em: Option<&str>,
     ) -> Rodada {
+        let tmp = TmpDir::novo();
+        let caminho = tmp.path().join(historico_em.unwrap_or("history.jsonl"));
+        if historico_em.is_some_and(|p| p.starts_with("arquivo/")) {
+            // O pai do histórico é um arquivo comum: criar a pasta falha.
+            std::fs::write(tmp.path().join("arquivo"), "x").unwrap();
+        }
+        let req = Request {
+            interactive: modo.interactive,
+            json: modo.json,
+            history_path: &caminho,
+            now_unix: AGORA,
+        };
         let mut comandos: Vec<Vec<String>> = Vec::new();
         let mut saida = Vec::new();
         let resultado = run(
             updates,
-            req,
+            &req,
             &mut entrada.as_bytes(),
             &mut saida,
             |comando| {
                 comandos.push(comando.to_vec());
                 if falha_em == Some(comando[0].as_str()) {
-                    bail!("`{}` saiu com código 1", comando[0]);
+                    return Err(RunnerError::Failed {
+                        program: comando[0].clone(),
+                        code: Some(1),
+                    });
                 }
                 Ok(())
             },
         );
+        let historico = crate::history::read(&caminho).unwrap_or_default();
         Rodada {
             resultado,
             saida: String::from_utf8(saida).unwrap(),
             comandos,
+            historico,
+            _tmp: tmp,
         }
     }
 
+    fn rodar_falhando(
+        updates: &Updates,
+        modo: &Modo,
+        entrada: &str,
+        falha_em: Option<&str>,
+    ) -> Rodada {
+        rodar_em(updates, modo, entrada, falha_em, None)
+    }
+
     /// `pacman_falha`: o `sudo pacman` sai com erro (o Flatpak, se rodar, sai bem).
-    fn rodar(updates: &Updates, req: &Request, entrada: &str, pacman_falha: bool) -> Rodada {
-        rodar_falhando(updates, req, entrada, pacman_falha.then_some("sudo"))
+    fn rodar(updates: &Updates, modo: &Modo, entrada: &str, pacman_falha: bool) -> Rodada {
+        rodar_falhando(updates, modo, entrada, pacman_falha.then_some("sudo"))
     }
 
     fn pacman_cmd() -> Vec<String> {
@@ -233,7 +281,7 @@ mod tests {
 
     #[test]
     fn sem_terminal_mostra_o_plano_e_recusa_sem_executar() {
-        let req = Request {
+        let req = Modo {
             interactive: false,
             json: false,
         };
@@ -242,15 +290,17 @@ mod tests {
         assert!(erro.contains("precisa de terminal interativo"), "{erro}");
         assert!(r.saida.contains("bash 5.2-1 -> 5.3-1"), "{}", r.saida);
         assert!(r.comandos.is_empty());
+        assert!(r.historico.is_empty(), "nada rodou, nada se grava");
     }
 
     #[test]
     fn json_so_mostra_o_plano_e_nao_pergunta_nem_executa() {
-        let req = Request {
+        let req = Modo {
             interactive: true,
             json: true,
         };
         let r = rodar(&os_dois(), &req, "s\ns\n", false);
+        assert!(r.historico.is_empty(), "só mostrar o plano não grava");
         assert_eq!(r.resultado.unwrap(), Outcome::PlanOnly);
         let json: serde_json::Value = serde_json::from_str(&r.saida).unwrap();
         assert_eq!(json["pacman"][0]["name"], "bash");
@@ -322,11 +372,18 @@ mod tests {
     }
 
     #[test]
-    fn depois_do_pacman_o_texto_manda_ver_o_reinicio_e_diz_que_nao_ha_historico() {
+    fn depois_do_pacman_o_texto_manda_ver_o_reinicio_e_diz_que_registra_sem_desfazer() {
         let r = rodar(&so_pacman(), &TERMINAL, "s\n", false);
         assert!(r.resultado.is_ok());
         assert!(r.saida.contains("nodusctl health"), "{}", r.saida);
-        assert!(r.saida.contains("histórico"), "{}", r.saida);
+        assert!(
+            r.saida.contains(
+                "O nodus registra cada passo executado no histórico (`nodusctl history`) e não desfaz atualização."
+            ),
+            "{}",
+            r.saida
+        );
+        assert!(!r.saida.contains("não grava"), "{}", r.saida);
     }
 
     #[test]
@@ -345,7 +402,7 @@ mod tests {
         let r = rodar(&so_pacman(), &TERMINAL, "s\n", true);
         let erro = r.resultado.unwrap_err().to_string();
         assert!(erro.contains("`sudo pacman -Syu` não concluiu"), "{erro}");
-        assert!(erro.contains("código 1"), "{erro}");
+        assert!(erro.contains("código Some(1)"), "{erro}");
         assert!(!erro.contains("Flatpak"), "{erro}");
     }
 
@@ -434,5 +491,162 @@ mod tests {
         let r = rodar(&updates, &TERMINAL, "s\n", false);
         assert!(r.saida.contains("pode estar desatualizado"), "{}", r.saida);
         assert_eq!(r.comandos, vec![pacman_cmd()]);
+    }
+
+    // ---- histórico v6 (ADR 0037, decisão 8) ----
+
+    fn nomes(entrada: &HistoryEntry) -> Vec<&str> {
+        entrada.requested.iter().map(String::as_str).collect()
+    }
+
+    #[test]
+    fn pacman_que_rodou_grava_uma_entrada_v6_com_o_plano_e_a_hora() {
+        let r = rodar(&so_pacman(), &TERMINAL, "s\n", false);
+        assert!(r.resultado.is_ok());
+        assert_eq!(r.historico.len(), 1, "{:?}", r.historico);
+        let e = &r.historico[0];
+        assert_eq!(e.version, 6);
+        assert_eq!(e.action, Action::Update);
+        assert_eq!(e.manager, Manager::Pacman);
+        assert_eq!(e.at_unix, AGORA);
+        assert_eq!(e.command, pacman_cmd());
+        assert_eq!(nomes(e), ["bash"]);
+        assert!(e.installed.is_empty() && e.still_missing.is_empty());
+        assert_eq!(e.result, ExecResult::Ok);
+        assert_eq!(e.dir, None);
+        assert_eq!(e.undoes, None);
+    }
+
+    #[test]
+    fn flatpak_que_rodou_grava_uma_entrada_flatpak_com_os_ids_do_plano() {
+        let r = rodar(&so_flatpak(), &TERMINAL, "s\n", false);
+        assert!(r.resultado.is_ok());
+        assert_eq!(r.historico.len(), 1, "{:?}", r.historico);
+        let e = &r.historico[0];
+        assert_eq!(e.action, Action::Update);
+        assert_eq!(e.manager, Manager::Flatpak);
+        assert_eq!(e.command, flatpak_cmd());
+        assert_eq!(nomes(e), ["org.example.App"]);
+        assert_eq!(e.result, ExecResult::Ok);
+    }
+
+    #[test]
+    fn os_dois_passos_gravam_duas_entradas_na_ordem_em_que_rodaram() {
+        let r = rodar(&os_dois(), &TERMINAL, "s\ns\n", false);
+        assert!(r.resultado.is_ok());
+        let managers: Vec<Manager> = r.historico.iter().map(|e| e.manager).collect();
+        assert_eq!(managers, [Manager::Pacman, Manager::Flatpak]);
+        assert_eq!(nomes(&r.historico[0]), ["bash"]);
+        assert_eq!(nomes(&r.historico[1]), ["org.example.App"]);
+    }
+
+    #[test]
+    fn pacman_que_falha_grava_a_entrada_com_o_codigo_e_nao_pergunta_do_flatpak() {
+        let r = rodar(&os_dois(), &TERMINAL, "s\ns\n", true);
+        let erro = r.resultado.unwrap_err().to_string();
+        assert!(erro.contains("`sudo pacman -Syu` não concluiu"), "{erro}");
+        assert_eq!(r.historico.len(), 1, "{:?}", r.historico);
+        let e = &r.historico[0];
+        assert_eq!(e.manager, Manager::Pacman);
+        assert_eq!(e.result, ExecResult::Failed { code: Some(1) });
+        assert_eq!(nomes(e), ["bash"]);
+        assert_eq!(perguntas(&r.saida), 1);
+    }
+
+    #[test]
+    fn flatpak_que_falha_depois_do_pacman_ok_grava_as_duas_entradas() {
+        let r = rodar_falhando(&os_dois(), &TERMINAL, "s\ns\n", Some("flatpak"));
+        assert!(r.resultado.is_err());
+        assert_eq!(r.historico.len(), 2, "{:?}", r.historico);
+        assert_eq!(r.historico[0].result, ExecResult::Ok);
+        assert_eq!(r.historico[1].manager, Manager::Flatpak);
+        assert_eq!(r.historico[1].result, ExecResult::Failed { code: Some(1) });
+    }
+
+    #[test]
+    fn passo_recusado_nao_grava_nada() {
+        // Premissa do caso `s` + `n`: o pacman rodou (1 entrada), o Flatpak recusado não conta.
+        let r = rodar(&os_dois(), &TERMINAL, "s\nn\n", false);
+        assert_eq!(r.comandos, vec![pacman_cmd()]);
+        assert_eq!(r.historico.len(), 1, "{:?}", r.historico);
+        assert_eq!(r.historico[0].manager, Manager::Pacman);
+        let r = rodar(&os_dois(), &TERMINAL, "n\nn\n", false);
+        assert_eq!(r.resultado.unwrap(), Outcome::Declined);
+        assert!(r.historico.is_empty(), "{:?}", r.historico);
+    }
+
+    #[test]
+    fn a_fonte_pacman_qu_tambem_grava() {
+        let updates = Updates {
+            pacman_source: PacmanSource::PacmanQu,
+            ..so_pacman()
+        };
+        let r = rodar(&updates, &TERMINAL, "s\n", false);
+        assert_eq!(r.historico.len(), 1, "{:?}", r.historico);
+        assert_eq!(nomes(&r.historico[0]), ["bash"]);
+    }
+
+    #[test]
+    fn sem_nada_a_atualizar_nao_grava() {
+        let updates = Updates {
+            pacman_source: PacmanSource::Checkupdates,
+            pacman: vec![],
+            flatpak: Some(vec![]),
+        };
+        let r = rodar(&updates, &TERMINAL, "s\n", false);
+        assert_eq!(r.resultado.unwrap(), Outcome::NothingToDo);
+        assert!(r.historico.is_empty());
+    }
+
+    #[test]
+    fn historico_que_nao_grava_depois_do_pacman_diz_que_ele_rodou_e_nao_toca_no_flatpak() {
+        let r = rodar_em(
+            &os_dois(),
+            &TERMINAL,
+            "s\ns\n",
+            None,
+            Some("arquivo/history.jsonl"),
+        );
+        let erro = format!("{:#}", r.resultado.unwrap_err());
+        assert!(
+            erro.contains("`sudo pacman -Syu` rodou, mas não consegui gravar o histórico"),
+            "{erro}"
+        );
+        assert!(erro.contains("O Flatpak não foi tocado"), "{erro}");
+        assert_eq!(r.comandos, vec![pacman_cmd()]);
+        assert_eq!(perguntas(&r.saida), 1);
+    }
+
+    #[test]
+    fn pacman_que_falha_e_historico_que_nao_grava_dizem_as_duas_coisas() {
+        let r = rodar_em(
+            &so_pacman(),
+            &TERMINAL,
+            "s\n",
+            Some("sudo"),
+            Some("arquivo/history.jsonl"),
+        );
+        let erro = format!("{:#}", r.resultado.unwrap_err());
+        assert!(erro.contains("`sudo pacman -Syu` não concluiu"), "{erro}");
+        assert!(erro.contains("código Some(1)"), "{erro}");
+        assert!(erro.contains("não consegui gravar o histórico"), "{erro}");
+    }
+
+    #[test]
+    fn nome_do_plano_que_o_historico_recusaria_roda_mas_nao_grava_linha_ilegivel() {
+        // Uma linha que `parse_line` recusa deixaria o `history` inteiro ilegível (leitura estrita).
+        let updates = Updates {
+            pacman: vec![pacote("--noconfirm", "1-1", "2-1")],
+            ..so_pacman()
+        };
+        let r = rodar(&updates, &TERMINAL, "s\n", false);
+        let erro = format!("{:#}", r.resultado.unwrap_err());
+        assert!(
+            erro.contains("`sudo pacman -Syu` rodou, mas não consegui gravar o histórico"),
+            "{erro}"
+        );
+        assert!(erro.contains("--noconfirm"), "{erro}");
+        assert_eq!(r.comandos, vec![pacman_cmd()], "o -Syu rodou");
+        assert!(r.historico.is_empty());
     }
 }

@@ -164,6 +164,61 @@ test("canUndo: o avanço de repositório nunca tem o botão (a CLI recusa: não 
   assert.equal(canUndo(parse([syncJson({ result: { status: "failed", code: 1 } })]), 1), false);
 });
 
+// `updates apply` (ADR 0037, v6): `action = update`, `manager` pacman ou flatpak, `requested` o plano de antes, sem `dir` nem `undoes`.
+const updateJson = (over = {}) => ({
+  version: 6,
+  at_unix: 1700000300,
+  command: ["sudo", "pacman", "-Syu"],
+  requested: ["bash", "linux"],
+  installed: [],
+  still_missing: [],
+  result: { status: "ok" },
+  action: "update",
+  manager: "pacman",
+  ...over,
+});
+
+test("linha v6 de `updates apply`: ação, gerenciador e plano são lidos", () => {
+  const data = fixture();
+  data.push(updateJson());
+  const e = parse(data)[5];
+  assert.equal(e.action, "update");
+  assert.equal(e.manager, "pacman");
+  assert.equal(e.version, 6);
+  assert.deepEqual(e.requested, ["bash", "linux"]);
+  assert.deepEqual(e.installed, []);
+  assert.equal(e.dir, null);
+  assert.equal(e.undoes, null);
+  const flatpak = parse([updateJson({ manager: "flatpak", command: ["flatpak", "update"], requested: ["org.example.App"] })])[0];
+  assert.equal(flatpak.manager, "flatpak");
+  assert.equal(parse([updateJson({ result: { status: "failed", code: 1 } })])[0].result.code, 1);
+});
+
+test("`update` isolado não vira permissivo: variações do valor continuam erro de `action`", () => {
+  for (const valor of ["updates", "UPDATE", "upgrade", "Update"]) {
+    const data = fixture();
+    data.push(updateJson({ action: valor }));
+    assert.throws(() => parse(data), (e) => e.name === "HistoryError" && e.message.includes("action"), `action=${valor}`);
+  }
+});
+
+test("canUndo: a atualização do sistema nunca tem o botão (pacman nem Flatpak; ok ou falha)", () => {
+  assert.equal(parse([updateJson()]).length, 1, "premissa: a linha v6 é aceita");
+  for (const over of [
+    {},
+    { result: { status: "failed", code: 1 } },
+    { manager: "flatpak", command: ["flatpak", "update"], requested: ["org.example.App"] },
+  ]) {
+    assert.equal(canUndo(parse([updateJson(over)]), 1), false, JSON.stringify(over));
+  }
+});
+
+test("canUndo: a atualização não afeta o botão das outras entradas", () => {
+  const entries = parse([JSON.parse(JSON.stringify(fixture()[0])), updateJson()]);
+  assert.equal(canUndo(entries, 1), true);
+  assert.equal(canUndo(entries, 2), false);
+});
+
 test("canUndo: o avanço não afeta o botão das outras entradas", () => {
   const entries = parse([JSON.parse(JSON.stringify(fixture()[0])), syncJson()]);
   assert.equal(canUndo(entries, 1), true);
