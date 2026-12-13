@@ -43,7 +43,7 @@ pub fn canonical_home(home: Option<&str>) -> Result<PathBuf> {
 pub fn check_source_dir(home: &Path, dir: &Path) -> Result<()> {
     for denied in denied_dirs(home) {
         let real = match std::fs::canonicalize(&denied) {
-            Ok(real) if real != denied => real,
+            Ok(real) if denied.is_absolute() => real,
             Ok(_) => continue,
             Err(e)
                 if matches!(
