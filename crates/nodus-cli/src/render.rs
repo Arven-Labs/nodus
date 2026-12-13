@@ -355,7 +355,7 @@ pub fn render_history(entries: &[HistoryEntry]) -> String {
                     _ => "pacman",
                 };
                 // Com o teto de nomes atingido, o plano pode ter sido cortado.
-                let mais = if entry.requested.len() >= nodus_core::history::MAX_UPDATE_NAMES {
+                let mais = if entry.requested.len() > nodus_core::history::MAX_UPDATE_NAMES {
                     "  (pode haver mais)"
                 } else {
                     ""
