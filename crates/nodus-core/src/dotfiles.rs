@@ -200,7 +200,6 @@ pub fn validate_dir(home: &Path, dir: &Path) -> Result<(), DirError> {
 /// fixo para resolver) e `*_history` (arquivos): limite escrito no P-29.
 pub fn denied_dirs(home: &Path) -> Vec<PathBuf> {
     let mut dirs: Vec<PathBuf> = DENIED_FIRST.iter().map(|name| home.join(name)).collect();
-    dirs.push(home.join(".claude"));
     dirs.push(home.join(".config").join("gh"));
     dirs
 }
