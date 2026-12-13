@@ -1063,8 +1063,6 @@ fn snapshot_command(name: Option<String>) -> Result<()> {
         }
     };
     let dir = dotfiles_source_dir()?;
-    nodus_core::dotfiles::validate_dir(&real_home, &dir)
-        .map_err(|e| anyhow::anyhow!("pasta-fonte {}: {e}", dir.display()))?;
     dotfiles::check_source_dir_inside(&real_home, &dir)?;
     let name = match name {
         Some(name) => name,
