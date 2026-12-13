@@ -322,7 +322,8 @@ mod tests {
 
     #[test]
     fn pacman_quinto_campo_que_nao_e_ignored_continua_erro() {
-        for resto in ["extra", "ignored", "[IGNORED]", "[ignored]x"] {
+        // `[ignorado]` (pt_BR) é o marcador traduzido: quem garante o inglês é o `pacman_qu`.
+        for resto in ["extra", "[ignorado]", "ignored", "[IGNORED]", "[ignored]x"] {
             let linha = format!("bash 5.3.10-1 -> 5.3.20-1 {resto}\n");
             assert!(
                 parse_pacman_updates(&linha).is_err(),
@@ -514,10 +515,23 @@ mod tests {
 
     #[test]
     fn sem_checkupdates_e_sem_pacman_e_erro() {
-        let runner = Falso::com_checkupdates(Err(ausente("checkupdates")));
+        // O runner real: `env LC_ALL=C <programa que não existe>` sai com 127 (medido).
+        let runner = Falso::com_checkupdates(Err(ausente("checkupdates")))
+            .com_pacman(Err(falhou("env", 127)));
         assert_eq!(
             collect_updates(&runner).unwrap_err(),
             InventoryError::Runner(ausente("pacman"))
+        );
+    }
+
+    #[test]
+    fn pacman_sem_permissao_de_execucao_diz_codigo_126_do_pacman() {
+        // `env` sai com 126 quando acha o programa e não consegue executá-lo (medido).
+        let runner = Falso::com_checkupdates(Err(ausente("checkupdates")))
+            .com_pacman(Err(falhou("env", 126)));
+        assert_eq!(
+            collect_updates(&runner).unwrap_err(),
+            InventoryError::Runner(falhou("pacman", 126))
         );
     }
 
