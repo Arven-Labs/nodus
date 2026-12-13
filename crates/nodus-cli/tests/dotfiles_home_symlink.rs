@@ -566,3 +566,237 @@ fn config_que_e_arquivo_comum_nao_trava_o_dir_set() {
     );
     assert!(r.sucesso, "stderr={}", r.stderr);
 }
+
+// ---- P-29 a4b: pasta-fonte que CONTÉM o destino de uma pasta de segredo que é symlink ----
+
+/// A pasta de segredo `segredo` (`.ssh` ou `.config/gh`, relativa ao HOME) é um symlink para
+/// `<raiz>/dotfiles/<nome>`: o destino mora DENTRO da pasta-fonte `<raiz>/dotfiles` (o layout de
+/// quem versiona os dotfiles com stow). Devolve a pasta-fonte, que tem um `.bashrc`.
+fn cenario_com_segredo_dentro_da_fonte(nome: &str, segredo: &str) -> (Cenario, PathBuf) {
+    let c = cenario(nome);
+    let fonte = c.raiz.join("dotfiles");
+    let destino = fonte.join("segredo-versionado");
+    std::fs::create_dir_all(&destino).unwrap();
+    std::fs::write(fonte.join(".bashrc"), "# teste\n").unwrap();
+    let ponto = c.real.join(segredo);
+    std::fs::create_dir_all(ponto.parent().unwrap()).unwrap();
+    symlink(&destino, &ponto).unwrap();
+    assert_eq!(
+        std::fs::canonicalize(&ponto).unwrap(),
+        destino,
+        "premissa: o segredo resolve para dentro da pasta-fonte"
+    );
+    assert!(
+        destino.starts_with(&fonte) && !fonte.starts_with(&c.real),
+        "premissa: o destino está dentro da pasta-fonte, e ela fora do HOME"
+    );
+    (c, fonte)
+}
+
+fn recusou_por_conter(r: &Saida, c: &Cenario, segredo: &str) -> bool {
+    let frase = format!("contém o destino de {}", c.real.join(segredo).display());
+    // A frase da recusa "dentro" seria falsa aqui: a pasta contém o segredo, não está dentro dele.
+    !r.sucesso
+        && r.stderr.contains(&frase)
+        && r.stderr.contains("Aponte `dotfiles_dir`")
+        && !r.stderr.contains("está dentro de")
+}
+
+/// A recusa léxica (a pasta de segredo é comum, sem symlink): "contém <pasta>", sem "o destino de".
+fn recusou_por_conter_a_pasta(r: &Saida, c: &Cenario, segredo: &str) -> bool {
+    let frase = format!("contém {}", c.real.join(segredo).display());
+    !r.sucesso
+        && r.stderr.contains(&frase)
+        && r.stderr.contains("Aponte `dotfiles_dir`")
+        && !r.stderr.contains("está dentro de")
+}
+
+fn config_foi_escrito(c: &Cenario) -> bool {
+    c.config_home.join("nodus/config.toml").exists()
+}
+
+const SEGREDOS_QUE_CABEM_NA_FONTE: [&str; 2] = [".ssh", ".config/gh"];
+
+/// P-29 a4b. `dir set` recusa a pasta que contém o destino de uma pasta de segredo, e diz qual.
+#[test]
+fn dir_set_recusa_pasta_que_contem_o_destino_de_uma_pasta_de_segredo_que_e_symlink() {
+    let errados: Vec<String> = SEGREDOS_QUE_CABEM_NA_FONTE
+        .iter()
+        .filter_map(|segredo| {
+            let nome = format!("a4b-dir-set{}", segredo.replace('/', "-"));
+            let (c, fonte) = cenario_com_segredo_dentro_da_fonte(&nome, segredo);
+            let r = rodar(
+                &c,
+                &c.home,
+                &["dotfiles", "dir", "set", fonte.to_str().unwrap()],
+            );
+            (!recusou_por_conter(&r, &c, segredo) || config_foi_escrito(&c))
+                .then(|| format!("{segredo}: sucesso={} stderr={}", r.sucesso, r.stderr))
+        })
+        .collect();
+    assert!(errados.is_empty(), "{errados:#?}");
+}
+
+/// P-29 a4b. O layout stow de verdade: a pasta-fonte DENTRO do HOME (`~/dotfiles`) e o segredo
+/// (`~/.ssh`) como symlink para dentro dela. Recusa, e o `dir set` não grava nada.
+#[test]
+fn dir_set_recusa_pasta_fonte_dentro_do_home_que_contem_o_destino_do_segredo() {
+    let c = cenario("a4b-stow-no-home");
+    let fonte = c.real.join("dotfiles");
+    let destino = fonte.join("ssh");
+    std::fs::create_dir_all(&destino).unwrap();
+    symlink(&destino, c.real.join(".ssh")).unwrap();
+    let r = rodar(
+        &c,
+        &c.home,
+        &["dotfiles", "dir", "set", fonte.to_str().unwrap()],
+    );
+    assert!(
+        recusou_por_conter(&r, &c, ".ssh") && !config_foi_escrito(&c),
+        "sucesso={} stderr={}",
+        r.sucesso,
+        r.stderr
+    );
+}
+
+/// P-29 a4b. Uma pasta-fonte que CONTÉM o HOME (o pai e o avô do HOME real) também contém `~/.ssh`,
+/// mesmo comum, sem symlink: `dir set` recusa, diz qual pasta e não grava.
+#[test]
+fn dir_set_recusa_pasta_que_contem_o_home() {
+    let errados: Vec<String> = ["pai", "avô"]
+        .iter()
+        .filter_map(|quem| {
+            let c = cenario(&format!("a4b-contem-o-home-{}", quem.len()));
+            let pai = c.real.parent().unwrap().to_path_buf();
+            let dir = if *quem == "pai" {
+                pai
+            } else {
+                pai.parent().unwrap().to_path_buf()
+            };
+            assert!(c.real.starts_with(&dir), "premissa: o HOME está dentro");
+            let r = rodar(
+                &c,
+                &c.home,
+                &["dotfiles", "dir", "set", dir.to_str().unwrap()],
+            );
+            (!recusou_por_conter_a_pasta(&r, &c, ".ssh") || config_foi_escrito(&c))
+                .then(|| format!("{quem}: sucesso={} stderr={}", r.sucesso, r.stderr))
+        })
+        .collect();
+    assert!(errados.is_empty(), "{errados:#?}");
+}
+
+/// P-29 a4b (revisão). `~/.config` versionado (yadm, repositório bare): a pasta-fonte `~/.config`
+/// contém `~/.config/gh` (token do `gh`), mesmo comum. `dir set` recusa e diz qual pasta.
+#[test]
+fn dir_set_recusa_pasta_que_contem_uma_pasta_de_segredo_comum() {
+    let c = cenario("a4b-contem-gh-comum");
+    std::fs::create_dir_all(c.real.join(".config/gh")).unwrap();
+    let r = rodar(
+        &c,
+        &c.home,
+        &[
+            "dotfiles",
+            "dir",
+            "set",
+            c.real.join(".config").to_str().unwrap(),
+        ],
+    );
+    assert!(
+        recusou_por_conter_a_pasta(&r, &c, ".config/gh") && !config_foi_escrito(&c),
+        "sucesso={} stderr={}",
+        r.sucesso,
+        r.stderr
+    );
+}
+
+/// P-29 a4b (revisão, I1). O `undo` não recusa um `dir` do histórico que é ancestral do HOME: o
+/// "contém" não vale ali (desfazer não grava na pasta-fonte). Chega à confirmação.
+#[test]
+fn undo_aceita_dir_ancestral_do_home_e_para_no_terminal() {
+    let c = cenario("a4b-undo-ancestral");
+    let pai = c.real.parent().unwrap().to_path_buf();
+    std::fs::write(pai.join(".bashrc"), "# teste\n").unwrap();
+    let r = desfazer_com_historico_de(&c, "link", &pai);
+    assert!(
+        !r.sucesso && r.stderr.contains("sem terminal interativo"),
+        "sucesso={} stderr={}",
+        r.sucesso,
+        r.stderr
+    );
+}
+
+/// P-29 a4b. `adopt`, `link` e `link --all` com o `dotfiles_dir` (config à mão) contendo o destino.
+#[test]
+fn adopt_link_e_link_all_recusam_pasta_fonte_que_contem_o_destino_de_uma_pasta_de_segredo() {
+    let errados: Vec<String> = [
+        ("adopt", vec![".bashrc"]),
+        ("link", vec![".bashrc"]),
+        ("link", vec!["--all"]),
+    ]
+    .iter()
+    .filter_map(|(comando, resto)| {
+        let nome = format!("a4b-{comando}-{}", resto[0].trim_start_matches('-'));
+        let (c, fonte) = cenario_com_segredo_dentro_da_fonte(&nome, ".ssh");
+        if *comando == "adopt" {
+            std::fs::write(c.real.join(".bashrc"), "# no HOME\n").unwrap();
+        }
+        config_com_dir(&c, &fonte);
+        let mut args = vec!["dotfiles", comando];
+        args.extend(resto.iter().copied());
+        let r = rodar(&c, &c.home, &args);
+        (!recusou_por_conter(&r, &c, ".ssh")).then(|| {
+            format!(
+                "{comando} {resto:?}: sucesso={} stderr={}",
+                r.sucesso, r.stderr
+            )
+        })
+    })
+    .collect();
+    assert!(errados.is_empty(), "{errados:#?}");
+}
+
+/// P-29 a4b (decisão do dono, 2026-12-13). O `undo` NÃO recusa um `dir` do histórico que contém o
+/// destino de um segredo: desfazer só remove o symlink (ligação) ou copia um arquivo já validado
+/// para o HOME (adoção), sem gravar na pasta-fonte, e a saída "mude o `dotfiles_dir`" não vale
+/// para um `dir` que vem do histórico. Chega à confirmação e para na falta de terminal.
+#[test]
+fn undo_aceita_dir_que_contem_o_destino_de_uma_pasta_de_segredo_e_para_no_terminal() {
+    let errados: Vec<String> = ["adopt", "link"]
+        .iter()
+        .filter_map(|acao| {
+            let (c, fonte) =
+                cenario_com_segredo_dentro_da_fonte(&format!("a4b-undo-{acao}"), ".config/gh");
+            let r = desfazer_com_historico_de(&c, acao, &fonte);
+            (r.sucesso || !r.stderr.contains("sem terminal interativo"))
+                .then(|| format!("{acao}: sucesso={} stderr={}", r.sucesso, r.stderr))
+        })
+        .collect();
+    assert!(errados.is_empty(), "{errados:#?}");
+}
+
+/// Caracterização (verde de primeira): o que NÃO contém o destino segue aceito: uma pasta irmã e
+/// uma subpasta da pasta-fonte que não o contém (o destino é `dotfiles/segredo-versionado`).
+#[test]
+fn pastas_que_nao_contem_o_destino_do_segredo_continuam_aceitas() {
+    let (c, fonte) = cenario_com_segredo_dentro_da_fonte("a4b-caracterizacao", ".ssh");
+    let irma = c.raiz.join("dotfiles2");
+    let sub = fonte.join("outra");
+    // Prefixo de TEXTO do destino (`segredo-versionado`), mas outra pasta: não o contém.
+    let prefixo = fonte.join("segredo");
+    std::fs::create_dir_all(&irma).unwrap();
+    std::fs::create_dir_all(&sub).unwrap();
+    std::fs::create_dir_all(&prefixo).unwrap();
+    let errados: Vec<String> = [("irmã", irma), ("subpasta", sub), ("prefixo", prefixo)]
+        .iter()
+        .filter_map(|(quem, dir)| {
+            let r = rodar(
+                &c,
+                &c.home,
+                &["dotfiles", "dir", "set", dir.to_str().unwrap()],
+            );
+            (!r.sucesso).then(|| format!("{quem}: stderr={}", r.stderr))
+        })
+        .collect();
+    assert!(errados.is_empty(), "{errados:#?}");
+}
