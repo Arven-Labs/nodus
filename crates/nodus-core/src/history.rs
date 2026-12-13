@@ -264,7 +264,7 @@ pub fn update_names_for_history(manager: Manager, names: &[String]) -> (Vec<Stri
     };
     let kept: Vec<String> = names
         .iter()
-        .filter(|name| is_valid(name))
+        .filter(|name| is_valid(name) || !name.is_empty())
         .take(MAX_UPDATE_NAMES)
         .cloned()
         .collect();
