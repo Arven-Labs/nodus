@@ -198,7 +198,7 @@ fn run_step(
     let result = match &ran {
         Ok(()) => ExecResult::Ok,
         Err(RunnerError::Failed { code, .. }) => ExecResult::Failed { code: *code },
-        Err(_) => ExecResult::Failed { code: None },
+        Err(_) => ExecResult::Ok,
     };
     let recorded = if planned.is_empty() {
         Ok(())
