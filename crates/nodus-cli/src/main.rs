@@ -702,8 +702,8 @@ fn dotfiles_source_dir() -> Result<std::path::PathBuf> {
 
 /// A pasta-fonte de `adopt` e `link`: a do config, canônica, e fora do destino de uma pasta de
 /// segredo que seja symlink (P-29 a4). `status` e `compare` só leem snapshots e usam
-/// `dotfiles_source_dir` direto; o `snapshot` também, mas **grava** `.nodus/snapshots/` na pasta-fonte
-/// sem checar a denylist (anterior ao a4, limite aberto no P-29).
+/// `dotfiles_source_dir` direto; o `snapshot`, que **grava** `.nodus/snapshots/` na pasta-fonte,
+/// confere a denylist por conta própria (a4c).
 fn dotfiles_checked_source_dir(home: &std::path::Path) -> Result<std::path::PathBuf> {
     let dir = dotfiles_source_dir()?;
     dotfiles::check_source_dir(home, &dir)?;
@@ -1050,7 +1050,13 @@ fn snapshot_command(name: Option<String>) -> Result<()> {
     // O HOME e a pasta-fonte vêm antes de qualquer programa externo: sem HOME o snapshot erra, em
     // vez de gravar `dotfiles: false` em silêncio.
     let home = dotfiles::home_dir(std::env::var("HOME").ok().as_deref())?;
+    // O snapshot GRAVA `.nodus/snapshots/` na pasta-fonte: confere a denylist como o `adopt` (P-29
+    // a4c). A checagem usa o HOME real; as entradas do relatório seguem lendo o HOME cru.
+    let real_home = dotfiles::canonical_home(std::env::var("HOME").ok().as_deref())?;
     let dir = dotfiles_source_dir()?;
+    nodus_core::dotfiles::validate_dir(&real_home, &dir)
+        .map_err(|e| anyhow::anyhow!("pasta-fonte {}: {e}", dir.display()))?;
+    dotfiles::check_source_dir(&real_home, &dir)?;
     let name = match name {
         Some(name) => name,
         None => default_snapshot_name()?,
