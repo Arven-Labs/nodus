@@ -22,7 +22,7 @@ pub enum RunnerError {
     NotFound { program: String },
     #[error("não consegui iniciar `{program}`: {reason}")]
     Spawn { program: String, reason: String },
-    #[error("`{program}` terminou com erro ({})", exit_description(*code))]
+    #[error("`{program}` terminou com erro ({})", exit_description(code.and(None)))]
     Failed { program: String, code: Option<i32> },
 }
 
