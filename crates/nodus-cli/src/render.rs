@@ -362,7 +362,8 @@ pub fn render_history(entries: &[HistoryEntry]) -> String {
                 };
                 let _ = writeln!(
                     out,
-                    "[{n}] {when}  {result}  atualização do sistema ({manager})  plano (nomes registrados, até 50): {}{mais}  (sem desfazer)",
+                    "[{n}] {when}  {result}  atualização do sistema ({manager})  plano (nomes registrados, até {}): {}{mais}  (sem desfazer)",
+                    nodus_core::history::MAX_UPDATE_NAMES,
                     entry.requested.join(", ")
                 );
             }

@@ -71,9 +71,9 @@ fn open_for_append(path: &Path) -> Result<File> {
         .with_context(|| format!("abrindo {}", path.display()))
 }
 
-/// Confere, sem escrever nada, que o histórico pode ser acrescentado (pasta, permissão, symlink).
-/// Cria a pasta e um arquivo vazio se faltarem, como o `append` criaria; o arquivo vazio é um
-/// histórico vazio válido.
+/// Confere, sem acrescentar linha nenhuma, que o histórico pode ser acrescentado (pasta, permissão,
+/// symlink, abertura para escrita). Cria a pasta e um arquivo vazio se faltarem, como o `append`
+/// criaria; o arquivo vazio é um histórico vazio válido.
 pub fn check_writable(path: &Path) -> Result<()> {
     open_for_append(path).map(|_| ())
 }
@@ -238,6 +238,33 @@ mod tests {
         fs::write(&path, "").unwrap();
         fs::set_permissions(&path, fs::Permissions::from_mode(0o400)).unwrap();
         assert!(read(&path).unwrap().is_empty());
+    }
+
+    #[test]
+    fn check_writable_cria_pasta_0700_e_arquivo_vazio_0600_sem_acrescentar_linha() {
+        let tmp = TmpDir::novo();
+        let path = tmp.path().join("estado/nodus/history.jsonl");
+        check_writable(&path).unwrap();
+        assert_eq!(fs::read(&path).unwrap(), b"", "nenhum byte escrito");
+        assert_eq!(modo(&path), 0o600);
+        assert_eq!(modo(path.parent().unwrap()), 0o700);
+        assert!(read(&path).unwrap().is_empty());
+        // Repetir não muda nada.
+        check_writable(&path).unwrap();
+        assert_eq!(fs::read(&path).unwrap(), b"");
+    }
+
+    #[test]
+    fn check_writable_recusa_o_que_o_append_recusaria() {
+        let tmp = TmpDir::novo();
+        let larga = tmp.path().join("larga.jsonl");
+        fs::write(&larga, "").unwrap();
+        fs::set_permissions(&larga, fs::Permissions::from_mode(0o644)).unwrap();
+        assert!(format!("{:#}", check_writable(&larga).unwrap_err()).contains("permissão"));
+        let so_leitura = tmp.path().join("leitura.jsonl");
+        fs::write(&so_leitura, "").unwrap();
+        fs::set_permissions(&so_leitura, fs::Permissions::from_mode(0o400)).unwrap();
+        assert!(format!("{:#}", check_writable(&so_leitura).unwrap_err()).contains("abrindo"));
     }
 
     // --- leitura ---

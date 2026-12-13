@@ -116,8 +116,9 @@ export function canUndo(entries: HistoryEntry[], n: number): boolean {
 }
 
 /**
- * Há ao menos uma entrada de pacote (pacman ou flatpak)? A nota "só os pacotes pedidos são registrados" só vale então; a mesma
- * regra da CLI (`render_history`, PR #284). Conta pelo `manager`, em qualquer posição (o desfazer de pacote também é de pacote).
+ * Há ao menos uma entrada de pacote (pacman ou flatpak) que não seja `update`? A nota "só os pacotes pedidos são registrados"
+ * só vale então; a mesma regra da CLI (`render_history`, PR #284). Conta pelo `manager`, em qualquer posição (o desfazer de
+ * pacote também é de pacote). A atualização do sistema tem nota própria (`hasUpdateEntry`): o plano dela não é "pedido".
  */
 export function hasPackageEntry(entries: HistoryEntry[]): boolean {
   return entries.some((entry) => (entry.manager === "pacman" || entry.manager === "flatpak") && entry.action !== "update");

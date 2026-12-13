@@ -306,6 +306,10 @@ mod tests {
         PaiEhArquivo,
         /// O arquivo já existe com permissão 0644 (larga demais): a checagem recusa.
         PermissaoLarga,
+        /// O arquivo existe com 0400: `check_file` aceita, mas a abertura para escrita falha.
+        SoLeitura,
+        /// A pasta do histórico existe com 0500 e o arquivo não: criá-lo falha.
+        PastaSemEscrita,
         /// Gravável na checagem; o `exec` o deixa com 0644, e só a gravação depois do comando falha.
         EstragadoPeloComando,
     }
@@ -327,8 +331,18 @@ mod tests {
                 std::fs::write(tmp.path().join("arquivo"), "x").unwrap();
                 tmp.path().join("arquivo/history.jsonl")
             }
+            Historico::PastaSemEscrita => {
+                let pasta = tmp.path().join("estado");
+                std::fs::create_dir(&pasta).unwrap();
+                std::fs::set_permissions(&pasta, std::fs::Permissions::from_mode(0o500)).unwrap();
+                pasta.join("history.jsonl")
+            }
             _ => tmp.path().join("history.jsonl"),
         };
+        if historico == Historico::SoLeitura {
+            std::fs::write(&caminho, "").unwrap();
+            std::fs::set_permissions(&caminho, std::fs::Permissions::from_mode(0o400)).unwrap();
+        }
         if historico == Historico::PermissaoLarga {
             std::fs::write(&caminho, "").unwrap();
             std::fs::set_permissions(&caminho, std::fs::Permissions::from_mode(0o644)).unwrap();
@@ -760,16 +774,41 @@ mod tests {
 
     #[test]
     fn historico_que_nao_pode_ser_gravado_recusa_antes_de_perguntar_e_de_rodar_qualquer_coisa() {
-        for estado in [Historico::PaiEhArquivo, Historico::PermissaoLarga] {
+        // (estado, trecho da causa que a mensagem tem de carregar para a pessoa saber o que corrigir)
+        let casos = [
+            (Historico::PaiEhArquivo, "criando"),
+            (Historico::PermissaoLarga, "permissão"),
+            (Historico::SoLeitura, "abrindo"),
+            (Historico::PastaSemEscrita, "abrindo"),
+        ];
+        for (estado, causa) in casos {
             let r = rodar_em(&os_dois(), &TERMINAL, "s\ns\n", None, estado);
             let erro = format!("{:#}", r.resultado.unwrap_err());
             assert!(
                 erro.contains("não pode ser gravado") && erro.contains("Nada foi executado."),
                 "{erro}"
             );
+            assert!(erro.contains(causa), "a causa `{causa}` falta: {erro}");
             assert!(r.comandos.is_empty(), "nada rodou");
             assert_eq!(perguntas(&r.saida), 0, "{}", r.saida);
         }
+    }
+
+    #[test]
+    fn sem_terminal_a_recusa_e_a_do_terminal_mesmo_com_o_historico_estragado() {
+        let sem_terminal = Modo {
+            interactive: false,
+            json: false,
+        };
+        let r = rodar_em(
+            &so_pacman(),
+            &sem_terminal,
+            "",
+            None,
+            Historico::PermissaoLarga,
+        );
+        let erro = format!("{:#}", r.resultado.unwrap_err());
+        assert!(erro.contains("precisa de terminal interativo"), "{erro}");
     }
 
     #[test]

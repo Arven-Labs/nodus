@@ -214,7 +214,11 @@ test("canUndo: a atualização do sistema nunca tem o botão (pacman nem Flatpak
 });
 
 test("hasPackageEntry ignora a atualização (o plano não é 'pedido'); hasUpdateEntry a acha em qualquer posição", () => {
-  assert.equal(MAX_UPDATE_NAMES, 50, "o mesmo teto do núcleo (`MAX_UPDATE_NAMES`)");
+  // O teto vive no núcleo Rust; a GUI repete o valor. Lê o `.rs` para não divergirem.
+  const rust = readFileSync(new URL("../../crates/nodus-core/src/history.rs", import.meta.url), "utf8");
+  const teto = /pub const MAX_UPDATE_NAMES: usize = (\d+);/.exec(rust);
+  assert.notEqual(teto, null, "a constante do núcleo existe com esse formato");
+  assert.equal(MAX_UPDATE_NAMES, Number(teto[1]), "o mesmo teto do núcleo (`MAX_UPDATE_NAMES`)");
   assert.equal(hasPackageEntry(parse([updateJson()])), false);
   assert.equal(hasPackageEntry(parse([updateJson({ manager: "flatpak" })])), false);
   assert.equal(hasUpdateEntry(parse([updateJson()])), true);

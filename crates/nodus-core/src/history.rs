@@ -1676,6 +1676,10 @@ mod tests {
             .replacen(r#""manager":"pacman""#, r#""manager":"repos""#, 1)
             .replacen(r#"["bash","linux"]"#, r#"["abcd"]"#, 1);
         assert_ne!(linha, LINHA_V6, "o caso mudou");
+        assert!(
+            linha.contains(r#""manager":"repos""#) && !linha.contains("bash"),
+            "as duas trocas aconteceram: {linha}"
+        );
         let erro = parse_line(&linha).unwrap_err().to_string();
         assert!(erro.contains("a versão 6 só tem `update`"), "{erro}");
     }
