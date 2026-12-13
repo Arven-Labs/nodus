@@ -135,7 +135,7 @@ pub fn classify(real: &Path, homes: &[&Path], path: &str, observed: Observed) ->
         Observed::Symlink { target } => {
             let outside_home = homes
                 .iter()
-                .all(|home| leaves_home(real, home, path, &target));
+                .any(|home| leaves_home(real, home, path, &target));
             Kind::Symlink {
                 target,
                 outside_home,
