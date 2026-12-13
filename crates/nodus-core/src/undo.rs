@@ -226,7 +226,6 @@ pub fn select_flatpak_entry(entries: &[HistoryEntry], n: u32) -> Result<&History
             n,
             len: entries.len(),
         })?;
-    refuse_system_update(entries, n)?;
     if entry.action == Action::Adopt || entry.action == Action::Link {
         return Err(UndoError::Dotfile(n));
     }
