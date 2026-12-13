@@ -201,7 +201,6 @@ pub fn select_entry(entries: &[HistoryEntry], n: u32) -> Result<&HistoryEntry, U
             n,
             len: entries.len(),
         })?;
-    refuse_system_update(entries, n)?;
     if entry.action == Action::Adopt {
         return Err(UndoError::Dotfile(n));
     }
