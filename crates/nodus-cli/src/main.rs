@@ -625,6 +625,7 @@ fn dotfiles_dir_set(dir: &std::path::Path) -> Result<()> {
     }
     nodus_core::dotfiles::validate_dir(&home, &real)
         .map_err(|e| anyhow::anyhow!("pasta-fonte {}: {e}", dir.display()))?;
+    dotfiles::check_source_dir(&home, &real)?;
     let file = config_file()?;
     let previous = config::read(&file)?.dotfiles_dir;
     config::write_dotfiles_dir(&file, &real)?;
@@ -699,10 +700,20 @@ fn dotfiles_source_dir() -> Result<std::path::PathBuf> {
         .with_context(|| format!("a pasta-fonte {} não existe", source_dir.display()))
 }
 
+/// A pasta-fonte de `adopt` e `link`: a do config, canônica, e fora do destino de uma pasta de
+/// segredo que seja symlink (P-29 a4). `status` e `compare` só leem snapshots e usam
+/// `dotfiles_source_dir` direto; o `snapshot` também, mas **grava** `.nodus/snapshots/` na pasta-fonte
+/// sem checar a denylist (anterior ao a4, limite aberto no P-29).
+fn dotfiles_checked_source_dir(home: &std::path::Path) -> Result<std::path::PathBuf> {
+    let dir = dotfiles_source_dir()?;
+    dotfiles::check_source_dir(home, &dir)?;
+    Ok(dir)
+}
+
 fn dotfiles_link(path: &str) -> Result<()> {
     use std::io::IsTerminal;
     let home = dotfiles::canonical_home(std::env::var("HOME").ok().as_deref())?;
-    let dir = dotfiles_source_dir()?;
+    let dir = dotfiles_checked_source_dir(&home)?;
     let history_path = history_file()?;
     let now_unix = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -724,7 +735,7 @@ fn dotfiles_link(path: &str) -> Result<()> {
 fn dotfiles_link_all() -> Result<()> {
     use std::io::IsTerminal;
     let home = dotfiles::canonical_home(std::env::var("HOME").ok().as_deref())?;
-    let dir = dotfiles_source_dir()?;
+    let dir = dotfiles_checked_source_dir(&home)?;
     let config = config::read(&config_file()?)?;
     let paths = nodus_core::dotfiles::effective_list(&config.dotfiles_extra, &config.dotfiles_skip);
     let history_path = history_file()?;
@@ -748,7 +759,7 @@ fn dotfiles_link_all() -> Result<()> {
 fn dotfiles_adopt(path: &str) -> Result<()> {
     use std::io::IsTerminal;
     let home = dotfiles::canonical_home(std::env::var("HOME").ok().as_deref())?;
-    let dir = dotfiles_source_dir()?;
+    let dir = dotfiles_checked_source_dir(&home)?;
     let history_path = history_file()?;
     let now_unix = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)

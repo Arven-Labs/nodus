@@ -200,6 +200,12 @@ fn desfazer_com_dir_do_historico(nome: &str, acao: &str, dir_rel: &str, texto_cr
     } else {
         real
     };
+    desfazer_com_historico_de(&c, acao, &dir)
+}
+
+/// O `~/.bashrc` aponta para `<dir>/.bashrc` (o arquivo já existe lá) e o histórico, escrito à mão,
+/// diz que a ação `acao` foi feita com essa pasta-fonte. Roda `history undo 1` sem terminal.
+fn desfazer_com_historico_de(c: &Cenario, acao: &str, dir: &Path) -> Saida {
     symlink(dir.join(".bashrc"), c.real.join(".bashrc")).unwrap();
     let linha = serde_json::json!({
         "version": 4,
@@ -219,7 +225,7 @@ fn desfazer_com_dir_do_historico(nome: &str, acao: &str, dir_rel: &str, texto_cr
     let arquivo = pasta.join("history.jsonl");
     std::fs::write(&arquivo, format!("{linha}\n")).unwrap();
     std::fs::set_permissions(&arquivo, std::fs::Permissions::from_mode(0o600)).unwrap();
-    rodar(&c, &c.home, &["history", "undo", "1"])
+    rodar(c, &c.home, &["history", "undo", "1"])
 }
 
 /// P-29 a1. Com o HOME por symlink, um `dir` de segredo vindo do histórico é recusado pela
@@ -280,4 +286,283 @@ fn undo_com_home_symlink_aceita_dir_comum_do_historico_e_para_no_terminal() {
         })
         .collect();
     assert!(errados.is_empty(), "{errados:#?}");
+}
+
+// ---- P-29 a4: pasta de segredo que é ela própria um symlink ----
+
+/// `~/.ssh -> <raiz>/cofre/ssh` (fora do HOME): a pasta de segredo mora fora do HOME, e o `dir`
+/// canônico `<raiz>/cofre/ssh/dot` não está "dentro de `~/.ssh`" por texto. A pasta `dot` tem um
+/// `.bashrc`; `~/.bashrc` é um arquivo comum (para o `adopt`).
+fn cenario_com_ssh_symlink(nome: &str) -> (Cenario, PathBuf) {
+    let c = cenario(nome);
+    let cofre = c.raiz.join("cofre/ssh");
+    let dir = cofre.join("dot");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join(".bashrc"), "# teste\n").unwrap();
+    symlink(&cofre, c.real.join(".ssh")).unwrap();
+    assert_eq!(
+        std::fs::canonicalize(c.home.join(".ssh")).unwrap(),
+        cofre,
+        "premissa: ~/.ssh resolve para o cofre, fora do HOME"
+    );
+    assert!(
+        !cofre.starts_with(&c.real),
+        "premissa: o cofre está fora do HOME real"
+    );
+    (c, dir)
+}
+
+fn config_com_dir(c: &Cenario, dir: &Path) {
+    escrever_config(
+        c,
+        &format!("version = 1\ndotfiles_dir = {:?}\n", dir.to_str().unwrap()),
+    );
+}
+
+fn recusou_por_segredo(r: &Saida) -> bool {
+    !r.sucesso && r.stderr.contains("segredo ou credencial")
+}
+
+/// P-29 a4. `dir set` recusa uma pasta que mora dentro do destino de `~/.ssh`.
+#[test]
+fn dir_set_recusa_pasta_dentro_do_destino_de_uma_pasta_de_segredo_que_e_symlink() {
+    let (c, dir) = cenario_com_ssh_symlink("a4-dir-set");
+    let r = rodar(
+        &c,
+        &c.home,
+        &["dotfiles", "dir", "set", dir.to_str().unwrap()],
+    );
+    assert!(
+        recusou_por_segredo(&r),
+        "sucesso={} stderr={}",
+        r.sucesso,
+        r.stderr
+    );
+    // A recusa diz qual pasta de segredo bateu (o HOME real + `.ssh`), não só "segredo".
+    let ssh = c.real.join(".ssh");
+    let frase = format!("dentro do destino de {}", ssh.display());
+    assert!(
+        r.stderr.contains(&frase),
+        "esperava {frase:?} em {}",
+        r.stderr
+    );
+}
+
+/// P-29 a4. `adopt` e `link` com o `dotfiles_dir` do config (escrito à mão) no destino de `~/.ssh`.
+#[test]
+fn adopt_e_link_recusam_pasta_fonte_dentro_do_destino_de_uma_pasta_de_segredo_que_e_symlink() {
+    let errados: Vec<String> = ["adopt", "link"]
+        .iter()
+        .filter_map(|comando| {
+            let (c, dir) = cenario_com_ssh_symlink(&format!("a4-{comando}"));
+            if *comando == "adopt" {
+                std::fs::write(c.real.join(".bashrc"), "# no HOME\n").unwrap();
+            }
+            config_com_dir(&c, &dir);
+            let r = rodar(&c, &c.home, &["dotfiles", comando, ".bashrc"]);
+            (!recusou_por_segredo(&r))
+                .then(|| format!("{comando}: sucesso={} stderr={}", r.sucesso, r.stderr))
+        })
+        .collect();
+    assert!(errados.is_empty(), "{errados:#?}");
+}
+
+/// P-29 a4. `link --all` também recusa (a checagem roda uma vez, antes do laço).
+#[test]
+fn link_all_recusa_pasta_fonte_dentro_do_destino_de_uma_pasta_de_segredo_que_e_symlink() {
+    let (c, dir) = cenario_com_ssh_symlink("a4-link-all");
+    config_com_dir(&c, &dir);
+    let r = rodar(&c, &c.home, &["dotfiles", "link", "--all"]);
+    assert!(
+        recusou_por_segredo(&r),
+        "sucesso={} stderr={}",
+        r.sucesso,
+        r.stderr
+    );
+}
+
+/// P-29 a4. O `undo` revalida o `dir` do histórico (escrito à mão) contra o destino de `~/.ssh`.
+#[test]
+fn undo_recusa_dir_dentro_do_destino_de_uma_pasta_de_segredo_que_e_symlink() {
+    let errados: Vec<String> = ["adopt", "link"]
+        .iter()
+        .filter_map(|acao| {
+            let (c, dir) = cenario_com_ssh_symlink(&format!("a4-undo-{acao}"));
+            let r = desfazer_com_historico_de(&c, acao, &dir);
+            (!recusou_por_segredo(&r))
+                .then(|| format!("{acao}: sucesso={} stderr={}", r.sucesso, r.stderr))
+        })
+        .collect();
+    assert!(errados.is_empty(), "{errados:#?}");
+}
+
+/// P-29 a4. Se `~/.ssh` não resolve (loop de symlink), a checagem falha fechada, e diz qual erro.
+#[test]
+fn pasta_de_segredo_em_loop_de_symlink_falha_fechado() {
+    let c = cenario("a4-loop");
+    symlink(".ssh", c.real.join(".ssh")).unwrap();
+    let outra = c.raiz.join("outra");
+    std::fs::create_dir_all(&outra).unwrap();
+    let r = rodar(
+        &c,
+        &c.home,
+        &["dotfiles", "dir", "set", outra.to_str().unwrap()],
+    );
+    assert!(
+        !r.sucesso && r.stderr.contains("resolvendo") && r.stderr.contains(".ssh"),
+        "sucesso={} stderr={}",
+        r.sucesso,
+        r.stderr
+    );
+}
+
+/// Caracterização: com `~/.ssh` por symlink, uma pasta comum de fora do HOME continua aceita no
+/// `dir set` e no `link`, e o `undo` de uma ligação cuja pasta-fonte foi apagada ainda chega à
+/// confirmação (a camada resolvida só vale quando a pasta existe).
+#[test]
+fn com_pasta_de_segredo_symlink_uma_pasta_comum_e_a_fonte_apagada_continuam_funcionando() {
+    let (c, _) = cenario_com_ssh_symlink("a4-caracterizacao");
+    let comum = c.raiz.join("outra/dot");
+    std::fs::create_dir_all(&comum).unwrap();
+    std::fs::write(comum.join(".bashrc"), "# teste\n").unwrap();
+    let definir = rodar(
+        &c,
+        &c.home,
+        &["dotfiles", "dir", "set", comum.to_str().unwrap()],
+    );
+    assert!(definir.sucesso, "{}", definir.stderr);
+    let ligar = rodar(&c, &c.home, &["dotfiles", "link", ".bashrc"]);
+    assert!(
+        !ligar.sucesso && ligar.stderr.contains("sem terminal interativo"),
+        "{}",
+        ligar.stderr
+    );
+    let apagada = c.raiz.join("apagada");
+    let r = desfazer_com_historico_de(&c, "link", &apagada);
+    assert!(
+        !r.sucesso && r.stderr.contains("sem terminal interativo"),
+        "{}",
+        r.stderr
+    );
+}
+
+/// Revisão do #632 (I1). Um `dir` do histórico que é um atalho para `~/.ssh` **comum** (não symlink)
+/// tem destino canônico dentro do HOME; só a validação do destino resolvido o recusa.
+#[test]
+fn undo_recusa_dir_que_e_atalho_para_uma_pasta_de_segredo_comum() {
+    let errados: Vec<String> = ["adopt", "link"]
+        .iter()
+        .filter_map(|acao| {
+            let c = cenario(&format!("a4-atalho-comum-{acao}"));
+            let ssh = c.real.join(".ssh");
+            std::fs::create_dir_all(&ssh).unwrap();
+            std::fs::write(ssh.join(".bashrc"), "# teste\n").unwrap();
+            let atalho = c.raiz.join("atalho");
+            symlink(&ssh, &atalho).unwrap();
+            let r = desfazer_com_historico_de(&c, acao, &atalho);
+            (!recusou_por_segredo(&r))
+                .then(|| format!("{acao}: sucesso={} stderr={}", r.sucesso, r.stderr))
+        })
+        .collect();
+    assert!(errados.is_empty(), "{errados:#?}");
+}
+
+/// Revisão do #632 (I3). O `dir set` e o `undo` canonicalizam o `dir` antes de checar: um atalho
+/// para dentro do cofre de `~/.ssh` (symlink) é recusado, e o texto do atalho não basta.
+#[test]
+fn dir_set_e_undo_canonicalizam_um_atalho_antes_de_checar_o_destino_da_pasta_de_segredo() {
+    let (c, dir) = cenario_com_ssh_symlink("a4-atalho-no-cofre");
+    let cofre = dir.parent().unwrap().to_path_buf();
+    let atalho = c.raiz.join("atalho");
+    symlink(&cofre, &atalho).unwrap();
+    let via_atalho = atalho.join("dot");
+    let definir = rodar(
+        &c,
+        &c.home,
+        &["dotfiles", "dir", "set", via_atalho.to_str().unwrap()],
+    );
+    let desfazer = desfazer_com_historico_de(&c, "adopt", &via_atalho);
+    let errados: Vec<String> = [("dir set", definir), ("undo", desfazer)]
+        .into_iter()
+        .filter(|(_, r)| !recusou_por_segredo(r))
+        .map(|(nome, r)| format!("{nome}: sucesso={} stderr={}", r.sucesso, r.stderr))
+        .collect();
+    assert!(errados.is_empty(), "{errados:#?}");
+}
+
+/// Revisão do #632 (I2). `~/.claude` também é uma pasta de nome fixo: se for symlink, o destino dela
+/// conta como segredo.
+#[test]
+fn dir_set_recusa_pasta_dentro_do_destino_de_dot_claude_que_e_symlink() {
+    let c = cenario("a4-claude");
+    let destino = c.raiz.join("c/claude");
+    let dir = destino.join("dot");
+    std::fs::create_dir_all(&dir).unwrap();
+    symlink(&destino, c.real.join(".claude")).unwrap();
+    let r = rodar(
+        &c,
+        &c.home,
+        &["dotfiles", "dir", "set", dir.to_str().unwrap()],
+    );
+    assert!(
+        recusou_por_segredo(&r),
+        "sucesso={} stderr={}",
+        r.sucesso,
+        r.stderr
+    );
+    // A mensagem nomeia a pasta que bateu (`.claude` não é o 1º item da lista).
+    let frase = format!("dentro do destino de {}", c.real.join(".claude").display());
+    assert!(
+        r.stderr.contains(&frase),
+        "esperava {frase:?} em {}",
+        r.stderr
+    );
+}
+
+/// Revisão do #632 (I4). Um erro ao resolver o `dir` do histórico que não é "não existe" (aqui, um
+/// loop de symlink, `ELOOP`) falha fechado no `undo`, dizendo qual pasta.
+#[test]
+fn undo_falha_fechado_se_o_dir_do_historico_nao_resolve() {
+    let c = cenario("a4-undo-eloop");
+    let laco = c.raiz.join("laco");
+    symlink("laco", &laco).unwrap();
+    let r = desfazer_com_historico_de(&c, "link", &laco.join("x"));
+    assert!(
+        !r.sucesso && r.stderr.contains("resolvendo a pasta-fonte"),
+        "sucesso={} stderr={}",
+        r.sucesso,
+        r.stderr
+    );
+}
+
+/// Revisão do #632 (2ª leitura, I2). Um `dir` do histórico com um componente que é arquivo comum
+/// (`ENOTDIR`) também é "ausente", como no `check_source_dir`: a ligação ainda chega à confirmação.
+#[test]
+fn undo_trata_dir_com_componente_arquivo_como_pasta_ausente() {
+    let c = cenario("a4-undo-enotdir");
+    let arquivo = c.raiz.join("arquivo-comum");
+    std::fs::write(&arquivo, "não é pasta\n").unwrap();
+    let r = desfazer_com_historico_de(&c, "link", &arquivo.join("x"));
+    assert!(
+        !r.sucesso && r.stderr.contains("sem terminal interativo"),
+        "sucesso={} stderr={}",
+        r.sucesso,
+        r.stderr
+    );
+}
+
+/// Revisão do #632 (I5). `~/.config` que é um arquivo comum (então `~/.config/gh` não existe) não
+/// pode travar todo comando de pasta-fonte: isso é "ausente", como `NotFound`.
+#[test]
+fn config_que_e_arquivo_comum_nao_trava_o_dir_set() {
+    let c = cenario("a4-config-arquivo");
+    std::fs::write(c.real.join(".config"), "não é pasta\n").unwrap();
+    let outra = c.raiz.join("outra");
+    std::fs::create_dir_all(&outra).unwrap();
+    let r = rodar(
+        &c,
+        &c.home,
+        &["dotfiles", "dir", "set", outra.to_str().unwrap()],
+    );
+    assert!(r.sucesso, "stderr={}", r.stderr);
 }

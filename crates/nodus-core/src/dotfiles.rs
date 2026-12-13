@@ -194,6 +194,28 @@ pub fn validate_dir(home: &Path, dir: &Path) -> Result<(), DirError> {
     Ok(())
 }
 
+/// Os caminhos de segredo de nome fixo no HOME: os de `DENIED_FIRST` (`.npmrc` é um arquivo; resolvê-lo
+/// é inofensivo), `.claude` e `.config/gh`. O CLI os resolve (`canonicalize`) para achar o destino de
+/// um que seja symlink (P-29 a4). Fora daqui ficam as variantes `.claude*` (só o prefixo, sem nome
+/// fixo para resolver) e `*_history` (arquivos): limite escrito no P-29.
+pub fn denied_dirs(home: &Path) -> Vec<PathBuf> {
+    let mut dirs: Vec<PathBuf> = DENIED_FIRST.iter().map(|name| home.join(name)).collect();
+    dirs.push(home.join(".claude"));
+    dirs.push(home.join(".config").join("gh"));
+    dirs
+}
+
+/// Recusa uma pasta-fonte **canônica** que cai dentro do destino de uma pasta de segredo que é
+/// symlink (`~/.ssh -> /mnt/cofre/ssh`), caso que o `validate_dir` não vê porque compara texto.
+/// `resolved` são os destinos já resolvidos pelo CLI. Por componente, não por prefixo de texto:
+/// `/mnt/cofre/ssh2` não está dentro de `/mnt/cofre/ssh`. Pura: não toca o disco.
+pub fn check_dir_resolved(dir: &Path, resolved: &[PathBuf]) -> Result<(), DirError> {
+    if resolved.iter().any(|denied| dir.starts_with(denied)) {
+        return Err(DirError::Denied);
+    }
+    Ok(())
+}
+
 #[derive(Debug, Error, PartialEq, Eq)]
 pub enum AdoptError {
     #[error("caminho inválido: {0}")]
@@ -474,6 +496,69 @@ fn normalize(path: &Path) -> Vec<OsString> {
 mod tests {
     use super::*;
     use std::path::Path;
+
+    // ---- P-29 a4: pasta de segredo que é symlink (destino resolvido pelo CLI) ----
+
+    #[test]
+    fn denied_dirs_lista_as_pastas_de_segredo_do_home_e_o_config_do_gh() {
+        let dirs = denied_dirs(Path::new("/home/u"));
+        let esperadas: Vec<PathBuf> = [
+            "/home/u/.ssh",
+            "/home/u/.gnupg",
+            "/home/u/.aws",
+            "/home/u/.docker",
+            "/home/u/.pki",
+            "/home/u/.mozilla",
+            "/home/u/.npmrc",
+            "/home/u/.claude",
+            "/home/u/.config/gh",
+        ]
+        .iter()
+        .map(PathBuf::from)
+        .collect();
+        assert_eq!(dirs, esperadas);
+    }
+
+    #[test]
+    fn check_dir_resolved_recusa_a_pasta_do_destino_e_o_que_esta_dentro_dela() {
+        let resolved = [PathBuf::from("/mnt/cofre/ssh")];
+        let casos = [
+            ("/mnt/cofre/ssh", Err(DirError::Denied)),
+            ("/mnt/cofre/ssh/dot", Err(DirError::Denied)),
+            ("/mnt/cofre/ssh/dot/fundo", Err(DirError::Denied)),
+            // Por componente, não por texto: `ssh2` e `ssh-velho` não estão dentro de `ssh`.
+            ("/mnt/cofre/ssh2", Ok(())),
+            ("/mnt/cofre/ssh-velho/dot", Ok(())),
+            ("/mnt/cofre", Ok(())),
+            ("/mnt/outro/dot", Ok(())),
+        ];
+        let errados: Vec<String> = casos
+            .into_iter()
+            .filter_map(|(dir, esperado)| {
+                let obtido = check_dir_resolved(Path::new(dir), &resolved);
+                (obtido != esperado).then(|| format!("{dir}: {obtido:?}, esperado {esperado:?}"))
+            })
+            .collect();
+        assert!(errados.is_empty(), "{errados:#?}");
+    }
+
+    #[test]
+    fn check_dir_resolved_sem_destino_resolvido_nao_recusa_nada() {
+        assert_eq!(check_dir_resolved(Path::new("/mnt/cofre/ssh"), &[]), Ok(()));
+    }
+
+    #[test]
+    fn check_dir_resolved_vale_para_qualquer_destino_da_lista() {
+        let resolved = [PathBuf::from("/a/ssh"), PathBuf::from("/b/gpg")];
+        let errados: Vec<String> = [("/a/ssh/x", true), ("/b/gpg/x", true), ("/c/x", false)]
+            .into_iter()
+            .filter_map(|(dir, recusa)| {
+                let obtido = check_dir_resolved(Path::new(dir), &resolved).is_err();
+                (obtido != recusa).then(|| format!("{dir}: recusou={obtido}"))
+            })
+            .collect();
+        assert!(errados.is_empty(), "{errados:#?}");
+    }
 
     // ---- validate_path: caminho relativo ao HOME, fora da denylist ----
 

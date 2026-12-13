@@ -2,7 +2,9 @@
 //! nunca abre o arquivo nem segue symlink. A lógica (validação, denylist, classificação) é do core.
 
 use anyhow::{Context, Result, bail};
-use nodus_core::dotfiles::{Entry, Observed, classify, validate_path};
+use nodus_core::dotfiles::{
+    Entry, Observed, check_dir_resolved, classify, denied_dirs, validate_path,
+};
 use nodus_core::snapshot::{DotfileEntry, dotfile_state};
 use std::path::{Path, PathBuf};
 
@@ -29,6 +31,41 @@ pub fn home_dir(home: Option<&str>) -> Result<PathBuf> {
 pub fn canonical_home(home: Option<&str>) -> Result<PathBuf> {
     let home = home_dir(home)?;
     std::fs::canonicalize(&home).with_context(|| format!("resolvendo o HOME {}", home.display()))
+}
+
+/// Recusa uma pasta-fonte canônica que cai dentro do destino de uma pasta de segredo que é symlink
+/// (`~/.ssh -> /mnt/cofre/ssh`, P-29 a4). `home` é o HOME real. Só entra o destino que difere do
+/// caminho léxico: o resto o `validate_dir` já recusa pelo texto (e no lote `link --all` isso vira
+/// "pulado", não erro). Pasta de segredo inexistente (ou com um componente que não é pasta, como um
+/// `~/.config` que é arquivo) é ignorada; qualquer outro erro ao resolvê-la (loop de symlink,
+/// permissão) falha fechado, dizendo qual pasta, e vale para todo comando que passa por aqui. A
+/// recusa diz qual pasta de segredo bateu. `dir` precisa já ser canônico.
+pub fn check_source_dir(home: &Path, dir: &Path) -> Result<()> {
+    for denied in denied_dirs(home) {
+        let real = match std::fs::canonicalize(&denied) {
+            Ok(real) if real != denied => real,
+            Ok(_) => continue,
+            Err(e)
+                if matches!(
+                    e.kind(),
+                    std::io::ErrorKind::NotFound | std::io::ErrorKind::NotADirectory
+                ) =>
+            {
+                continue;
+            }
+            Err(e) => {
+                return Err(e).with_context(|| format!("resolvendo {}", denied.display()));
+            }
+        };
+        check_dir_resolved(dir, std::slice::from_ref(&real)).map_err(|e| {
+            anyhow::anyhow!(
+                "pasta-fonte {}: {e} (dentro do destino de {})",
+                dir.display(),
+                denied.display()
+            )
+        })?;
+    }
+    Ok(())
 }
 
 /// O que há em `home/path`, sem abrir o arquivo e sem seguir o symlink. Ausente (inclusive pai
