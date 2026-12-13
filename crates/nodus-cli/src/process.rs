@@ -148,6 +148,23 @@ mod tests {
     use super::*;
     use nodus_core::runner::{CommandRunner, RunnerError};
 
+    /// Prende a premissa do texto "interrompido por sinal": `code: None` vem de morte por sinal.
+    #[test]
+    fn programa_morto_por_sinal_vira_code_none_e_o_texto_diz_sinal() {
+        let erro = RealRunner.run("sh", &["-c", "kill -TERM $$"]).unwrap_err();
+        assert_eq!(
+            erro,
+            RunnerError::Failed {
+                program: "sh".into(),
+                code: None
+            }
+        );
+        assert_eq!(
+            erro.to_string(),
+            "`sh` terminou com erro (interrompido por sinal)"
+        );
+    }
+
     #[test]
     fn devolve_a_saida_padrao() {
         let saida = RealRunner.run("echo", &["oi"]).unwrap();
