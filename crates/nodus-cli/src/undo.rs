@@ -6,7 +6,7 @@ use crate::apply::confirm;
 use crate::process::Capture;
 use anyhow::{Context, Result, bail};
 use nodus_core::history::{ExecResult, HistoryEntry};
-use nodus_core::runner::RunnerError;
+use nodus_core::runner::{RunnerError, exit_description};
 use nodus_core::undo::{
     check_plan_covers, entry_for_undo, parse_remove_plan, remove_command, remove_print_command,
     select_entry, undo_candidates,
@@ -75,10 +75,8 @@ pub fn undo(
         if lines.len() > FAILED_PREVIEW_LINES {
             writeln!(output, "(+{} linhas)", lines.len() - FAILED_PREVIEW_LINES)?;
         }
-        let code = capture
-            .code
-            .map_or("sem código".to_string(), |code| code.to_string());
-        bail!("a simulação do pacman falhou (código {code}); nada foi removido");
+        let how = exit_description(capture.code);
+        bail!("a simulação do pacman falhou ({how}); nada foi removido");
     }
     let plan = parse_remove_plan(&capture.stdout)?;
     check_plan_covers(&candidates.remove, &plan)?;
@@ -376,6 +374,38 @@ mod tests {
         assert!(s.texto.contains("linha 5\n"), "{}", s.texto);
         assert!(!s.texto.contains("linha 6\n"), "{}", s.texto);
         assert!(s.texto.contains("+15 linhas"), "{}", s.texto);
+    }
+
+    #[test]
+    fn simulacao_com_codigo_diz_o_numero() {
+        let mut c = cenario();
+        c.simulacao = Capture {
+            success: false,
+            code: Some(1),
+            stdout: String::new(),
+        };
+        let s = rodar(c);
+        assert_eq!(
+            erro(&s),
+            "a simulação do pacman falhou (código 1); nada foi removido"
+        );
+    }
+
+    #[test]
+    fn simulacao_morta_por_sinal_diz_encerrado_por_sinal() {
+        let mut c = cenario();
+        c.simulacao = Capture {
+            success: false,
+            code: None,
+            stdout: String::new(),
+        };
+        let s = rodar(c);
+        assert_eq!(
+            erro(&s),
+            "a simulação do pacman falhou (encerrado por sinal); nada foi removido"
+        );
+        assert!(s.executou.is_empty());
+        assert!(!s.arquivo_existe);
     }
 
     #[test]
