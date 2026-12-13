@@ -129,7 +129,7 @@ pub(crate) fn run_or_empty(
 /// `env`: 127 (o `env` não achou o pacman) volta a ser `NotFound`, como antes de existir o `env`;
 /// os demais `Failed` só trocam o nome do programa (126 fica "código 126").
 fn pacman_qu(runner: &dyn CommandRunner) -> Result<String, RunnerError> {
-    run_or_empty(runner, "env", &["LC_ALL=C", "pacman", "-Qu"], 1).map_err(|erro| match erro {
+    run_or_empty(runner, "env", &["LANG=C", "pacman", "-Qu"], 1).map_err(|erro| match erro {
         RunnerError::Failed {
             code: Some(127), ..
         } => RunnerError::NotFound {
