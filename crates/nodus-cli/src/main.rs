@@ -1057,7 +1057,7 @@ fn snapshot_command(name: Option<String>) -> Result<()> {
     // segredo nem pasta-fonte dentro dele (ela existe), então continua valendo o texto cru.
     let real_home = match std::fs::canonicalize(&home) {
         Ok(real) => real,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => home.clone(),
+        Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied => home.clone(),
         Err(e) => {
             return Err(e).with_context(|| format!("resolvendo o HOME {}", home.display()));
         }
