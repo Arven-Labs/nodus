@@ -114,12 +114,14 @@ pub struct Entry {
 /// caminho real, quando o HOME é um symlink): o alvo só sai do HOME se sair de todas, porque um
 /// link feito à mão guarda o texto cru e um link do nodus guarda o caminho real (P-29 a3).
 ///
-/// Limite: a comparação é léxica. Um alvo com `..` e um HOME cru de nome ou profundidade diferentes
-/// do real (`/home/u -> /srv/dados/u`) pode ser dado como "dentro" pela forma crua enquanto o kernel
-/// o leva para fora; o efeito é só a nota "(fora do HOME)" que deixa de aparecer (P-29 a3). `homes`
-/// precisa ter ao menos uma forma.
+/// Alvo RELATIVO com `..`: o kernel o resolve a partir da pasta física do link, que mora no HOME
+/// real (`real`), então só `real` conta; o texto cru do HOME daria outro resultado (P-29 a3).
+///
+/// Limite: a comparação é léxica. Alvo ABSOLUTO com `..` passando pelo HOME cru (`/home/u/../x`) é
+/// resolvido pelo kernel depois de seguir o symlink do HOME, e o texto não vê isso; um alvo que
+/// volta pelo próprio symlink do HOME (`../home/x`, onde `home` é o symlink) também não é seguido.
+/// O efeito é só a nota "(fora do HOME)" errada. `homes` precisa ter ao menos uma forma.
 pub fn classify(real: &Path, homes: &[&Path], path: &str, observed: Observed) -> Entry {
-    let _ = real; // esqueleto (P-29 a3): ainda não usado, sai na implementação
     debug_assert!(!homes.is_empty(), "classify sem nenhuma forma do HOME");
     let kind = match observed {
         Observed::Missing => Kind::Missing,
@@ -127,7 +129,11 @@ pub fn classify(real: &Path, homes: &[&Path], path: &str, observed: Observed) ->
         Observed::Dir => Kind::Dir,
         Observed::Other => Kind::Other,
         Observed::Symlink { target } => {
-            let outside_home = homes.iter().all(|home| leaves_home(home, path, &target));
+            let outside_home = if climbs_from_link(&target) {
+                leaves_home(real, path, &target)
+            } else {
+                homes.iter().all(|home| leaves_home(home, path, &target))
+            };
             Kind::Symlink {
                 target,
                 outside_home,
@@ -138,6 +144,12 @@ pub fn classify(real: &Path, homes: &[&Path], path: &str, observed: Observed) ->
         path: path.to_string(),
         kind,
     }
+}
+
+/// Alvo relativo com algum `..`: o kernel o resolve a partir da pasta física do link.
+fn climbs_from_link(target: &str) -> bool {
+    let target = Path::new(target);
+    target.is_relative() && target.components().any(|c| c == Component::ParentDir)
 }
 
 /// Tamanho máximo de um arquivo adotado: dotfile é pequeno; barra bancos, históricos e blobs.
