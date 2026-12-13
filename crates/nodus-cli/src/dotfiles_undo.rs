@@ -90,11 +90,7 @@ fn make_plan(request: &Request, kind: DotfileKind, path: &str, dir: &Path) -> Re
                 .context("pasta-fonte inválida")
                 .with_context(context)?;
         }
-        Err(e)
-            if matches!(
-                e.kind(),
-                std::io::ErrorKind::NotFound | std::io::ErrorKind::NotADirectory
-            ) => {}
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
         Err(e) => {
             return Err(e)
                 .with_context(|| format!("resolvendo a pasta-fonte {}", dir.display()))
