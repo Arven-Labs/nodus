@@ -796,36 +796,54 @@ mod tests {
         assert!(errados.is_empty(), "{errados:#?}");
     }
 
-    /// P-29 a3: alvo RELATIVO com `..` é resolvido pelo kernel a partir da pasta física do link (a do
-    /// HOME real), não do texto cru. Real `/data/dados/u`, cru `/data/home`, link `.bashrc`:
-    /// `../home/x` e `dotfiles/../../home/x` caem em `/data/dados/home/x` (fora), mas pelo texto cru
-    /// dariam `/data/home/x` (dentro); `../u/x` é o sentido oposto (dentro do real, fora pelo cru).
-    /// Alvo sem `..` ou absoluto segue valendo se sair de todas as formas. A ordem das formas não
-    /// importa.
+    /// P-29 a3: o kernel resolve um alvo RELATIVO a partir da pasta física do link (a do HOME real),
+    /// e depois segue os symlinks do caminho, inclusive o do próprio HOME. Por isso o alvo é
+    /// resolvido a partir do real e o resultado é comparado com TODAS as formas do HOME. Cada linha:
+    /// (HOME real, HOME cru, alvo, sai do HOME?); o que o kernel faz está em cada comentário. A ordem
+    /// das formas não importa.
     #[test]
-    fn alvo_relativo_com_dois_pontos_so_conta_pela_pasta_fisica_do_link() {
-        let real = Path::new("/data/dados/u");
+    fn alvo_relativo_e_resolvido_pela_pasta_fisica_do_link_e_comparado_com_todas_as_formas() {
         let casos = [
-            ("../home/x", true),
-            ("dotfiles/../../home/x", true),
-            ("../u/x", false),
-            ("dotfiles/x", false),
-            ("/data/home/dotfiles/x", false),
-            ("/data/dados/u/dotfiles/x", false),
-            ("/etc/profile", true),
+            // Layout irmão: real `/data/dados/u`, cru `/data/home`.
+            // `../home/x` -> `/data/dados/home/x` (fora); pelo texto cru daria `/data/home/x`.
+            ("/data/dados/u", "/data/home", "../home/x", true),
+            ("/data/dados/u", "/data/home", "dotfiles/../../home/x", true),
+            // `../u/x` -> `/data/dados/u/x` (dentro do real; fora pelo texto cru).
+            ("/data/dados/u", "/data/home", "../u/x", false),
+            ("/data/dados/u", "/data/home", "dotfiles/x", false),
+            // Absoluto: como antes, fora só se sair de todas as formas. `/data/home/a/../x`: o
+            // kernel segue `/data/home` até o real, volta de `a` e cai dentro dele.
+            (
+                "/data/dados/u",
+                "/data/home",
+                "/data/home/dotfiles/x",
+                false,
+            ),
+            ("/data/dados/u", "/data/home", "/data/home/a/../x", false),
+            (
+                "/data/dados/u",
+                "/data/home",
+                "/data/dados/u/dotfiles/x",
+                false,
+            ),
+            ("/data/dados/u", "/data/home", "/etc/profile", true),
+            // Layout comum: real `/data/u`, cru `/home/u`. `../../home/u/x` -> `/home/u/x`, e o
+            // kernel segue o symlink do HOME de volta para `/data/u/x` (dentro).
+            ("/data/u", "/home/u", "../../home/u/dotfiles/x", false),
+            ("/data/u", "/home/u", "../../home/x", true),
+            ("/data/u", "/home/u", "../home/x", true),
+            ("/data/u", "/home/u", "../../u/x", true),
         ];
-        let ordens = [
-            [real, Path::new("/data/home")],
-            [Path::new("/data/home"), real],
-        ];
-        let errados: Vec<String> = ordens
+        let errados: Vec<String> = casos
             .iter()
-            .flat_map(|homes| casos.iter().map(move |caso| (homes, caso)))
-            .filter_map(|(homes, (alvo, fora))| {
+            .flat_map(|caso| [false, true].map(move |invertida| (caso, invertida)))
+            .filter_map(|((real, cru, alvo, fora), invertida)| {
+                let (real, cru) = (Path::new(real), Path::new(cru));
+                let homes = if invertida { [cru, real] } else { [real, cru] };
                 let observed = Observed::Symlink {
                     target: (*alvo).to_string(),
                 };
-                match classify(real, homes, ".bashrc", observed).kind {
+                match classify(real, &homes, ".bashrc", observed).kind {
                     Kind::Symlink { outside_home, .. } if outside_home == *fora => None,
                     outro => Some(format!(
                         "{homes:?} {alvo}: esperava fora={fora}, deu {outro:?}"

@@ -176,15 +176,39 @@ fn relatorio_marca_fora_do_home_o_link_relativo_com_dois_pontos_que_so_a_forma_c
     let c = cenario("relatorio-dois-pontos");
     let alvo = "../home/x";
     let resolvido = c.real.parent().unwrap().join("home/x");
-    assert!(
-        !resolvido.starts_with(&c.real),
+    std::fs::create_dir_all(resolvido.parent().unwrap()).unwrap();
+    std::fs::write(&resolvido, "# teste\n").unwrap();
+    symlink(alvo, c.real.join(".bashrc")).unwrap();
+    assert_eq!(
+        std::fs::canonicalize(c.real.join(".bashrc")).unwrap(),
+        resolvido,
         "premissa: o kernel leva o alvo para fora do HOME real"
     );
-    symlink(alvo, c.real.join(".bashrc")).unwrap();
+    assert!(!resolvido.starts_with(&c.real));
     let e = entrada(&rodar(&c, &c.home, &["dotfiles", "--json"]), ".bashrc");
     assert_eq!(e["kind"], "symlink", "{e}");
     assert_eq!(e["target"], alvo, "{e}");
     assert_eq!(e["outside_home"], true, "{e}");
+}
+
+/// P-29 a3, o outro sentido. `~/.bashrc -> ../../home/x`: pela pasta física do link o alvo cai em
+/// `<raiz>/home/x`, que é o próprio symlink do HOME, e o kernel o segue de volta para o HOME real.
+/// Está dentro; só o HOME real sozinho diria "fora".
+#[test]
+fn relatorio_nao_marca_fora_do_home_o_link_com_dois_pontos_que_volta_pelo_symlink_do_home() {
+    let c = cenario("relatorio-dois-pontos-volta");
+    let alvo = "../../home/x";
+    std::fs::write(c.real.join("x"), "# teste\n").unwrap();
+    symlink(alvo, c.real.join(".bashrc")).unwrap();
+    assert_eq!(
+        std::fs::canonicalize(c.real.join(".bashrc")).unwrap(),
+        c.real.join("x"),
+        "premissa: o kernel segue o symlink do HOME de volta para dentro do HOME real"
+    );
+    let e = entrada(&rodar(&c, &c.home, &["dotfiles", "--json"]), ".bashrc");
+    assert_eq!(e["kind"], "symlink", "{e}");
+    assert_eq!(e["target"], alvo, "{e}");
+    assert_eq!(e["outside_home"], false, "{e}");
 }
 
 /// Caracterização: o relatório é só leitura e segue rodando com um HOME que não existe (tudo
