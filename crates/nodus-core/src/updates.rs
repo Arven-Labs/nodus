@@ -203,6 +203,10 @@ mod tests {
             self.flatpak = resposta;
             self
         }
+        /// Algum programa que roda o pacman (direto ou pelo `env LC_ALL=C`) foi chamado?
+        fn chamou_o_pacman(&self) -> bool {
+            self.programas().iter().any(|p| p == "pacman" || p == "env")
+        }
         fn programas(&self) -> Vec<String> {
             self.chamadas
                 .borrow()
@@ -221,6 +225,8 @@ mod tests {
             match program {
                 "checkupdates" => self.checkupdates.clone(),
                 "pacman" => self.pacman.clone(),
+                // `env LC_ALL=C pacman -Qu`: o `env` repassa o código do pacman.
+                "env" => self.pacman.clone(),
                 "flatpak" => self.flatpak.clone(),
                 outro => panic!("programa inesperado no teste: {outro}"),
             }
@@ -305,12 +311,16 @@ mod tests {
 
     #[test]
     fn pacman_quinto_campo_que_nao_e_ignored_continua_erro() {
-        for resto in ["extra", "[ignorado]", "ignored", "[IGNORED]", "[ignored]x"] {
+        for resto in ["extra", "ignored", "[IGNORED]", "[ignored]x"] {
             let linha = format!("bash 5.3.10-1 -> 5.3.20-1 {resto}\n");
             assert!(
                 parse_pacman_updates(&linha).is_err(),
                 "aceitou o 5º campo {resto:?}"
             );
+        }
+        // O braço do `[ignored]` também confere a seta.
+        for linha in ["bash 1-1 => 2-1 [ignored]\n", "bash 1-1 x 2-1 [ignored]\n"] {
+            assert!(parse_pacman_updates(linha).is_err(), "aceitou {linha:?}");
         }
         assert!(parse_pacman_updates("bash 5.3.10-1 -> 5.3.20-1 [ignored] extra\n").is_err());
     }
@@ -387,7 +397,7 @@ mod tests {
         let updates = collect_updates(&runner).unwrap();
         assert_eq!(updates.pacman_source, PacmanSource::Checkupdates);
         assert!(updates.pacman.is_empty());
-        assert!(!runner.programas().contains(&"pacman".to_string()));
+        assert!(!runner.chamou_o_pacman());
     }
 
     #[test]
@@ -398,11 +408,22 @@ mod tests {
         let updates = collect_updates(&runner).unwrap();
         assert_eq!(updates.pacman_source, PacmanSource::PacmanQu);
         assert_eq!(updates.pacman.len(), 6);
+        assert_eq!(runner.programas(), vec!["checkupdates", "env", "flatpak"]);
+        assert_eq!(runner.chamadas.borrow()[1].1, ARGS_PACMAN_QU);
+    }
+
+    /// O pacman traduz o marcador `[ignored]` (medido: pt_BR dá `[ignorado]`), e o runner herda o
+    /// idioma da sessão: o `-Qu` roda com `LC_ALL=C` para o parser ver sempre o texto em inglês.
+    const ARGS_PACMAN_QU: [&str; 3] = ["LC_ALL=C", "pacman", "-Qu"];
+
+    #[test]
+    fn pacman_qu_roda_em_ingles_e_o_erro_dele_continua_dizendo_pacman() {
+        let runner =
+            Falso::com_checkupdates(Err(ausente("checkupdates"))).com_pacman(Err(falhou("env", 2)));
         assert_eq!(
-            runner.programas(),
-            vec!["checkupdates", "pacman", "flatpak"]
+            collect_updates(&runner).unwrap_err(),
+            InventoryError::Runner(falhou("pacman", 2))
         );
-        assert_eq!(runner.chamadas.borrow()[1].1, vec!["-Qu".to_string()]);
     }
 
     #[test]
@@ -440,7 +461,7 @@ mod tests {
             collect_updates(&runner).unwrap_err(),
             InventoryError::Runner(morto)
         );
-        assert!(!runner.programas().contains(&"pacman".to_string()));
+        assert!(!runner.chamou_o_pacman());
     }
 
     #[test]
@@ -460,8 +481,8 @@ mod tests {
         let updates = collect_updates(&runner).unwrap();
         assert_eq!(updates.pacman_source, PacmanSource::PacmanQu);
         assert_eq!(updates.pacman.len(), 6);
-        assert_eq!(runner.chamadas.borrow()[1].0, "pacman");
-        assert_eq!(runner.chamadas.borrow()[1].1, vec!["-Qu".to_string()]);
+        assert_eq!(runner.chamadas.borrow()[1].0, "env");
+        assert_eq!(runner.chamadas.borrow()[1].1, ARGS_PACMAN_QU);
     }
 
     #[test]
