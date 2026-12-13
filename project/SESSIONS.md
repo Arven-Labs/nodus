@@ -2,6 +2,15 @@
 
 Mais recente no topo.
 
+### 2026-12-13 — Sessão 111, P-29 a4c: o `snapshot` confere a denylist da pasta-fonte (#661; mutações #662 a #666, fechadas)
+
+- **Sessão individual, plano da Sessão 110.** Quem usa: o dono, só com `dotfiles_dir` dentro de pasta de segredo; endurecimento, não aproxima o produto da vez de um pagante (não li `docs/`).
+- **Mudança:** `snapshot_command` (`main.rs`) resolve o HOME real (`NotFound` cai no cru), roda `validate_dir` e `check_source_dir_inside` antes de qualquer programa externo e de gravar. **Decisão minha, fora do plano ("checar igual ao adopt"), reversível:** só o lado "dentro", porque o snapshot não copia segredo; a revisão adversarial apontou que o "contém" trancaria quem usa stow sem ganho de exposição. Custo: pasta-fonte que contém o destino de um segredo grava. Dono pode reverter trocando para `check_source_dir`.
+- **Auditor e revisor (1 leitura cada):** sem crítico. Achados aplicados: teste com HOME por symlink (I1), HOME inexistente (I3), "contém" fora (I4), docstrings e registro (I2), asserção composta separada (S-a). **Não aplicados:** ordem "antes do programa externo" sem prova (S-b), texto do erro não fixado (S-c), helper compartilhado com `dir set` (S-d). **O delta final (só "dentro" e HOME inexistente) não teve releitura.**
+- **Provas "antes":** `5552439` (run 49052495934): os 4 testes novos caíram por aceitar (`sucesso=true`); `f5209f7` (run 49053439171): 2 caíram (`o_snapshot_aceita_pasta_fonte_que_contem_...`, `o_snapshot_com_home_inexistente_continua_gravando`). **Caracterização, verde de primeira, não contada:** `o_snapshot_com_home_por_symlink_confere_a_denylist_contra_o_home_real`.
+- **Mutações (base `a52de30`, #662 a #666, fechadas, 5 de 5 caíram):** X1 sem `validate_dir` → `o_snapshot_com_home_por_symlink_...`, `o_snapshot_recusa_o_proprio_home_...`, `o_snapshot_recusa_pasta_fonte_dentro_de_uma_pasta_de_segredo`; X2 sem `check_source_dir_inside` → `o_snapshot_recusa_pasta_fonte_dentro_do_destino_...`; X3 com `check_source_dir` (contém) → `o_snapshot_aceita_pasta_fonte_que_contem_...`; X4 HOME cru → `o_snapshot_com_home_por_symlink_...`; X5 HOME inexistente falha → `o_snapshot_com_home_inexistente_continua_gravando`.
+- **Não verificado:** binário no Arch real; GUI; a ordem "antes de `pacman`" (nenhum teste a prova); o texto do erro (repete "pasta-fonte"); ordem das checagens contra o `dir set`.
+
 ### 2026-12-13 — Sessão 110, P-29 a4b: recusa da pasta-fonte que contém uma pasta de segredo (#648; mutações #649 a #660, fechadas)
 
 - **Sessão individual, plan mode** (plano aprovado; o dono escolheu "recusar" e "checar o `snapshot` igual ao `adopt`", e depois "undo só checa dentro" e "recusar ancestral do HOME"). Quem usa: o dono, com layout de segredo por symlink ou espelho do HOME; endurecimento, não aproxima o produto da vez de um pagante (não li `docs/`). O a4c (`snapshot`) fica para o PR seguinte, nada dele neste.
