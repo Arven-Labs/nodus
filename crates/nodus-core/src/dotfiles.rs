@@ -494,7 +494,10 @@ pub fn plan_undo_adopt(
 /// Normalização léxica: `..` sobe um nível, `.` some. Compara componente a componente (`/home/u2`
 /// não está em `/home/u`). Alvo absoluto ignora `base`.
 fn leaves_home(base: &Path, home: &Path, link: &str, target: &str) -> bool {
-    let link_dir = base.join(link).parent().map(Path::to_path_buf);
+    let link_dir = Some(base)
+        .filter(|_| !link.is_empty())
+        .and_then(Path::parent)
+        .map(Path::to_path_buf);
     let resolved = link_dir.unwrap_or_else(|| base.to_path_buf()).join(target);
     !normalize(&resolved).starts_with(&normalize(home))
 }
