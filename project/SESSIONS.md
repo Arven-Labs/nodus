@@ -2,6 +2,16 @@
 
 Mais recente no topo.
 
+### 2026-12-13 — Sessão 115, P-29 (c) e (d): (d) não era bug, (c) só exibição (#692; medição #691 e mutações #693 a #697, fechadas)
+
+- **Sessão individual, plano aprovado em plan mode.** Quem usa: o dono; é manutenção, **não aproxima o produto da vez de um pagante** (não li `docs/`). Decisões do dono (2026-12-13): (c) só medir e registrar; (d) teste de caracterização, sem mudar o texto.
+- **Medição (#691, `70a1165`, passo Tests, vermelho de propósito, lida pelo log):** premissas confirmadas (a pasta existe, o config foi escrito). (c) `dotfiles dir set` aceita pasta com U+202E e U+200B, grava o config escapado (`\u{202e}`) e imprime os caracteres crus no stdout. (d) `nodusctl dotfiles` e `dotfiles dir set` com `dotfiles_dir = "~/dotfiles"` à mão imprimem `lendo <config.toml>` e `` `dotfiles_dir`: "~/dotfiles": a pasta-fonte precisa ser um caminho absoluto ``.
+- **Mudança:** só teste e docs, nenhum código de produção. `dotfiles_dir_invalido_a_mao_diz_o_arquivo_o_valor_e_o_motivo` (2 valores × 2 comandos: arquivo, valor, motivo, stdout vazio, config intacto). `PENDING.md` P-29: (c) e (d) riscados com o resultado. `SECURITY.md` §8: limite do bidi na pasta-fonte.
+- **Caracterização, verde de primeira:** o teste novo não teve rodada vermelha (o código já fazia); a prova é a tabela de mutações. CI da base (`2a74e4b`) lido: `Rust`, `guard` e `cargo-deny` verdes.
+- **Mutações (base `2a74e4b`, CI lido por nome com `ci-falhas-lote.sh`, 5 de 5 caíram, nenhuma sobreviveu):** M1 (sem o `lendo`), M2 (erro sem o valor), M3 (texto de `Relative`), M4 (texto de `BadComponent`), M5 (valor sem aspas). Previsão contra o que caiu: bateu nas 5, um teste cada, todas no passo Tests. **Não verificado por mutação:** as condições `stdout vazio` e `config intacto` do teste, porque nenhuma mutação razoável as derruba sem outra recusa (guardas).
+- **Não verificado:** o terminal real com o U+202E (a medição leu os bytes, não a renderização); `security-auditor` não rodou (só teste e docs, fora do §4).
+- **Próximo:** não escrevi (não li ROADMAP nem ADRs). O P-29 segue aberto só nos limites "lidos, não sondados"; o P-26 depende do PC do dono.
+
 ### 2026-12-13 — Sessão 114, P-26 (4): `updates apply` grava o histórico (v6) (#675; mutações #676 a #690, fechadas)
 
 - **Sessão individual, plano aprovado em plan mode.** Quem usa: o dono, no `nodusctl history` e na aba Histórico; não aproxima o produto da vez de um pagante (não li `docs/`). Decisão do dono: **plano + resultado** (sem `pacman -Q` depois, o que também evita a janela do `after()` do 2º Ctrl-C).
