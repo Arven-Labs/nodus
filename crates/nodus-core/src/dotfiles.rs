@@ -133,9 +133,14 @@ pub fn classify(real: &Path, homes: &[&Path], path: &str, observed: Observed) ->
         Observed::Dir => Kind::Dir,
         Observed::Other => Kind::Other,
         Observed::Symlink { target } => {
-            let outside_home = homes
-                .iter()
-                .all(|home| leaves_home(real, home, path, &target));
+            let outside_home = homes.iter().all(|home| {
+                let base = if real.as_os_str().is_empty() {
+                    real
+                } else {
+                    home
+                };
+                leaves_home(base, home, path, &target)
+            });
             Kind::Symlink {
                 target,
                 outside_home,
