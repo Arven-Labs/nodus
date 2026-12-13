@@ -121,7 +121,7 @@ export function canUndo(entries: HistoryEntry[], n: number): boolean {
  * pacote também é de pacote). A atualização do sistema tem nota própria (`hasUpdateEntry`): o plano dela não é "pedido".
  */
 export function hasPackageEntry(entries: HistoryEntry[]): boolean {
-  return entries.some((entry) => (entry.manager === "pacman" || entry.manager === "flatpak") && entry.action !== "update");
+  return entries.some((entry) => (entry.manager === "pacman" || entry.manager === "flatpak"));
 }
 
 /** Há ao menos uma entrada de atualização do sistema (`updates apply`)? Então a nota do plano aparece. */
