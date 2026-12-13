@@ -558,11 +558,12 @@ fn o_snapshot_recusa_pasta_fonte_dentro_de_uma_pasta_de_segredo() {
     config_com_fonte(&c, &ssh);
     let s = rodar(&c, &["snapshot", "--name", "teste"]);
     assert!(
-        recusou_por_segredo(&s) && !ssh.join(".nodus").exists(),
+        recusou_por_segredo(&s) && s.stderr.contains(&format!("pasta-fonte {}", ssh.display())),
         "sucesso={} stderr={}",
         s.sucesso,
         s.stderr
     );
+    assert!(!ssh.join(".nodus").exists(), "o snapshot gravou na recusa");
 }
 
 /// `~/.ssh` é symlink para uma pasta fora do HOME e a pasta-fonte mora nela: pelo destino resolvido.
@@ -586,22 +587,63 @@ fn o_snapshot_recusa_pasta_fonte_dentro_do_destino_de_uma_pasta_de_segredo_symli
     );
 }
 
-/// A pasta-fonte (`~/dotfiles`) contém o destino de `~/.ssh -> ~/dotfiles/ssh`: igual aos outros
-/// comandos que escolhem a pasta-fonte, o snapshot recusa e não cria `.nodus/`.
+/// Layout stow: `~/.ssh -> ~/dotfiles/ssh`, a pasta-fonte CONTÉM o destino. O snapshot não copia
+/// segredo nenhum (só grava o JSON do inventário), então esse lado da denylist não vale aqui, como
+/// no `undo`: o snapshot grava.
 #[test]
-fn o_snapshot_recusa_pasta_fonte_que_contem_o_destino_de_uma_pasta_de_segredo_symlink() {
+fn o_snapshot_aceita_pasta_fonte_que_contem_o_destino_de_uma_pasta_de_segredo_symlink() {
     let c = cenario("a4c-contem", "");
     montar_home(&c);
     let destino = c.fonte.join("ssh");
     std::fs::create_dir_all(&destino).unwrap();
     symlink(&destino, c.home.join(".ssh")).unwrap();
     let s = rodar(&c, &["snapshot", "--name", "teste"]);
-    assert!(
-        !s.sucesso && s.stderr.contains("contém o destino de") && !c.fonte.join(".nodus").exists(),
-        "sucesso={} stderr={}",
-        s.sucesso,
-        s.stderr
+    assert!(s.sucesso, "stderr={}", s.stderr);
+    assert!(arquivo_do_snapshot(&c, "teste").exists());
+}
+
+/// Um HOME absoluto que não existe não impede o snapshot (antes do a4c ele gravava, com tudo
+/// `missing`): sem HOME resolvível a pasta-fonte, que existe, não pode estar dentro dele.
+#[test]
+fn o_snapshot_com_home_inexistente_continua_gravando() {
+    let c = cenario("a4c-home-inexistente", "");
+    let s = rodar_com(
+        &c,
+        Some(Path::new("/nao/existe/mesmo")),
+        &["snapshot", "--name", "teste"],
     );
+    assert!(s.sucesso, "stderr={}", s.stderr);
+    assert!(arquivo_do_snapshot(&c, "teste").exists());
+}
+
+/// P-29 (a) no snapshot: com o HOME por symlink (`link -> home`), as recusas valem contra o HOME REAL.
+/// A pasta-fonte em `<home real>/.ssh` e o próprio HOME real são recusados; `<home real>/dotfiles`
+/// grava (o gêmeo que prova que o HOME por symlink, sozinho, não recusa nada).
+#[test]
+fn o_snapshot_com_home_por_symlink_confere_a_denylist_contra_o_home_real() {
+    let c = cenario("a4c-home-symlink", "");
+    montar_home(&c);
+    let atalho = c.raiz.join("atalho-do-home");
+    symlink(&c.home, &atalho).unwrap();
+    let ssh = c.home.join(".ssh");
+    std::fs::create_dir_all(&ssh).unwrap();
+    let mut errados = Vec::new();
+    for (quem, fonte, esperado) in [
+        (".ssh", ssh.clone(), "segredo ou credencial"),
+        ("próprio HOME", c.home.clone(), "próprio HOME"),
+    ] {
+        config_com_fonte(&c, &fonte);
+        let s = rodar_com(&c, Some(&atalho), &["snapshot", "--name", "teste"]);
+        if s.sucesso || !s.stderr.contains(esperado) || fonte.join(".nodus").exists() {
+            errados.push(format!("{quem}: sucesso={} stderr={}", s.sucesso, s.stderr));
+        }
+    }
+    config_com_fonte(&c, &c.fonte);
+    let s = rodar_com(&c, Some(&atalho), &["snapshot", "--name", "teste"]);
+    if !s.sucesso || !arquivo_do_snapshot(&c, "teste").exists() {
+        errados.push(format!("gêmeo: sucesso={} stderr={}", s.sucesso, s.stderr));
+    }
+    assert!(errados.is_empty(), "{errados:#?}");
 }
 
 /// A pasta-fonte que é o próprio HOME é recusada (como no `adopt`): nada é gravado.
