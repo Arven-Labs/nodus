@@ -79,7 +79,7 @@ Rodar `git` num repositório que não é seu não é automaticamente seguro: o G
 
 ## 7. Supply chain do próprio nodus
 
-Decidido no ADR 0010 (P-08): o primeiro canal é código-fonte (PKGBUILD no AUR ou `cargo install --locked --tag`); cada versão é uma tag Git assinada pelo dono, com `sha256sums` no PKGBUILD e `Cargo.lock` versionado. O nodus não tem `self-update`, então downgrade fica com o gerenciador de pacotes. **Binário distribuído, instalador ou agente que se atualiza estão proibidos sem ADR novo** (assinatura, chaves, rotação, revogação, downgrade). A chave de assinatura existe (P-13) e há a tag `v0.1.0` (não verifiquei se ela está assinada); o PKGBUILD está escrito e medido, mas não publicado no AUR (P-14, bloqueado pela P-02). Dependências Rust passam pela triagem do workspace (ADR 0006) e pelo CI.
+Decidido no ADR 0010 (P-08): o primeiro canal é código-fonte (PKGBUILD no AUR ou `cargo install --locked --tag`); cada versão é uma tag Git assinada pelo dono, com `sha256sums` no PKGBUILD e `Cargo.lock` versionado. O nodus não tem `self-update`, então downgrade fica com o gerenciador de pacotes. **Binário distribuído, instalador ou agente que se atualiza estão proibidos sem ADR novo** (assinatura, chaves, rotação, revogação, downgrade). A chave de assinatura existe (P-13) e há a tag `v0.1.0`, assinada com essa chave (`git tag -v` com o `allowed_signers` do repo deu `Good signature`, 2026-12-13); o PKGBUILD está escrito e medido, mas não publicado no AUR (P-14, bloqueado pela P-02). Dependências Rust passam pela triagem do workspace (ADR 0006) e pelo CI.
 
 ## 8. Fora deste modelo (lacunas conhecidas)
 

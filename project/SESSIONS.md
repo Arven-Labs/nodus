@@ -2,6 +2,14 @@
 
 Mais recente no topo.
 
+### 2026-12-13 — Sessão 123, P-13: a tag `v0.1.0` confere com a chave publicada
+
+- **Sessão individual, sem plan mode** (fecha o achado e o "não verificado" da Sessão 122; só texto, sem decisão de produto). Manutenção, **não aproxima o produto da vez** (anchor).
+- **Medido (VM, só leitura):** `git tag -v v0.1.0` com `-c gpg.ssh.allowedSignersFile=packaging/aur/allowed_signers` deu `Good "git" signature for nodus with ED25519 key SHA256:KNurUVWF0KhmHv42A3OYw6spZenOE0DrQCZ0jjNFnxI`, a chave do `README.md:42`; a tag é anotada, do tagger `masterlxz`, 2026-11-17, e está no `origin` (`git ls-remote --tags`). Sem o `allowedSignersFile` o `git tag -v` recusa (medido na Sessão 122).
+- **Mudança:** `PENDING.md` P-13 (tira "nenhuma tag real foi criada" e registra a medição); `SECURITY.md` §7 (a tag está assinada com a chave publicada).
+- **Não verificado:** em que máquina o dono criou a tag; o `makepkg` com a tag real (o P-14 já diz que `?signed` não vê assinatura SSH); `git verify-tag` pelo GitHub ("Verified" na página da tag).
+- **Próximo:** não escrevi.
+
 ### 2026-12-13 — Sessão 122, docs defasados: ROADMAP (Fase 1.5) e SECURITY (§6 e §7)
 
 - **Sessão individual, plano aprovado em plan mode** (item A do `/backlog nodus`). Quem usa: ninguém de fora; manutenção de docs, **não aproxima o produto da vez** (anchor, `docs/produto-da-vez.md`). Só texto: sem código, sem teste novo, sem rodada vermelha nem mutação.
