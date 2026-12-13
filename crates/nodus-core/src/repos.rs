@@ -294,7 +294,7 @@ mod tests {
         };
         assert_eq!(
             git_error(&morto),
-            "git terminou com erro (interrompido por sinal)"
+            "git terminou com erro (encerrado por sinal)"
         );
     }
 

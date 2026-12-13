@@ -11,7 +11,7 @@ pub trait CommandRunner {
 pub fn exit_description(code: Option<i32>) -> String {
     match code {
         Some(code) => format!("código {code}"),
-        None => "interrompido por sinal".to_string(),
+        None => "encerrado por sinal".to_string(),
     }
 }
 
@@ -47,7 +47,7 @@ mod tests {
         };
         assert_eq!(
             erro.to_string(),
-            "`pacman` terminou com erro (interrompido por sinal)"
+            "`pacman` terminou com erro (encerrado por sinal)"
         );
     }
 }
