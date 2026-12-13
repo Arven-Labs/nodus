@@ -120,8 +120,7 @@ fn write_line(
             Err(erro) => break Err(erro),
         }
     };
-    if result.is_err()
-        && written > 0
+    if written > 0
         && let Some(before) = before
         && file
             .metadata()
