@@ -338,6 +338,14 @@ fn dir_set_recusa_pasta_dentro_do_destino_de_uma_pasta_de_segredo_que_e_symlink(
         r.sucesso,
         r.stderr
     );
+    // A recusa diz qual pasta de segredo bateu (o HOME real + `.ssh`), não só "segredo".
+    let ssh = c.real.join(".ssh");
+    let frase = format!("dentro do destino de {}", ssh.display());
+    assert!(
+        r.stderr.contains(&frase),
+        "esperava {frase:?} em {}",
+        r.stderr
+    );
 }
 
 /// P-29 a4. `adopt` e `link` com o `dotfiles_dir` do config (escrito à mão) no destino de `~/.ssh`.
