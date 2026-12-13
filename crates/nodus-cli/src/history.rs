@@ -125,7 +125,7 @@ fn write_line(
         && let Some(before) = before
         && file
             .metadata()
-            .is_ok_and(|meta| meta.len() == before + written as u64)
+            .is_ok_and(|meta| meta.len() <= before + written as u64)
     {
         let _ = file.set_len(before);
     }
