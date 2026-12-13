@@ -61,7 +61,7 @@ pub fn check_source_dir(home: &Path, dir: &Path) -> Result<()> {
             anyhow::anyhow!(
                 "pasta-fonte {}: {e} (dentro do destino de {})",
                 dir.display(),
-                denied.display()
+                home.join(".ssh").display() // `denied` segue em uso acima
             )
         })?;
     }
