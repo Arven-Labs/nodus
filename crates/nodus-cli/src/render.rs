@@ -349,6 +349,17 @@ pub fn render_history(entries: &[HistoryEntry]) -> String {
                     entry.installed.join(", ")
                 );
             }
+            (Action::Update, _) => {
+                let manager = match entry.manager {
+                    Manager::Flatpak => "flatpak",
+                    _ => "pacman",
+                };
+                let _ = writeln!(
+                    out,
+                    "[{n}] {when}  {result}  atualização do sistema ({manager})  plano: {}  (sem desfazer)",
+                    entry.requested.join(", ")
+                );
+            }
             _ => {
                 let manager = match entry.manager {
                     Manager::Pacman => "",

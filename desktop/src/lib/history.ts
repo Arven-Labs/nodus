@@ -7,7 +7,7 @@
 
 import { array, count, field, nullableText, object, ParseError, text } from "./parse.ts";
 
-export type HistoryAction = "install" | "remove" | "adopt" | "link" | "sync";
+export type HistoryAction = "install" | "remove" | "adopt" | "link" | "sync" | "update";
 export type HistoryManager = "pacman" | "flatpak" | "dotfiles" | "repos";
 export type HistoryResult = { status: "ok" } | { status: "failed"; code: number | null };
 
@@ -43,8 +43,10 @@ export function parseHistory(jsonText: string): HistoryEntry[] {
 }
 
 function action(value: unknown, at: string): HistoryAction {
-  if (value === "install" || value === "remove" || value === "adopt" || value === "link" || value === "sync") return value;
-  throw new HistoryError(`campo \`${at}action\`: esperava "install", "remove", "adopt", "link" ou "sync"`);
+  if (value === "install" || value === "remove" || value === "adopt" || value === "link" || value === "sync" || value === "update") {
+    return value;
+  }
+  throw new HistoryError(`campo \`${at}action\`: esperava "install", "remove", "adopt", "link", "sync" ou "update"`);
 }
 
 function manager(value: unknown, at: string): HistoryManager {

@@ -482,6 +482,7 @@ const ACTION_LABEL: Record<HistoryEntry["action"], string> = {
   adopt: "dotfile adotado",
   link: "dotfile ligado",
   sync: "repositório avançado",
+  update: "atualização do sistema",
 };
 
 function resultText(result: HistoryEntry["result"]): string {

@@ -121,7 +121,9 @@ struct RawEntry {
 pub enum HistoryError {
     #[error("linha de histórico inválida: {0}")]
     Invalid(String),
-    #[error("versão {0} do histórico não é suportada (esta versão lê da 1 à {SYNC_ENTRY_VERSION})")]
+    #[error(
+        "versão {0} do histórico não é suportada (esta versão lê da 1 à {UPDATE_ENTRY_VERSION})"
+    )]
     UnsupportedVersion(u32),
     #[error("nome de pacote inválido no histórico: {0:?}")]
     InvalidPackageName(String),
@@ -246,7 +248,9 @@ pub fn entry_from_sync(
 }
 
 /// Entrada de um passo de `updates apply` (v6, ADR 0037): o plano de antes e como o comando
-/// terminou. Esqueleto: ainda não monta a entrada certa.
+/// terminou. Grava depois de o comando rodar, com sucesso ou não; `installed` e `still_missing`
+/// ficam vazios porque o nodus não confere o que o `-Syu` instalou (o `[Y/n]` do pacman é a lista
+/// autoritativa).
 pub fn entry_from_update(
     manager: Manager,
     planned: &[String],
@@ -254,18 +258,17 @@ pub fn entry_from_update(
     result: ExecResult,
     at_unix: u64,
 ) -> HistoryEntry {
-    let _ = (manager, planned);
     HistoryEntry {
-        version: ENTRY_VERSION,
+        version: UPDATE_ENTRY_VERSION,
         at_unix,
         command: command.to_vec(),
-        requested: vec![],
+        requested: planned.to_vec(),
         installed: vec![],
         still_missing: vec![],
         result,
-        action: Action::Install,
+        action: Action::Update,
         undoes: None,
-        manager: Manager::Pacman,
+        manager,
         dir: None,
     }
 }
@@ -385,6 +388,16 @@ pub fn parse_line(line: &str) -> Result<HistoryEntry, HistoryError> {
                 "a versão 5 só tem `sync` (sem `undoes`), com `manager` repos e `dir`",
             ));
         }
+        (6, Some(Action::Update), None, Some(manager), None)
+            if matches!(manager, Manager::Pacman | Manager::Flatpak) =>
+        {
+            (Action::Update, None, manager, None)
+        }
+        (6, ..) => {
+            return Err(invalid(
+                "a versão 6 só tem `update` (sem `undoes` nem `dir`), com `manager` pacman ou flatpak",
+            ));
+        }
         (version, ..) => return Err(HistoryError::UnsupportedVersion(version)),
     };
     let entry = HistoryEntry {
@@ -429,6 +442,15 @@ pub fn parse_line(line: &str) -> Result<HistoryEntry, HistoryError> {
     {
         return Err(invalid(
             "`sync` registra o commit de antes em `requested` e o de depois em `installed`, sem `still_missing` e com resultado ok",
+        ));
+    }
+    if entry.action == Action::Update
+        && (entry.requested.is_empty()
+            || !entry.installed.is_empty()
+            || !entry.still_missing.is_empty())
+    {
+        return Err(invalid(
+            "`update` registra o plano em `requested` (não vazio), sem `installed` nem `still_missing`",
         ));
     }
     // Os nomes vão para a tela: nada de escape de terminal nem de opção do gerenciador.

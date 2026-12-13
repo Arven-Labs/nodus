@@ -1,8 +1,13 @@
 //! `nodusctl updates apply` (ADR 0037): mostra o que há para atualizar, pede uma confirmação por
 //! passo e roda `sudo pacman -Syu` e, se houver, `flatpak update`. O nodus não escolhe pacotes, não
-//! passa `--noconfirm` e não grava histórico nesta fatia; o `[Y/n]` do pacman é a lista autoritativa.
+//! passa `--noconfirm`; o `[Y/n]` do pacman é a lista autoritativa. Cada passo que rodou grava uma
+//! entrada v6 no histórico (plano e resultado, ADR 0037 decisão 8); o nodus não confere o que o
+//! `-Syu` instalou de fato.
 
 use anyhow::{Result, anyhow, bail};
+use nodus_core::history::{
+    ExecResult, HistoryEntry, Manager, entry_from_update, parse_line, to_line,
+};
 use nodus_core::runner::RunnerError;
 use nodus_core::updates::{PacmanSource, Updates};
 use std::io::{BufRead, Write};
@@ -46,7 +51,6 @@ pub fn run(
     output: &mut impl Write,
     mut exec: impl FnMut(&[String]) -> Result<(), RunnerError>,
 ) -> Result<Outcome> {
-    let _ = (req.history_path, req.now_unix); // esqueleto: ainda não grava
     if req.json {
         writeln!(output, "{}", serde_json::to_string_pretty(updates)?)?;
         return Ok(Outcome::PlanOnly);
@@ -75,7 +79,7 @@ pub fn run(
     }
     writeln!(
         output,
-        "O nodus não grava esta atualização no histórico e não a desfaz."
+        "O nodus registra cada passo executado no histórico (`nodusctl history`) e não desfaz atualização."
     )?;
     let mut pacman_ran = false;
     let mut flatpak_ran = false;
@@ -87,12 +91,15 @@ pub fn run(
             } else {
                 ""
             };
-            exec(&owned(&PACMAN_COMMAND)).map_err(|erro| {
-                anyhow!(
-                    "`{}` não concluiu: {erro}.{flatpak_nota}",
-                    PACMAN_COMMAND.join(" ")
-                )
-            })?;
+            let planned = updates.pacman.iter().map(|p| p.name.clone()).collect();
+            run_step(
+                req,
+                Manager::Pacman,
+                planned,
+                &PACMAN_COMMAND,
+                flatpak_nota,
+                &mut exec,
+            )?;
             pacman_ran = true;
             writeln!(
                 output,
@@ -110,12 +117,20 @@ pub fn run(
             } else {
                 ""
             };
-            exec(&owned(&FLATPAK_COMMAND)).map_err(|erro| {
-                anyhow!(
-                    "`{}` não concluiu: {erro}.{pacman_nota}",
-                    FLATPAK_COMMAND.join(" ")
-                )
-            })?;
+            let planned = updates
+                .flatpak
+                .iter()
+                .flatten()
+                .map(|app| app.application.clone())
+                .collect();
+            run_step(
+                req,
+                Manager::Flatpak,
+                planned,
+                &FLATPAK_COMMAND,
+                pacman_nota,
+                &mut exec,
+            )?;
             flatpak_ran = true;
         } else {
             writeln!(output, "Nada foi executado.")?;
@@ -129,6 +144,44 @@ pub fn run(
     } else {
         Outcome::Declined
     })
+}
+
+/// Roda um passo e grava a entrada v6 dele, com sucesso ou não. A entrada passa por `parse_line`
+/// antes de ir ao arquivo: uma linha que a leitura estrita recusaria deixaria o `history` inteiro
+/// ilegível, então nesse caso o comando já rodou e nada é gravado. `nota` fecha a mensagem de erro
+/// (o que o outro passo deixou de fazer ou já tinha feito).
+fn run_step(
+    req: &Request,
+    manager: Manager,
+    planned: Vec<String>,
+    command: &[&str],
+    nota: &str,
+    exec: &mut impl FnMut(&[String]) -> Result<(), RunnerError>,
+) -> Result<()> {
+    let command_text = command.join(" ");
+    let ran = exec(&owned(command));
+    let result = match &ran {
+        Ok(()) => ExecResult::Ok,
+        Err(RunnerError::Failed { code, .. }) => ExecResult::Failed { code: *code },
+        Err(_) => ExecResult::Failed { code: None },
+    };
+    let entry = entry_from_update(manager, &planned, &owned(command), result, req.now_unix);
+    match (ran, record(req, &entry)) {
+        (Ok(()), Ok(())) => Ok(()),
+        (Ok(()), Err(erro)) => Err(anyhow!(
+            "`{command_text}` rodou, mas não consegui gravar o histórico: {erro:#}.{nota}"
+        )),
+        (Err(erro), Ok(())) => Err(anyhow!("`{command_text}` não concluiu: {erro}.{nota}")),
+        (Err(erro), Err(gravacao)) => Err(anyhow!(
+            "`{command_text}` não concluiu: {erro}. Também não consegui gravar o histórico: {gravacao:#}.{nota}"
+        )),
+    }
+}
+
+/// Confere que a leitura estrita aceitaria a linha e só então a grava.
+fn record(req: &Request, entry: &HistoryEntry) -> Result<()> {
+    parse_line(&to_line(entry))?;
+    crate::history::append(req.history_path, entry)
 }
 
 fn owned(command: &[&str]) -> Vec<String> {
