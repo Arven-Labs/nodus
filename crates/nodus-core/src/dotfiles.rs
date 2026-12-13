@@ -156,7 +156,7 @@ pub enum DirError {
     #[error("a pasta-fonte precisa ser um caminho absoluto")]
     Relative,
     #[error(
-        "a pasta-fonte tem componente inválido (vazio, `.`, `..`, fora de UTF-8 ou caractere de controle)"
+        "a pasta-fonte tem parte inválida (vazio, `.`, `..`, fora de UTF-8 ou caractere de controle)"
     )]
     BadComponent,
     #[error("a pasta-fonte não pode ser o próprio HOME")]
