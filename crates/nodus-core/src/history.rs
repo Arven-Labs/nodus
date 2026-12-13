@@ -247,6 +247,31 @@ pub fn entry_from_sync(
     }
 }
 
+/// Máximo de nomes que uma entrada v6 guarda em `requested`. Um `-Syu` completo lista centenas de
+/// pacotes (1 a 20 KB por entrada, contra ~200 bytes das outras ações) e o histórico para de abrir
+/// acima de 8 MiB; o texto da CLI diz quantos ficaram de fora.
+pub const MAX_UPDATE_NAMES: usize = 50;
+
+/// Dos nomes do plano de um passo de `updates apply`, os que a v6 pode guardar: os que a leitura
+/// estrita aceitaria para o `manager` (uma linha recusada deixaria o histórico inteiro ilegível), na
+/// ordem do plano, até `MAX_UPDATE_NAMES`. Devolve também quantos ficaram de fora. `manager` que não
+/// é pacman nem Flatpak não guarda nome nenhum.
+pub fn update_names_for_history(manager: Manager, names: &[String]) -> (Vec<String>, usize) {
+    let is_valid: fn(&str) -> bool = match manager {
+        Manager::Pacman => is_valid_pacman_name,
+        Manager::Flatpak => is_valid_flatpak_id,
+        Manager::Dotfiles | Manager::Repos => |_| false,
+    };
+    let kept: Vec<String> = names
+        .iter()
+        .filter(|name| is_valid(name))
+        .take(MAX_UPDATE_NAMES)
+        .cloned()
+        .collect();
+    let omitted = names.len() - kept.len();
+    (kept, omitted)
+}
+
 /// Entrada de um passo de `updates apply` (v6, ADR 0037): o plano de antes e como o comando
 /// terminou. Grava depois de o comando rodar, com sucesso ou não; `installed` e `still_missing`
 /// ficam vazios porque o nodus não confere o que o `-Syu` instalou (o `[Y/n]` do pacman é a lista
@@ -446,11 +471,12 @@ pub fn parse_line(line: &str) -> Result<HistoryEntry, HistoryError> {
     }
     if entry.action == Action::Update
         && (entry.requested.is_empty()
+            || entry.requested.len() > MAX_UPDATE_NAMES
             || !entry.installed.is_empty()
             || !entry.still_missing.is_empty())
     {
         return Err(invalid(
-            "`update` registra o plano em `requested` (não vazio), sem `installed` nem `still_missing`",
+            "`update` registra o plano em `requested` (de 1 a 50 nomes), sem `installed` nem `still_missing`",
         ));
     }
     // Os nomes vão para a tela: nada de escape de terminal nem de opção do gerenciador.
@@ -1676,5 +1702,61 @@ mod tests {
         let linha = LINHA_V6.replacen(r#""version":6"#, r#""version":7"#, 1);
         let erro = parse_line(&linha).unwrap_err().to_string();
         assert!(erro.contains("da 1 à 6"), "{erro}");
+    }
+
+    fn nomes_pkg(n: usize) -> Vec<String> {
+        (0..n).map(|i| format!("pkg{i}")).collect()
+    }
+
+    fn linha_com(nomes: &[String]) -> String {
+        let lista = serde_json::to_string(nomes).unwrap();
+        LINHA_V6.replacen(r#"["bash","linux"]"#, &lista, 1)
+    }
+
+    #[test]
+    fn a_v6_aceita_50_nomes_e_recusa_51() {
+        assert_ne!(linha_com(&nomes_pkg(50)), LINHA_V6, "o caso não mudou nada");
+        assert!(parse_line(&linha_com(&nomes_pkg(1))).is_ok());
+        assert!(parse_line(&linha_com(&nomes_pkg(50))).is_ok());
+        assert!(parse_line(&linha_com(&nomes_pkg(51))).is_err());
+    }
+
+    #[test]
+    fn nomes_do_historico_guardam_so_os_validos_na_ordem_ate_o_limite() {
+        let plano = v(&["bash", "Foo", "linux", "café", "lib32-glibc"]);
+        let (guardados, fora) = update_names_for_history(Manager::Pacman, &plano);
+        assert_eq!(guardados, v(&["bash", "linux", "lib32-glibc"]));
+        assert_eq!(fora, 2);
+        // Limite exato: 50 cabem sem sobra, 51 deixam 1 de fora (o último).
+        let (guardados, fora) = update_names_for_history(Manager::Pacman, &nomes_pkg(50));
+        assert_eq!((guardados.len(), fora), (50, 0));
+        let (guardados, fora) = update_names_for_history(Manager::Pacman, &nomes_pkg(51));
+        assert_eq!((guardados.len(), fora), (50, 1));
+        assert_eq!(guardados.last().map(String::as_str), Some("pkg49"));
+        // Os inválidos não gastam vaga: 10 inválidos antes de 50 válidos ainda guardam os 50.
+        let mut misto = v(&["A"; 10]);
+        misto.extend(nomes_pkg(50));
+        let (guardados, fora) = update_names_for_history(Manager::Pacman, &misto);
+        assert_eq!((guardados.len(), fora), (50, 10));
+    }
+
+    #[test]
+    fn nomes_do_historico_no_flatpak_usam_a_regra_do_id_e_o_resto_nao_guarda_nada() {
+        let plano = v(&[
+            "org.exemplo.App",
+            "--system",
+            "sem espaço",
+            "com.exemplo.Outro",
+        ]);
+        let (guardados, fora) = update_names_for_history(Manager::Flatpak, &plano);
+        assert_eq!(guardados, v(&["org.exemplo.App", "com.exemplo.Outro"]));
+        assert_eq!(fora, 2);
+        for manager in [Manager::Dotfiles, Manager::Repos] {
+            assert_eq!(
+                update_names_for_history(manager, &v(&["bash"])),
+                (vec![], 1)
+            );
+        }
+        assert_eq!(update_names_for_history(Manager::Pacman, &[]), (vec![], 0));
     }
 }

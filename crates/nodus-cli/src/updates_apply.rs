@@ -6,7 +6,8 @@
 
 use anyhow::{Result, anyhow, bail};
 use nodus_core::history::{
-    ExecResult, HistoryEntry, Manager, entry_from_update, parse_line, to_line,
+    ExecResult, HistoryEntry, MAX_UPDATE_NAMES, Manager, entry_from_update, parse_line, to_line,
+    update_names_for_history,
 };
 use nodus_core::runner::RunnerError;
 use nodus_core::updates::{PacmanSource, Updates};
@@ -85,13 +86,14 @@ pub fn run(
     let mut flatpak_ran = false;
     if pacman_pending {
         writeln!(output, "Comando: {}", PACMAN_COMMAND.join(" "))?;
+        let names: Vec<String> = updates.pacman.iter().map(|p| p.name.clone()).collect();
+        let planned = names_for_history(output, Manager::Pacman, &names)?;
         if crate::apply::confirm(input, output)? {
             let flatpak_nota = if flatpak_pending {
                 " O Flatpak não foi tocado."
             } else {
                 ""
             };
-            let planned = updates.pacman.iter().map(|p| p.name.clone()).collect();
             run_step(
                 req,
                 Manager::Pacman,
@@ -111,18 +113,19 @@ pub fn run(
     }
     if flatpak_pending {
         writeln!(output, "Comando: {}", FLATPAK_COMMAND.join(" "))?;
+        let names: Vec<String> = updates
+            .flatpak
+            .iter()
+            .flatten()
+            .map(|app| app.application.clone())
+            .collect();
+        let planned = names_for_history(output, Manager::Flatpak, &names)?;
         if crate::apply::confirm(input, output)? {
             let pacman_nota = if pacman_ran {
                 " O pacman já foi atualizado."
             } else {
                 ""
             };
-            let planned = updates
-                .flatpak
-                .iter()
-                .flatten()
-                .map(|app| app.application.clone())
-                .collect();
             run_step(
                 req,
                 Manager::Flatpak,
@@ -146,10 +149,35 @@ pub fn run(
     })
 }
 
-/// Roda um passo e grava a entrada v6 dele, com sucesso ou não. A entrada passa por `parse_line`
-/// antes de ir ao arquivo: uma linha que a leitura estrita recusaria deixaria o `history` inteiro
-/// ilegível, então nesse caso o comando já rodou e nada é gravado. `nota` fecha a mensagem de erro
-/// (o que o outro passo deixou de fazer ou já tinha feito).
+/// Os nomes do plano que a entrada v6 do passo vai guardar (os que a leitura estrita aceita, até
+/// `MAX_UPDATE_NAMES`). Avisa, antes da pergunta, quando algum fica de fora: a atualização em si
+/// não muda, só o que o histórico lista. Lista vazia quer dizer que o passo não será gravado.
+fn names_for_history(
+    output: &mut impl Write,
+    manager: Manager,
+    names: &[String],
+) -> Result<Vec<String>> {
+    let (kept, omitted) = update_names_for_history(manager, names);
+    if kept.is_empty() {
+        writeln!(
+            output,
+            "Aviso: nenhum nome do plano pode ser registrado no histórico (a regra de nomes não os aceita); este passo não será gravado."
+        )?;
+    } else if omitted > 0 {
+        writeln!(
+            output,
+            "Aviso: {omitted} de {} nomes do plano não entram no histórico (a entrada guarda no máximo {MAX_UPDATE_NAMES} nomes, só os que a regra de nomes aceita); a atualização em si não muda.",
+            names.len()
+        )?;
+    }
+    Ok(kept)
+}
+
+/// Roda um passo e grava a entrada v6 dele, com sucesso ou não, se houver nome a registrar
+/// (`planned` vazio: nada é gravado, e o aviso já foi dado). A entrada passa por `parse_line` antes
+/// de ir ao arquivo, como rede de segurança: uma linha que a leitura estrita recusaria deixaria o
+/// `history` inteiro ilegível. `nota` fecha a mensagem de erro (o que o outro passo deixou de fazer
+/// ou já tinha feito).
 fn run_step(
     req: &Request,
     manager: Manager,
@@ -165,8 +193,13 @@ fn run_step(
         Err(RunnerError::Failed { code, .. }) => ExecResult::Failed { code: *code },
         Err(_) => ExecResult::Failed { code: None },
     };
-    let entry = entry_from_update(manager, &planned, &owned(command), result, req.now_unix);
-    match (ran, record(req, &entry)) {
+    let recorded = if planned.is_empty() {
+        Ok(())
+    } else {
+        let entry = entry_from_update(manager, &planned, &owned(command), result, req.now_unix);
+        record(req, &entry)
+    };
+    match (ran, recorded) {
         (Ok(()), Ok(())) => Ok(()),
         (Ok(()), Err(erro)) => Err(anyhow!(
             "`{command_text}` rodou, mas não consegui gravar o histórico: {erro:#}.{nota}"
@@ -686,20 +719,101 @@ mod tests {
     }
 
     #[test]
-    fn nome_do_plano_que_o_historico_recusaria_roda_mas_nao_grava_linha_ilegivel() {
+    fn plano_so_com_nomes_que_o_historico_recusa_roda_avisa_antes_e_nao_grava() {
         // Uma linha que `parse_line` recusa deixaria o `history` inteiro ilegível (leitura estrita).
         let updates = Updates {
             pacman: vec![pacote("--noconfirm", "1-1", "2-1")],
             ..so_pacman()
         };
         let r = rodar(&updates, &TERMINAL, "s\n", false);
-        let erro = format!("{:#}", r.resultado.unwrap_err());
-        assert!(
-            erro.contains("`sudo pacman -Syu` rodou, mas não consegui gravar o histórico"),
-            "{erro}"
+        assert_eq!(
+            r.resultado.unwrap(),
+            Outcome::Executed {
+                pacman: true,
+                flatpak: false
+            }
         );
-        assert!(erro.contains("--noconfirm"), "{erro}");
         assert_eq!(r.comandos, vec![pacman_cmd()], "o -Syu rodou");
         assert!(r.historico.is_empty());
+        let aviso = "Aviso: nenhum nome do plano pode ser registrado no histórico";
+        assert!(r.saida.contains(aviso), "{}", r.saida);
+        assert!(
+            r.saida.contains("este passo não será gravado"),
+            "{}",
+            r.saida
+        );
+        assert!(
+            r.saida.find(aviso).unwrap() < r.saida.find("Executar? [s/N]").unwrap(),
+            "o aviso vem antes da pergunta: {}",
+            r.saida
+        );
+    }
+
+    #[test]
+    fn nome_recusado_no_meio_do_plano_grava_so_os_validos_e_o_flatpak_continua() {
+        let updates = Updates {
+            pacman: vec![
+                pacote("bash", "5.2-1", "5.3-1"),
+                pacote("Foo", "1-1", "2-1"),
+                pacote("linux", "6.1-1", "6.2-1"),
+            ],
+            ..os_dois()
+        };
+        let r = rodar(&updates, &TERMINAL, "s\ns\n", false);
+        assert_eq!(
+            r.resultado.unwrap(),
+            Outcome::Executed {
+                pacman: true,
+                flatpak: true
+            }
+        );
+        assert_eq!(r.comandos, vec![pacman_cmd(), flatpak_cmd()]);
+        assert_eq!(r.historico.len(), 2, "{:?}", r.historico);
+        assert_eq!(nomes(&r.historico[0]), ["bash", "linux"]);
+        assert_eq!(nomes(&r.historico[1]), ["org.example.App"]);
+        let aviso = "Aviso: 1 de 3 nomes do plano não entram no histórico";
+        assert!(r.saida.contains(aviso), "{}", r.saida);
+        assert!(
+            r.saida.find(aviso).unwrap() < r.saida.find("Executar? [s/N]").unwrap(),
+            "o aviso vem antes da pergunta: {}",
+            r.saida
+        );
+        assert_eq!(perguntas(&r.saida), 2);
+    }
+
+    fn plano_de(n: usize) -> Updates {
+        Updates {
+            pacman: (0..n)
+                .map(|i| pacote(&format!("pkg{i}"), "1-1", "2-1"))
+                .collect(),
+            ..so_pacman()
+        }
+    }
+
+    #[test]
+    fn plano_acima_do_limite_grava_os_primeiros_50_e_avisa_quantos_ficaram_de_fora() {
+        let r = rodar(&plano_de(60), &TERMINAL, "s\n", false);
+        assert!(r.resultado.is_ok());
+        assert_eq!(r.historico.len(), 1, "{:?}", r.historico);
+        let guardados = nomes(&r.historico[0]);
+        assert_eq!(guardados.len(), 50);
+        assert_eq!(guardados.first(), Some(&"pkg0"));
+        assert_eq!(guardados.last(), Some(&"pkg49"));
+        assert!(
+            r.saida
+                .contains("Aviso: 10 de 60 nomes do plano não entram no histórico"),
+            "{}",
+            r.saida
+        );
+        assert_eq!(r.comandos, vec![pacman_cmd()]);
+    }
+
+    #[test]
+    fn plano_de_exatamente_50_nomes_grava_todos_sem_aviso() {
+        let r = rodar(&plano_de(50), &TERMINAL, "s\n", false);
+        assert!(r.resultado.is_ok());
+        assert_eq!(r.historico.len(), 1, "{:?}", r.historico);
+        assert_eq!(r.historico[0].requested.len(), 50);
+        assert!(!r.saida.contains("Aviso:"), "{}", r.saida);
     }
 }
