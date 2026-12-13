@@ -11,7 +11,7 @@ pub trait CommandRunner {
 pub fn exit_description(code: Option<i32>) -> String {
     match code {
         Some(code) => format!("código {code}"),
-        None => "interrompido por sinal".to_string(),
+        None => "código desconhecido".to_string(),
     }
 }
 
