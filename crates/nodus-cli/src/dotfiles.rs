@@ -36,13 +36,14 @@ pub fn canonical_home(home: Option<&str>) -> Result<PathBuf> {
 /// Recusa uma pasta-fonte canônica que cai dentro do destino de uma pasta de segredo que é symlink
 /// (`~/.ssh -> /mnt/cofre/ssh`, P-29 a4) ou que CONTÉM esse destino (`dotfiles_dir = ~/dotfiles`
 /// com `~/.ssh -> ~/dotfiles/ssh`, a4b: o segredo iria para o repositório). `home` é o HOME real.
-/// Só entra o destino que difere do caminho léxico: com a pasta de segredo comum, "dentro" o
-/// `validate_dir` recusa pelo texto (e no lote `link --all` isso vira "pulado", não erro) e
-/// "contém" só existe para o HOME inteiro (também no `validate_dir`). Pasta de segredo inexistente
-/// (ou com um componente que não é pasta, como um `~/.config` que é arquivo) é ignorada; qualquer
-/// outro erro ao resolvê-la (loop de symlink, permissão) falha fechado, dizendo qual pasta, e vale
-/// para todo comando que passa por aqui. A recusa diz qual pasta de segredo bateu. `dir` precisa já
-/// ser canônico. É para os comandos que ESCREVEM na pasta-fonte ou a escolhem.
+/// "Dentro" só entra pelo destino que difere do caminho léxico: com a pasta de segredo comum o
+/// `validate_dir` recusa pelo texto (e no lote `link --all` isso vira "pulado", não erro). "Contém"
+/// vale também pelo caminho léxico, com a pasta de segredo comum ou ausente: um ancestral do HOME
+/// ou `~/.config` contém `~/.config/gh`. Pasta de segredo inexistente (ou com um componente que não
+/// é pasta, como um `~/.config` que é arquivo) não tem destino a resolver; qualquer outro erro ao
+/// resolvê-la (loop de symlink, permissão) falha fechado, dizendo qual pasta, e vale para todo
+/// comando que passa por aqui. A recusa diz qual pasta de segredo bateu. `dir` precisa já ser
+/// canônico. É para os comandos que ESCREVEM na pasta-fonte ou a escolhem.
 pub fn check_source_dir(home: &Path, dir: &Path) -> Result<()> {
     check_secret_dirs(home, dir, true)
 }
@@ -55,8 +56,23 @@ pub fn check_source_dir_inside(home: &Path, dir: &Path) -> Result<()> {
     check_secret_dirs(home, dir, false)
 }
 
+/// A saída que as recusas de "contém" oferecem: vale para `dir set` (o argumento) e para `adopt`,
+/// `link` e `link --all` (o `dotfiles_dir` do config).
+const CONTAINS_HINT: &str = "Aponte `dotfiles_dir` para uma pasta que não o contenha (quem \
+                             espelha o HOME inteiro precisa tirar o segredo da pasta-fonte)";
+
 fn check_secret_dirs(home: &Path, dir: &Path, also_contains: bool) -> Result<()> {
     for denied in denied_dirs(home) {
+        if also_contains {
+            // Sem `{e}`: o texto de `Denied` diz "está dentro de", falso para "contém".
+            check_dir_contains(dir, std::slice::from_ref(&denied)).map_err(|_| {
+                anyhow::anyhow!(
+                    "pasta-fonte {}: contém {}, um caminho de segredo ou credencial. {CONTAINS_HINT}",
+                    dir.display(),
+                    denied.display()
+                )
+            })?;
+        }
         let real = match std::fs::canonicalize(&denied) {
             Ok(real) if real != denied => real,
             Ok(_) => continue,
@@ -83,9 +99,7 @@ fn check_secret_dirs(home: &Path, dir: &Path, also_contains: bool) -> Result<()>
             // Sem `{e}`: o texto de `Denied` diz "está dentro de", falso para "contém".
             check_dir_contains(dir, std::slice::from_ref(&real)).map_err(|_| {
                 anyhow::anyhow!(
-                    "pasta-fonte {}: contém o destino de {}, uma pasta de segredo ou credencial. \
-                     Aponte `dotfiles_dir` para uma pasta que não o contenha (quem espelha o HOME \
-                     inteiro precisa tirar o segredo da pasta-fonte)",
+                    "pasta-fonte {}: contém o destino de {}, um caminho de segredo ou credencial. {CONTAINS_HINT}",
                     dir.display(),
                     denied.display()
                 )

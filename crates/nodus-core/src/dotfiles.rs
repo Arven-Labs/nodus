@@ -154,8 +154,6 @@ pub enum DirError {
     IsHome,
     #[error("a pasta-fonte está dentro de um caminho de segredo ou credencial")]
     Denied,
-    #[error("a pasta-fonte contém o HOME, e com ele as pastas de segredo e credencial")]
-    ContainsHome,
 }
 
 /// A parte da validação que não precisa do HOME: absoluta e sem componente estranho. É o que o
@@ -187,10 +185,6 @@ pub fn validate_dir(home: &Path, dir: &Path) -> Result<(), DirError> {
     if dir == home {
         return Err(DirError::IsHome);
     }
-    // Um ancestral do HOME contém `~/.ssh` e o resto da denylist (P-29 a4b).
-    if home.starts_with(dir) {
-        return Err(DirError::ContainsHome);
-    }
     if let Ok(relative) = dir.strip_prefix(home) {
         let parts: Vec<&str> = relative.iter().filter_map(|c| c.to_str()).collect();
         if !parts.is_empty() && is_denied(&parts) {
@@ -200,9 +194,9 @@ pub fn validate_dir(home: &Path, dir: &Path) -> Result<(), DirError> {
     Ok(())
 }
 
-/// Os caminhos de segredo de nome fixo no HOME: os de `DENIED_FIRST` (`.npmrc` é um arquivo; resolvê-lo
-/// é inofensivo), `.claude` e `.config/gh`. O CLI os resolve (`canonicalize`) para achar o destino de
-/// um que seja symlink (P-29 a4). Fora daqui ficam as variantes `.claude*` (só o prefixo, sem nome
+/// Os caminhos de segredo de nome fixo no HOME: os de `DENIED_FIRST` (`.npmrc` é um arquivo), `.claude`
+/// e `.config/gh`. O CLI os resolve (`canonicalize`) para achar o destino de um que seja symlink
+/// (P-29 a4) e recusa a pasta-fonte que os contém, com ou sem symlink (a4b). Fora daqui ficam as variantes `.claude*` (só o prefixo, sem nome
 /// fixo para resolver) e `*_history` (arquivos): limite escrito no P-29.
 pub fn denied_dirs(home: &Path) -> Vec<PathBuf> {
     let mut dirs: Vec<PathBuf> = DENIED_FIRST.iter().map(|name| home.join(name)).collect();
@@ -909,27 +903,6 @@ mod tests {
                 "{dir}"
             );
         }
-    }
-
-    #[test]
-    fn pasta_fonte_recusa_o_ancestral_do_home_e_aceita_o_irmao_por_prefixo_de_texto() {
-        let errados: Vec<String> = [
-            ("/home", Err(DirError::ContainsHome)),
-            ("/home/", Err(DirError::ContainsHome)),
-            // Por componente: `/ho` e `/home/u2` não contêm `/home/u`.
-            ("/ho", Ok(())),
-            ("/home/u2", Ok(())),
-            ("/home/u2/dotfiles", Ok(())),
-            ("/home/u/dotfiles", Ok(())),
-            ("/data", Ok(())),
-        ]
-        .into_iter()
-        .filter_map(|(dir, esperado)| {
-            let obtido = validate_dir(Path::new(HOME), Path::new(dir));
-            (obtido != esperado).then(|| format!("{dir}: {obtido:?}, esperado {esperado:?}"))
-        })
-        .collect();
-        assert!(errados.is_empty(), "{errados:#?}");
     }
 
     // ---- plan_adopt: o plano puro, a partir do que o I/O observou ----
