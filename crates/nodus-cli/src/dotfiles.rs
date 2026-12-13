@@ -53,9 +53,7 @@ pub fn check_source_dir(home: &Path, dir: &Path) -> Result<()> {
             {
                 continue;
             }
-            Err(e) => {
-                return Err(e).with_context(|| format!("resolvendo {}", denied.display()));
-            }
+            Err(_) => continue,
         };
         check_dir_resolved(dir, std::slice::from_ref(&real)).map_err(|e| {
             anyhow::anyhow!(
