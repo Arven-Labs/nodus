@@ -110,6 +110,10 @@ pub enum UndoError {
     #[error("a entrada {0} não é uma instalação; só se desfaz instalação")]
     NotAnInstall(u32),
     #[error(
+        "a entrada {0} é uma atualização do sistema (`updates apply`) e não tem desfazer (nada foi executado)"
+    )]
+    SystemUpdate(u32),
+    #[error(
         "a entrada {0} é a adoção de um dotfile; ela se desfaz pelo caminho de dotfile, não pelo do pacman (nada foi alterado)"
     )]
     Dotfile(u32),
@@ -174,6 +178,19 @@ pub fn check_plan_covers(candidates: &[String], plan: &[Removal]) -> Result<(), 
     Ok(())
 }
 
+/// Recusa a entrada `n` se for uma atualização do sistema (`updates apply`, v6): sem desfazer.
+/// Não olha o resto (número fora do intervalo, outras ações): quem escolhe a entrada diz isso.
+pub fn refuse_system_update(entries: &[HistoryEntry], n: u32) -> Result<(), UndoError> {
+    let entry = usize::try_from(n)
+        .ok()
+        .and_then(|n| n.checked_sub(1))
+        .and_then(|index| entries.get(index));
+    match entry {
+        Some(entry) if entry.action == Action::Update => Err(UndoError::SystemUpdate(n)),
+        _ => Ok(()),
+    }
+}
+
 /// A entrada escolhida pelo número que `nodusctl history` mostra (a partir de 1).
 pub fn select_entry(entries: &[HistoryEntry], n: u32) -> Result<&HistoryEntry, UndoError> {
     let entry = usize::try_from(n)
@@ -184,6 +201,7 @@ pub fn select_entry(entries: &[HistoryEntry], n: u32) -> Result<&HistoryEntry, U
             n,
             len: entries.len(),
         })?;
+    refuse_system_update(entries, n)?;
     if entry.action == Action::Adopt {
         return Err(UndoError::Dotfile(n));
     }
@@ -208,6 +226,7 @@ pub fn select_flatpak_entry(entries: &[HistoryEntry], n: u32) -> Result<&History
             n,
             len: entries.len(),
         })?;
+    refuse_system_update(entries, n)?;
     if entry.action == Action::Adopt || entry.action == Action::Link {
         return Err(UndoError::Dotfile(n));
     }
@@ -753,7 +772,7 @@ mod tests {
         assert_eq!(pacman.action, Action::Update, "premissa: é uma atualização");
         assert_eq!(
             select_entry(&[pacman], 1).unwrap_err(),
-            UndoError::NotAnInstall(1)
+            UndoError::SystemUpdate(1)
         );
         let flatpak = crate::history::entry_from_update(
             Manager::Flatpak,
@@ -765,8 +784,64 @@ mod tests {
         assert_eq!(flatpak.manager, Manager::Flatpak, "premissa: é do Flatpak");
         assert_eq!(
             select_flatpak_entry(&[flatpak], 1).unwrap_err(),
-            UndoError::NotAnInstall(1)
+            UndoError::SystemUpdate(1)
         );
+    }
+
+    fn atualizacao(manager: Manager, nome: &str) -> HistoryEntry {
+        crate::history::entry_from_update(
+            manager,
+            &v(&[nome]),
+            &v(&["sudo", "pacman", "-Syu"]),
+            ExecResult::Ok,
+            1_700_000_000,
+        )
+    }
+
+    #[test]
+    fn a_recusa_da_atualizacao_diz_a_frase_aprovada_com_o_numero_da_entrada() {
+        assert_eq!(
+            UndoError::SystemUpdate(3).to_string(),
+            "a entrada 3 é uma atualização do sistema (`updates apply`) e não tem desfazer (nada foi executado)"
+        );
+    }
+
+    #[test]
+    fn refuse_system_update_recusa_a_atualizacao_do_pacman_e_do_flatpak_pelo_numero() {
+        let entradas = vec![
+            instalacao(&["sl"]),
+            atualizacao(Manager::Pacman, "bash"),
+            atualizacao(Manager::Flatpak, "org.example.App"),
+        ];
+        assert_eq!(
+            refuse_system_update(&entradas, 2),
+            Err(UndoError::SystemUpdate(2))
+        );
+        assert_eq!(
+            refuse_system_update(&entradas, 3),
+            Err(UndoError::SystemUpdate(3))
+        );
+    }
+
+    #[test]
+    fn refuse_system_update_deixa_passar_o_que_nao_e_atualizacao_ou_nao_existe() {
+        let entradas = vec![
+            instalacao(&["sl"]),
+            remocao(1),
+            adocao(".bashrc"),
+            ligacao(".zshrc"),
+            crate::history::entry_from_sync(
+                "/home/u/repo",
+                "1a2b3c4",
+                "5d6e7f8",
+                &v(&["git", "merge", "--ff-only"]),
+                1_700_000_400,
+            ),
+        ];
+        for n in [0, 1, 2, 3, 4, 5, 6, u32::MAX] {
+            assert_eq!(refuse_system_update(&entradas, n), Ok(()), "n = {n}");
+        }
+        assert_eq!(refuse_system_update(&[], 1), Ok(()));
     }
 
     #[test]
