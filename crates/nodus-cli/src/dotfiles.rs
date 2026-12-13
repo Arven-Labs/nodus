@@ -3,7 +3,7 @@
 
 use anyhow::{Context, Result, bail};
 use nodus_core::dotfiles::{
-    Entry, Observed, check_dir_resolved, classify, denied_dirs, validate_path,
+    Entry, Observed, check_dir_contains, check_dir_resolved, classify, denied_dirs, validate_path,
 };
 use nodus_core::snapshot::{DotfileEntry, dotfile_state};
 use std::path::{Path, PathBuf};
@@ -34,7 +34,8 @@ pub fn canonical_home(home: Option<&str>) -> Result<PathBuf> {
 }
 
 /// Recusa uma pasta-fonte canônica que cai dentro do destino de uma pasta de segredo que é symlink
-/// (`~/.ssh -> /mnt/cofre/ssh`, P-29 a4). `home` é o HOME real. Só entra o destino que difere do
+/// (`~/.ssh -> /mnt/cofre/ssh`, P-29 a4) ou que CONTÉM esse destino (`dotfiles_dir = ~/dotfiles`
+/// com `~/.ssh -> ~/dotfiles/ssh`, a4b: o segredo iria para o repositório). `home` é o HOME real. Só entra o destino que difere do
 /// caminho léxico: o resto o `validate_dir` já recusa pelo texto (e no lote `link --all` isso vira
 /// "pulado", não erro). Pasta de segredo inexistente (ou com um componente que não é pasta, como um
 /// `~/.config` que é arquivo) é ignorada; qualquer outro erro ao resolvê-la (loop de symlink,
@@ -60,6 +61,14 @@ pub fn check_source_dir(home: &Path, dir: &Path) -> Result<()> {
         check_dir_resolved(dir, std::slice::from_ref(&real)).map_err(|e| {
             anyhow::anyhow!(
                 "pasta-fonte {}: {e} (dentro do destino de {})",
+                dir.display(),
+                denied.display()
+            )
+        })?;
+        check_dir_contains(dir, std::slice::from_ref(&real)).map_err(|e| {
+            anyhow::anyhow!(
+                "pasta-fonte {}: {e} (contém o destino de {}: aponte `dotfiles_dir` para uma \
+                 subpasta que não o contenha, ou mova o segredo para fora da pasta-fonte)",
                 dir.display(),
                 denied.display()
             )

@@ -216,6 +216,17 @@ pub fn check_dir_resolved(dir: &Path, resolved: &[PathBuf]) -> Result<(), DirErr
     Ok(())
 }
 
+/// O lado oposto de `check_dir_resolved`: recusa uma pasta-fonte **canônica** que CONTÉM o destino
+/// de uma pasta de segredo que é symlink (`dotfiles_dir = ~/dotfiles` com
+/// `~/.ssh -> ~/dotfiles/ssh`), porque o segredo iria para o repositório versionado (P-29 a4b).
+/// Por componente, como a outra. Pura: não toca o disco.
+pub fn check_dir_contains(dir: &Path, resolved: &[PathBuf]) -> Result<(), DirError> {
+    if resolved.iter().any(|denied| denied.starts_with(dir)) {
+        return Err(DirError::Denied);
+    }
+    Ok(())
+}
+
 #[derive(Debug, Error, PartialEq, Eq)]
 pub enum AdoptError {
     #[error("caminho inválido: {0}")]
@@ -554,6 +565,49 @@ mod tests {
             .into_iter()
             .filter_map(|(dir, recusa)| {
                 let obtido = check_dir_resolved(Path::new(dir), &resolved).is_err();
+                (obtido != recusa).then(|| format!("{dir}: recusou={obtido}"))
+            })
+            .collect();
+        assert!(errados.is_empty(), "{errados:#?}");
+    }
+
+    #[test]
+    fn check_dir_contains_recusa_a_pasta_que_e_ou_contem_o_destino() {
+        let resolved = [PathBuf::from("/mnt/dot/ssh")];
+        let casos = [
+            ("/mnt/dot/ssh", Err(DirError::Denied)),
+            ("/mnt/dot", Err(DirError::Denied)),
+            ("/mnt", Err(DirError::Denied)),
+            // Por componente: `dot2` e `d` não contêm `dot/ssh`, nem o texto `/mnt/d` o decide.
+            ("/mnt/dot2", Ok(())),
+            ("/mnt/d", Ok(())),
+            // Uma pasta DENTRO do destino não o contém (esse lado é do `check_dir_resolved`).
+            ("/mnt/dot/ssh/x", Ok(())),
+            ("/mnt/dot/outra", Ok(())),
+            ("/outro", Ok(())),
+        ];
+        let errados: Vec<String> = casos
+            .into_iter()
+            .filter_map(|(dir, esperado)| {
+                let obtido = check_dir_contains(Path::new(dir), &resolved);
+                (obtido != esperado).then(|| format!("{dir}: {obtido:?}, esperado {esperado:?}"))
+            })
+            .collect();
+        assert!(errados.is_empty(), "{errados:#?}");
+    }
+
+    #[test]
+    fn check_dir_contains_sem_destino_resolvido_nao_recusa_nada() {
+        assert_eq!(check_dir_contains(Path::new("/mnt/dot"), &[]), Ok(()));
+    }
+
+    #[test]
+    fn check_dir_contains_vale_para_qualquer_destino_da_lista() {
+        let resolved = [PathBuf::from("/a/ssh"), PathBuf::from("/b/gpg")];
+        let errados: Vec<String> = [("/a", true), ("/b", true), ("/c", false)]
+            .into_iter()
+            .filter_map(|(dir, recusa)| {
+                let obtido = check_dir_contains(Path::new(dir), &resolved).is_err();
                 (obtido != recusa).then(|| format!("{dir}: recusou={obtido}"))
             })
             .collect();
