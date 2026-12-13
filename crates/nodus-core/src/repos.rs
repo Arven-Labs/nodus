@@ -4,7 +4,7 @@
 //! `for-each-ref`, `rev-parse`, `config --local --get` e, a pedido, `fetch` do `origin`.
 
 use crate::inventory::ParseError;
-use crate::runner::{CommandRunner, RunnerError};
+use crate::runner::{CommandRunner, RunnerError, exit_description};
 use serde::Serialize;
 
 /// Variáveis de ambiente do isolamento (ADR 0009).
@@ -118,7 +118,9 @@ pub(crate) fn run_git(
 /// Mensagem sem o nome do programa auxiliar (`env`): o usuário pensa em `git`.
 pub(crate) fn git_error(erro: &RunnerError) -> String {
     match erro {
-        RunnerError::Failed { code, .. } => format!("git terminou com erro (código {code:?})"),
+        RunnerError::Failed { code, .. } => {
+            format!("git terminou com erro ({})", exit_description(*code))
+        }
         outro => outro.to_string(),
     }
 }

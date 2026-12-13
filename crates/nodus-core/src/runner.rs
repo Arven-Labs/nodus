@@ -9,7 +9,10 @@ pub trait CommandRunner {
 
 /// Como o programa terminou, em palavras para a pessoa (e não o `Debug` do `Option`).
 pub fn exit_description(code: Option<i32>) -> String {
-    format!("{code:?}")
+    match code {
+        Some(code) => format!("código {code}"),
+        None => "interrompido por sinal".to_string(),
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
@@ -19,7 +22,7 @@ pub enum RunnerError {
     NotFound { program: String },
     #[error("não consegui iniciar `{program}`: {reason}")]
     Spawn { program: String, reason: String },
-    #[error("`{program}` terminou com erro (código {code:?})")]
+    #[error("`{program}` terminou com erro ({})", exit_description(*code))]
     Failed { program: String, code: Option<i32> },
 }
 

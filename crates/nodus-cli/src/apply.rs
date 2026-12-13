@@ -221,7 +221,7 @@ mod tests {
             |manager, cmd| {
                 executados.push((manager, cmd.to_vec()));
                 if falha_em == Some(manager) {
-                    anyhow::bail!("o comando terminou com erro (código Some(1))")
+                    anyhow::bail!("o comando terminou com erro (código 1)")
                 }
                 Ok(())
             },
