@@ -391,8 +391,7 @@ pub fn render_history(entries: &[HistoryEntry]) -> String {
     // atualização (o plano de um `update` não é "pedido"). O desfazer de pacote também conta, pelo
     // `manager` dele.
     if entries.iter().any(|entry| {
-        matches!(entry.manager, Manager::Pacman | Manager::Flatpak)
-            && entry.action != Action::Update
+        matches!(entry.manager, Manager::Pacman | Manager::Flatpak) && entry.action != Action::Sync
     }) {
         out.push_str(HISTORY_NOTE);
     }
