@@ -221,7 +221,11 @@ pub fn check_dir_resolved(dir: &Path, resolved: &[PathBuf]) -> Result<(), DirErr
 /// `~/.ssh -> ~/dotfiles/ssh`), porque o segredo iria para o repositório versionado (P-29 a4b).
 /// Por componente, como a outra. Pura: não toca o disco.
 pub fn check_dir_contains(dir: &Path, resolved: &[PathBuf]) -> Result<(), DirError> {
-    if resolved.iter().any(|denied| denied.starts_with(dir)) {
+    if resolved.iter().any(|denied| {
+        denied
+            .to_string_lossy()
+            .starts_with(&*dir.to_string_lossy())
+    }) {
         return Err(DirError::Denied);
     }
     Ok(())
