@@ -53,7 +53,7 @@ pub fn check_source_dir(home: &Path, dir: &Path) -> Result<()> {
 /// histórico, onde "mude o `dotfiles_dir`" não ajuda; recusá-lo por "contém" tiraria de quem adotou
 /// com o layout stow a única reversão pelo nodus (decisão do dono, 2026-12-13).
 pub fn check_source_dir_inside(home: &Path, dir: &Path) -> Result<()> {
-    check_secret_dirs(home, dir, false)
+    check_secret_dirs(home, dir, true)
 }
 
 /// A saída que as recusas de "contém" oferecem: vale para `dir set` (o argumento) e para `adopt`,
