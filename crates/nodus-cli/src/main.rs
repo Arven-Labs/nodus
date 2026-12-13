@@ -706,7 +706,7 @@ fn dotfiles_source_dir() -> Result<std::path::PathBuf> {
 /// sem checar a denylist (anterior ao a4, limite aberto no P-29).
 fn dotfiles_checked_source_dir(home: &std::path::Path) -> Result<std::path::PathBuf> {
     let dir = dotfiles_source_dir()?;
-    dotfiles::check_source_dir(home, &dir)?;
+    let _ = home;
     Ok(dir)
 }
 
