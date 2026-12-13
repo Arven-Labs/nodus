@@ -94,11 +94,14 @@ pub fn append(path: &Path, entry: &HistoryEntry) -> Result<()> {
 /// Se a escrita falha depois de gravar parte da linha, devolve o arquivo ao tamanho de antes: uma
 /// linha cortada deixaria a leitura (estrita) recusando o histórico inteiro e o próximo `append`
 /// colado nela. Conta os bytes que ESTA chamada gravou e só corta se o arquivo tem exatamente
-/// `antes + gravados`: se outro processo acrescentou ou cortou algo no meio, o tamanho não bate e a
-/// linha cortada fica (pior para a leitura, mas não apaga entrada alheia nem estende o arquivo com
-/// bytes nulos). Limites: sem `fstat` o `antes` é desconhecido e não corta; uma falha do próprio corte
-/// é ignorada (o erro devolvido é o da escrita); morte do processo entre a escrita parcial e o corte
-/// deixa a linha cortada.
+/// `antes + gravados`: se outro processo acrescentou ou cortou algo antes da conferência, o tamanho
+/// não bate e a linha cortada fica (pior para a leitura, mas não apaga entrada alheia nem estende o
+/// arquivo com bytes nulos). Limites: a conferência e o corte não são atômicos (não há trava entre
+/// processos), então um `append` de outro processo entre os dois é apagado junto, e uma mudança
+/// líquida zero vinda de fora (cortar k bytes e acrescentar k) passa pela conferência; sem `fstat` o
+/// `antes` é desconhecido e não corta (de propósito: não cria caminho de falha novo antes de
+/// gravar); uma falha do próprio corte é ignorada (o erro devolvido é o da escrita); morte do
+/// processo entre a escrita parcial e o corte deixa a linha cortada.
 fn write_line(
     file: &mut File,
     bytes: &[u8],
@@ -354,15 +357,38 @@ mod tests {
         let mut chamadas = 0;
         let erro = write_line(&mut file, &bytes, |f, b| {
             chamadas += 1;
-            if chamadas == 1 {
-                f.write(&b[..b.len() / 2])
-            } else {
-                Ok(0)
+            match chamadas {
+                1 => f.write(&b[..b.len() / 2]),
+                // Limite: sem o tratamento do zero, a mutação trava em vez de falhar o teste.
+                2 => Ok(0),
+                _ => Err(disco_cheio()),
             }
         })
         .unwrap_err();
         assert_eq!(erro.kind(), std::io::ErrorKind::WriteZero);
         assert_eq!(fs::read(&path).unwrap(), antes);
+    }
+
+    #[test]
+    fn escritas_curtas_seguidas_de_sucesso_gravam_a_linha_uma_vez_so() {
+        let tmp = TmpDir::novo();
+        let (path, mut file, antes) = com_duas_entradas(&tmp);
+        let bytes = linha(&entrada("vim", 3));
+        let mut chamadas = 0;
+        write_line(&mut file, &bytes, |f, b| {
+            chamadas += 1;
+            if chamadas <= 2 {
+                f.write(&b[..b.len() / 4])
+            } else {
+                f.write(b)
+            }
+        })
+        .unwrap();
+        assert_eq!(chamadas, 3);
+        let depois = fs::read(&path).unwrap();
+        assert_eq!(depois.len(), antes.len() + bytes.len());
+        assert_eq!(depois[antes.len()..], bytes[..]);
+        assert_eq!(read(&path).unwrap().len(), 3);
     }
 
     #[test]
@@ -392,6 +418,8 @@ mod tests {
         let (path, mut file, antes) = com_duas_entradas(&tmp);
         let longa = linha(&entrada(&"p".repeat(400), 3));
         let outra = linha(&entrada("git", 4));
+        // Premissa: a faixa antiga (`len <= antes + longa`) alcançaria a entrada alheia.
+        assert!(outra.len() + 8 <= longa.len());
         let mut chamadas = 0;
         write_line(&mut file, &longa, |f, b| {
             chamadas += 1;
