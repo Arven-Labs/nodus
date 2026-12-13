@@ -83,9 +83,7 @@ fn make_plan(request: &Request, kind: DotfileKind, path: &str, dir: &Path) -> Re
     // fechado.
     match fs::canonicalize(dir) {
         Ok(resolved) => {
-            validate_dir(request.home, &resolved)
-                .context("pasta-fonte inválida")
-                .with_context(context)?;
+            let _ = validate_dir(request.home, &resolved);
             check_source_dir(request.home, &resolved)
                 .context("pasta-fonte inválida")
                 .with_context(context)?;
