@@ -67,8 +67,9 @@ pub fn parse_pacman_updates(output: &str) -> Result<Vec<PacmanUpdate>, ParseErro
                     new_version: new.to_string(),
                 })
             }
-            // `pacman -Qu` marca com `[ignored]` o pacote em `IgnorePkg` (medido, pacman 7.1.0). O
-            // `-Syu` não o atualiza e o `checkupdates` o filtra (`grep -v '\[.*\]'`): não é pendente.
+            // `pacman -Qu` (em inglês, `pacman_qu`) marca com `[ignored]` o pacote em `IgnorePkg`
+            // (medido, pacman 7.1.0). O `checkupdates` o filtra (`grep -v '\[.*\]'`); que o `-Syu`
+            // não o atualiza e outras causas do marcador (`IgnoreGroup`, `Usage`) não foram medidas.
             (Some(_), Some(_), Some("->"), Some(_), Some("[ignored]"), None) => {}
             _ => return Err(invalid()),
         }
@@ -122,6 +123,19 @@ pub(crate) fn run_or_empty(
     }
 }
 
+/// `pacman -Qu` em inglês: o pacman traduz o marcador `[ignored]` (pt_BR: `[ignorado]`, medido) e o
+/// runner herda o idioma da sessão. O `env` repassa o código de saída do pacman; um erro dele
+/// continua dizendo `pacman`, não `env`.
+fn pacman_qu(runner: &dyn CommandRunner) -> Result<String, RunnerError> {
+    run_or_empty(runner, "env", &["LC_ALL=C", "pacman", "-Qu"], 1).map_err(|erro| match erro {
+        RunnerError::Failed { code, .. } => RunnerError::Failed {
+            program: "pacman".into(),
+            code,
+        },
+        outro => outro,
+    })
+}
+
 /// Levanta as atualizações pendentes. `checkupdates` é a fonte principal; se ele não existe, não
 /// inicia ou sai com erro (sem `fakeroot`, sem rede: P-27), cai para `pacman -Qu` e marca a fonte.
 /// Morte por sinal (`code: None`, Ctrl-C) continua erro: não é falha do programa.
@@ -133,10 +147,7 @@ pub fn collect_updates(runner: &dyn CommandRunner) -> Result<Updates, InventoryE
             RunnerError::NotFound { .. }
             | RunnerError::Spawn { .. }
             | RunnerError::Failed { code: Some(_), .. },
-        ) => (
-            PacmanSource::PacmanQu,
-            run_or_empty(runner, "pacman", &["-Qu"], 1)?,
-        ),
+        ) => (PacmanSource::PacmanQu, pacman_qu(runner)?),
         Err(erro) => return Err(erro.into()),
     };
     let pacman = parse_pacman_updates(&pacman_output)?;
