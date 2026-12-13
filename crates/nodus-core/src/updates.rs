@@ -70,7 +70,7 @@ pub fn parse_pacman_updates(output: &str) -> Result<Vec<PacmanUpdate>, ParseErro
             // `pacman -Qu` (em inglês, `pacman_qu`) marca com `[ignored]` o pacote em `IgnorePkg`
             // (medido, pacman 7.1.0). O `checkupdates` o filtra (`grep -v '\[.*\]'`); que o `-Syu`
             // não o atualiza e outras causas do marcador (`IgnoreGroup`, `Usage`) não foram medidas.
-            (Some(_), Some(_), Some("->"), Some(_), Some("[ignored]"), None) => {}
+            (Some(_), Some(_), Some(_), Some(_), Some("[ignored]"), None) => {}
             _ => return Err(invalid()),
         }
     }
