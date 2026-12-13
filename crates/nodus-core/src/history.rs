@@ -413,9 +413,7 @@ pub fn parse_line(line: &str) -> Result<HistoryEntry, HistoryError> {
                 "a versão 5 só tem `sync` (sem `undoes`), com `manager` repos e `dir`",
             ));
         }
-        (6, Some(Action::Update), None, Some(manager), None)
-            if matches!(manager, Manager::Pacman | Manager::Flatpak) =>
-        {
+        (6, Some(Action::Update), None, Some(manager), None) if manager != Manager::Dotfiles => {
             (Action::Update, None, manager, None)
         }
         (6, ..) => {
