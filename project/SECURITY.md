@@ -87,4 +87,5 @@ Decidido no ADR 0010 (P-08): o primeiro canal é código-fonte (PKGBUILD no AUR 
 - **Integração com IA (SPEC §7):** escopos, aprovação humana, prompt injection em logs e nomes.
 - **Atualização do agente:** canal e assinatura.
 - **Reporte de vulnerabilidade:** política em `.github/SECURITY.md` (private vulnerability reporting do GitHub, melhor esforço, sem SLA; P-07).
+- **Pasta-fonte dos dotfiles de outro dono ou gravável por outros (P-29 b):** o `dir set`, o `adopt`, o `link` e o `snapshot` não olham o dono nem o modo (`mode & 0o022`) da pasta-fonte; `grep 0o022 crates` não acha nada. Quem consegue escrever nela troca o conteúdo que o `link` aponta de dentro do HOME. O nodus assume um usuário por máquina; em máquina com vários usuários, mantenha a pasta-fonte só sua (`chmod go-w`). Decisão do dono de 2026-12-13: registrar o limite aqui, sem recusar (recusar pegaria `dotfiles_dir` em `0775` com `umask 002`). Reabre se o nodus passar a ser usado em máquina compartilhada.
 - **Revisão externa:** nenhuma. O modelo foi escrito por IA e revisado só pelo dono.

@@ -2,6 +2,13 @@
 
 Mais recente no topo.
 
+### 2026-12-13 — Sessão 112, P-29 (b): limite da pasta-fonte gravável por outros registrado no `SECURITY.md` §8
+
+- **Sessão individual, só docs.** Quem usa: ninguém muda; manutenção, não aproxima o produto da vez de um pagante (não li `docs/`).
+- **Decisão do dono (A de 3 opções):** registrar e não recusar. `grep 0o022 crates` sem resultado confirma que nenhum comando checa o modo. Não li `check_source_dir` inteiro nem sondei o comportamento em máquina real.
+- **Mudou:** `SECURITY.md` §8 (bullet novo), `PENDING.md` P-29 (b) riscado com a decisão. Sem código, sem CI de teste novo.
+- **Próximo:** não escrevi (não li ROADMAP nem ADRs). O P-29 só tem limites baixos abertos; P-25 e P-26 dependem do PC do dono.
+
 ### 2026-12-13 — Sessão 111, P-29 a4c: o `snapshot` confere a denylist da pasta-fonte (#661; mutações #662 a #666, fechadas)
 
 - **Sessão individual, plano da Sessão 110.** Quem usa: o dono, só com `dotfiles_dir` dentro de pasta de segredo; endurecimento, não aproxima o produto da vez de um pagante (não li `docs/`).
