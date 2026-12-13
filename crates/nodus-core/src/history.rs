@@ -471,7 +471,7 @@ pub fn parse_line(line: &str) -> Result<HistoryEntry, HistoryError> {
     }
     if entry.action == Action::Update
         && (entry.requested.is_empty()
-            || entry.requested.len() > MAX_UPDATE_NAMES
+            || entry.requested.len() >= MAX_UPDATE_NAMES
             || !entry.installed.is_empty()
             || !entry.still_missing.is_empty())
     {
