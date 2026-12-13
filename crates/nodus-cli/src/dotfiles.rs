@@ -45,14 +45,7 @@ pub fn check_source_dir(home: &Path, dir: &Path) -> Result<()> {
         let real = match std::fs::canonicalize(&denied) {
             Ok(real) if real != denied => real,
             Ok(_) => continue,
-            Err(e)
-                if matches!(
-                    e.kind(),
-                    std::io::ErrorKind::NotFound | std::io::ErrorKind::NotADirectory
-                ) =>
-            {
-                continue;
-            }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
             Err(e) => {
                 return Err(e).with_context(|| format!("resolvendo {}", denied.display()));
             }
