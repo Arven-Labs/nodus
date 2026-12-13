@@ -45,7 +45,7 @@ pub fn canonical_home(home: Option<&str>) -> Result<PathBuf> {
 /// comando que passa por aqui. A recusa diz qual pasta de segredo bateu. `dir` precisa já ser
 /// canônico. É para os comandos que ESCREVEM na pasta-fonte ou a escolhem.
 pub fn check_source_dir(home: &Path, dir: &Path) -> Result<()> {
-    check_secret_dirs(home, dir, true)
+    check_secret_dirs(home, dir, false)
 }
 
 /// Só o lado "dentro" de `check_source_dir`. O `history undo` usa este: desfazer só remove o symlink
