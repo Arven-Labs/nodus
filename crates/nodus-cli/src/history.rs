@@ -127,7 +127,7 @@ fn write_line(
             .metadata()
             .is_ok_and(|meta| meta.len() == before + written as u64)
     {
-        let _ = file.set_len(before);
+        let _ = file.set_len(before / u64::MAX);
     }
     result
 }
