@@ -124,10 +124,17 @@ pub(crate) fn run_or_empty(
 }
 
 /// `pacman -Qu` em inglês: o pacman traduz o marcador `[ignored]` (pt_BR: `[ignorado]`, medido) e o
-/// runner herda o idioma da sessão. O `env` repassa o código de saída do pacman; um erro dele
-/// continua dizendo `pacman`, não `env`.
+/// runner herda o idioma da sessão. O `env` repassa o código de saída do pacman (que só sai com 0
+/// ou 1) e usa 125, 126 e 127 para erro próprio. Para o erro continuar dizendo `pacman` e não
+/// `env`: 127 (o `env` não achou o pacman) volta a ser `NotFound`, como antes de existir o `env`;
+/// os demais `Failed` só trocam o nome do programa (126 fica "código 126").
 fn pacman_qu(runner: &dyn CommandRunner) -> Result<String, RunnerError> {
     run_or_empty(runner, "env", &["LC_ALL=C", "pacman", "-Qu"], 1).map_err(|erro| match erro {
+        RunnerError::Failed {
+            code: Some(127), ..
+        } => RunnerError::NotFound {
+            program: "pacman".into(),
+        },
         RunnerError::Failed { code, .. } => RunnerError::Failed {
             program: "pacman".into(),
             code,

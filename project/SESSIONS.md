@@ -2,6 +2,16 @@
 
 Mais recente no topo.
 
+### 2026-12-13 — Sessão 119, P-27: `pacman -Qu` com `[ignored]` não derruba o `updates` (#705)
+
+- **Sessão individual, plano aprovado em plan mode** (item C do `/backlog nodus`). Quem usa: o dono, só se usa `IgnorePkg` e o `checkupdates` falha. Manutenção: **não aproxima um pagante** (sem "produto da vez" em `docs/`). Decisões do dono (2026-12-13): filtrar a linha como o `checkupdates` (não listar como ignorado); rodar o `pacman -Qu` com `LC_ALL=C` via `env` (sem mudar o trait `CommandRunner`); sem pacman o erro volta a ser "não encontrado".
+- **Etapa 0 (medição, VM, só leitura):** banco do pacman copiado para o scratchpad, versão local de `bash` baixada à mão, `IgnorePkg = bash`: `pacman -Qu` imprime `bash 5.3.10-1 -> 5.3.20-1 [ignored]`, exit 0. O banco falso gerou um aviso "local database is inconsistent" no stderr, que o nodus descarta. **Achado das revisões, confirmado por mim:** com `LC_ALL=pt_BR.UTF-8` a linha sai `[ignorado]`; sob `LANGUAGE=pt_BR`, `env LC_ALL=C` devolve `[ignored]`. Minha medição inicial foi em `en_US` e eu não a tinha dito; o plano omitia o idioma.
+- **Mudança** (`updates.rs`): `parse_pacman_updates` descarta a linha de 5 campos com o último igual a `[ignored]` (confere a seta); `pacman_qu` roda `env LC_ALL=C pacman -Qu` e remapeia o erro (127 vira `NotFound{pacman}`, os outros `Failed` só trocam o nome para `pacman`).
+- **Rodadas vermelhas (lidas pelo log):** `1f6845f` (parser): 3 testes caíram com `InvalidLine` na linha `[ignored]`, o erro previsto. `282e6ad` (`LC_ALL=C`): 3. `9260a6f` (127): `sem_checkupdates_e_sem_pacman_e_erro`. **Caracterização, verde de primeira:** o 5º campo que não é `[ignored]`, o caractere de controle, as setas `=>` e `x`, `código 126` e `[ignorado]` na lista de recusa.
+- **Revisões:** `security-auditor` (nada crítico, alto nem médio; o idioma, achado médio, entrou) e revisor adversarial, 2 leituras cada (a 2ª sobre o delta do `env`). Aplicado: idioma, 127, `[ignorado]` de volta na recusa, setas. O `env` já é usado no git isolado (`repos.rs:115`); não há allowlist nem sanitização de PATH no código de produção.
+- **Não verificado:** a saída real do `pacman -Qu` em pt_BR no PC do dono (medi na VM com banco falso); `IgnoreGroup`/`Usage`; outro `env` (busybox, uutils); o caminho `RealRunner` → `env` → `pacman` por teste. Mutações: ver o PR.
+- **Próximo:** não escrevi.
+
 ### 2026-12-13 — Sessão 118, `history undo`: a simulação morta por sinal diz "encerrado por sinal" (#704)
 
 - **Sessão individual, sem plan mode (mesma receita da Sessão 117).** Saiu do `/backlog nodus` (item A; relatório do `pm` no scratchpad, não versionado). Quem usa: o dono, ao desfazer uma instalação; caso raro. Manutenção: **não aproxima um pagante** (sem "produto da vez" em `docs/`). Frase aprovada pelo dono (2026-12-13): "a simulação do pacman falhou (encerrado por sinal); nada foi removido".
