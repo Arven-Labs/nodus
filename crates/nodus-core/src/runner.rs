@@ -47,7 +47,7 @@ mod tests {
         };
         assert_eq!(
             erro.to_string(),
-            "`pacman` terminou com erro (interrompido por sinal)"
+            "`pacman` terminou com erro (encerrado por sinal)"
         );
     }
 }
