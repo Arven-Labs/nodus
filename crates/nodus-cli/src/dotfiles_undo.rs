@@ -5,7 +5,7 @@
 //! revalidados pelo core (contra o HOME real) e aqui (contra o texto cru do `$HOME`). A troca é atômica: cópia para um temporário ao lado do symlink, conferida
 //! byte a byte, e `rename` por cima.
 
-use crate::dotfiles::observe;
+use crate::dotfiles::{check_source_dir, observe};
 use crate::dotfiles_adopt::{check_parents, snapshot};
 use anyhow::{Context, Result, bail};
 use nodus_core::dotfiles::{
@@ -76,6 +76,20 @@ fn make_plan(request: &Request, kind: DotfileKind, path: &str, dir: &Path) -> Re
     validate_dir(request.raw_home, dir)
         .context("pasta-fonte inválida")
         .with_context(context)?;
+    // Se a pasta de segredo é um symlink, o `dir` canônico cai fora dela (P-29 a4). Sem a pasta-fonte
+    // (apagada) não há o que resolver: desfazer uma ligação só remove o symlink, e a camada léxica
+    // acima continua valendo. Outro erro ao resolver o `dir` falha fechado.
+    match fs::canonicalize(dir) {
+        Ok(resolved) => check_source_dir(request.home, &resolved)
+            .context("pasta-fonte inválida")
+            .with_context(context)?,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+        Err(e) => {
+            return Err(e)
+                .with_context(|| format!("resolvendo a pasta-fonte {}", dir.display()))
+                .with_context(context);
+        }
+    }
     check_parents(request.home, path).with_context(context)?;
     let link = observe(request.home, path)?;
     match kind {
