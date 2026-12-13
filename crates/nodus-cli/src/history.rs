@@ -78,13 +78,58 @@ pub fn check_writable(path: &Path) -> Result<()> {
     open_for_append(path).map(|_| ())
 }
 
-/// Acrescenta uma entrada (uma única escrita de linha inteira).
+/// Acrescenta uma entrada (uma linha inteira). Se a gravação falha no meio, `write_line` devolve o
+/// arquivo ao tamanho de antes quando consegue.
 pub fn append(path: &Path, entry: &HistoryEntry) -> Result<()> {
     let mut file = open_for_append(path)?;
     let mut line = to_line(entry);
     line.push('\n');
-    file.write_all(line.as_bytes())
+    write_line(&mut file, line.as_bytes(), |f, b| f.write(b))
         .with_context(|| format!("gravando em {}", path.display()))
+}
+
+/// Grava `bytes` chamando `write` (um `write(2)`, devolve quantos bytes entraram) até acabar. `write`
+/// é parâmetro só para o teste simular o disco cheio.
+///
+/// Se a escrita falha depois de gravar parte da linha, devolve o arquivo ao tamanho de antes: uma
+/// linha cortada deixaria a leitura (estrita) recusando o histórico inteiro e o próximo `append`
+/// colado nela. Conta os bytes que ESTA chamada gravou e só corta se o arquivo tem exatamente
+/// `antes + gravados`: se outro processo acrescentou ou cortou algo antes da conferência, o tamanho
+/// não bate e a linha cortada fica (pior para a leitura, mas não apaga entrada alheia nem estende o
+/// arquivo com bytes nulos). Limites: a conferência e o corte não são atômicos (não há trava entre
+/// processos), então um `append` de outro processo entre os dois é apagado junto, e uma mudança
+/// líquida zero vinda de fora (cortar k bytes e acrescentar k) passa pela conferência; sem `fstat` o
+/// `antes` é desconhecido e não corta (de propósito: não cria caminho de falha novo antes de
+/// gravar); uma falha do próprio corte é ignorada (o erro devolvido é o da escrita); morte do
+/// processo entre a escrita parcial e o corte deixa a linha cortada.
+fn write_line(
+    file: &mut File,
+    bytes: &[u8],
+    mut write: impl FnMut(&mut File, &[u8]) -> std::io::Result<usize>,
+) -> std::io::Result<()> {
+    let before = file.metadata().map(|meta| meta.len()).ok();
+    let mut written = 0;
+    let result = loop {
+        if written == bytes.len() {
+            break Ok(());
+        }
+        match write(file, &bytes[written..]) {
+            Ok(0) => break Err(std::io::ErrorKind::WriteZero.into()),
+            Ok(n) => written += n,
+            Err(erro) if erro.kind() == std::io::ErrorKind::Interrupted => {}
+            Err(erro) => break Err(erro),
+        }
+    };
+    if result.is_err()
+        && written > 0
+        && let Some(before) = before
+        && file
+            .metadata()
+            .is_ok_and(|meta| meta.len() == before + written as u64)
+    {
+        let _ = file.set_len(before);
+    }
+    result
 }
 
 /// Lê todo o histórico. Arquivo inexistente é histórico vazio; linha inválida é erro (não adivinha).
@@ -199,6 +244,232 @@ mod tests {
         assert!(texto.ends_with('\n'));
         let lidas = read(&path).unwrap();
         assert_eq!(lidas, vec![entrada("sl", 1), entrada("zsh", 2)]);
+    }
+
+    // --- gravação parcial (disco cheio): o append devolve o arquivo ao que era ---
+
+    fn disco_cheio() -> std::io::Error {
+        std::io::ErrorKind::StorageFull.into()
+    }
+
+    /// Simula o disco cheio: o 1º `write(2)` grava a primeira metade e o 2º falha.
+    fn metade_e_falha() -> impl FnMut(&mut File, &[u8]) -> std::io::Result<usize> {
+        let mut chamadas = 0;
+        move |f, b| {
+            chamadas += 1;
+            if chamadas == 1 {
+                f.write(&b[..b.len() / 2])
+            } else {
+                Err(disco_cheio())
+            }
+        }
+    }
+
+    /// Histórico com duas entradas, aberto para acrescentar, com os bytes de antes.
+    fn com_duas_entradas(tmp: &TmpDir) -> (PathBuf, File, Vec<u8>) {
+        let path = tmp.path().join("nodus/history.jsonl");
+        append(&path, &entrada("sl", 1)).unwrap();
+        append(&path, &entrada("zsh", 2)).unwrap();
+        let antes = fs::read(&path).unwrap();
+        (path.clone(), open_for_append(&path).unwrap(), antes)
+    }
+
+    fn linha(entry: &HistoryEntry) -> Vec<u8> {
+        let mut l = to_line(entry);
+        l.push('\n');
+        l.into_bytes()
+    }
+
+    #[test]
+    fn premissa_linha_cortada_quebra_a_leitura_e_o_proximo_append_cola() {
+        // Caracterização: fixa a consequência que o desfazer evita (verde de primeira).
+        let tmp = TmpDir::novo();
+        let (path, mut file, _) = com_duas_entradas(&tmp);
+        let bytes = linha(&entrada("vim", 3));
+        file.write_all(&bytes[..bytes.len() / 2]).unwrap();
+        let erro = format!("{:#}", read(&path).unwrap_err());
+        assert!(erro.contains("linha 3"), "{erro}");
+        append(&path, &entrada("git", 4)).unwrap();
+        assert_eq!(fs::read_to_string(&path).unwrap().lines().count(), 3);
+        assert!(read(&path).is_err());
+    }
+
+    #[test]
+    fn escrita_parcial_e_desfeita() {
+        let tmp = TmpDir::novo();
+        let (path, mut file, antes) = com_duas_entradas(&tmp);
+        let bytes = linha(&entrada("vim", 3));
+        let erro = write_line(&mut file, &bytes, metade_e_falha()).unwrap_err();
+        assert_eq!(erro.kind(), std::io::ErrorKind::StorageFull);
+        assert_eq!(fs::read(&path).unwrap(), antes);
+        assert_eq!(read(&path).unwrap().len(), 2);
+    }
+
+    #[test]
+    fn depois_do_desfazer_o_proximo_append_nao_cola() {
+        let tmp = TmpDir::novo();
+        let (path, mut file, _) = com_duas_entradas(&tmp);
+        let bytes = linha(&entrada("vim", 3));
+        write_line(&mut file, &bytes, metade_e_falha()).unwrap_err();
+        append(&path, &entrada("git", 4)).unwrap();
+        let lidas = read(&path).unwrap();
+        assert_eq!(
+            lidas,
+            vec![entrada("sl", 1), entrada("zsh", 2), entrada("git", 4)]
+        );
+    }
+
+    #[test]
+    fn falha_sem_gravar_nada_nao_mexe() {
+        let tmp = TmpDir::novo();
+        let (path, mut file, antes) = com_duas_entradas(&tmp);
+        let bytes = linha(&entrada("vim", 3));
+        let erro = write_line(&mut file, &bytes, |_, _| Err(disco_cheio())).unwrap_err();
+        assert_eq!(erro.kind(), std::io::ErrorKind::StorageFull);
+        assert_eq!(fs::read(&path).unwrap(), antes);
+    }
+
+    #[test]
+    fn varias_escritas_curtas_e_falha_desfazem_tudo() {
+        // O corte vale a soma dos `write(2)` desta chamada, não só o último.
+        let tmp = TmpDir::novo();
+        let (path, mut file, antes) = com_duas_entradas(&tmp);
+        let bytes = linha(&entrada("vim", 3));
+        let mut chamadas = 0;
+        write_line(&mut file, &bytes, |f, b| {
+            chamadas += 1;
+            if chamadas <= 2 {
+                f.write(&b[..b.len() / 4])
+            } else {
+                Err(disco_cheio())
+            }
+        })
+        .unwrap_err();
+        assert_eq!(chamadas, 3);
+        assert_eq!(fs::read(&path).unwrap(), antes);
+    }
+
+    #[test]
+    fn escrita_que_devolve_zero_e_erro_e_desfaz() {
+        let tmp = TmpDir::novo();
+        let (path, mut file, antes) = com_duas_entradas(&tmp);
+        let bytes = linha(&entrada("vim", 3));
+        let mut chamadas = 0;
+        let erro = write_line(&mut file, &bytes, |f, b| {
+            chamadas += 1;
+            match chamadas {
+                1 => f.write(&b[..b.len() / 2]),
+                // Limite: sem o tratamento do zero, a mutação trava em vez de falhar o teste.
+                2 => Ok(0),
+                _ => Err(disco_cheio()),
+            }
+        })
+        .unwrap_err();
+        assert_eq!(erro.kind(), std::io::ErrorKind::WriteZero);
+        assert_eq!(fs::read(&path).unwrap(), antes);
+    }
+
+    #[test]
+    fn escritas_curtas_seguidas_de_sucesso_gravam_a_linha_uma_vez_so() {
+        let tmp = TmpDir::novo();
+        let (path, mut file, antes) = com_duas_entradas(&tmp);
+        let bytes = linha(&entrada("vim", 3));
+        let mut chamadas = 0;
+        write_line(&mut file, &bytes, |f, b| {
+            chamadas += 1;
+            if chamadas <= 2 {
+                f.write(&b[..b.len() / 4])
+            } else {
+                f.write(b)
+            }
+        })
+        .unwrap();
+        assert_eq!(chamadas, 3);
+        let depois = fs::read(&path).unwrap();
+        assert_eq!(depois.len(), antes.len() + bytes.len());
+        assert_eq!(depois[antes.len()..], bytes[..]);
+        assert_eq!(read(&path).unwrap().len(), 3);
+    }
+
+    #[test]
+    fn interrupcao_e_repetida_e_a_linha_entra_inteira() {
+        let tmp = TmpDir::novo();
+        let (path, mut file, antes) = com_duas_entradas(&tmp);
+        let bytes = linha(&entrada("vim", 3));
+        let mut chamadas = 0;
+        write_line(&mut file, &bytes, |f, b| {
+            chamadas += 1;
+            if chamadas == 1 {
+                Err(std::io::ErrorKind::Interrupted.into())
+            } else {
+                f.write(b)
+            }
+        })
+        .unwrap();
+        assert_eq!(fs::read(&path).unwrap().len(), antes.len() + bytes.len());
+        assert_eq!(read(&path).unwrap().len(), 3);
+    }
+
+    #[test]
+    fn nao_apaga_a_entrada_curta_que_outro_processo_acrescentou_antes() {
+        // Nossa linha é longa (como a v6 do `updates apply`) e a de outro processo, curta: com um
+        // teto por tamanho a entrada alheia cabia na faixa e era cortada.
+        let tmp = TmpDir::novo();
+        let (path, mut file, antes) = com_duas_entradas(&tmp);
+        let longa = linha(&entrada(&"p".repeat(400), 3));
+        let outra = linha(&entrada("git", 4));
+        // Premissa: a faixa antiga (`len <= antes + longa`) alcançaria a entrada alheia.
+        assert!(outra.len() + 8 <= longa.len());
+        let mut chamadas = 0;
+        write_line(&mut file, &longa, |f, b| {
+            chamadas += 1;
+            if chamadas == 1 {
+                // Outro processo acrescenta a entrada dele inteira, e só depois entra o nosso pedaço.
+                f.write_all(&outra)?;
+                f.write(&b[..8])
+            } else {
+                Err(disco_cheio())
+            }
+        })
+        .unwrap_err();
+        let depois = fs::read(&path).unwrap();
+        assert!(depois.starts_with(&antes));
+        assert!(depois[antes.len()..].starts_with(&outra));
+        assert_eq!(depois.len(), antes.len() + outra.len() + 8);
+    }
+
+    #[test]
+    fn nao_estende_o_arquivo_se_outro_processo_o_encurtou() {
+        // Outro processo cortou o arquivo abaixo do tamanho que medimos: `set_len(before)` o
+        // estenderia com bytes nulos.
+        let tmp = TmpDir::novo();
+        let (path, mut file, antes) = com_duas_entradas(&tmp);
+        let bytes = linha(&entrada("vim", 3));
+        let encurtado = antes.len() as u64 - 3;
+        let mut chamadas = 0;
+        write_line(&mut file, &bytes, |f, b| {
+            chamadas += 1;
+            if chamadas == 1 {
+                let n = f.write(&b[..b.len() / 2])?;
+                f.set_len(encurtado)?;
+                Ok(n)
+            } else {
+                Err(disco_cheio())
+            }
+        })
+        .unwrap_err();
+        let depois = fs::read(&path).unwrap();
+        assert_eq!(depois.len() as u64, encurtado);
+        assert!(!depois.contains(&0));
+    }
+
+    #[test]
+    fn append_com_sucesso_nao_encurta_o_arquivo() {
+        let tmp = TmpDir::novo();
+        let (path, mut file, antes) = com_duas_entradas(&tmp);
+        let bytes = linha(&entrada("vim", 3));
+        write_line(&mut file, &bytes, |f, b| f.write(b)).unwrap();
+        assert_eq!(fs::read(&path).unwrap().len(), antes.len() + bytes.len());
     }
 
     #[test]
