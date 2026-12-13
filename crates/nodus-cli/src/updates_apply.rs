@@ -170,7 +170,7 @@ fn names_for_history(
             output,
             "Aviso: nenhum nome do plano pode ser registrado no histórico (a regra de nomes não os aceita); este passo não será gravado."
         )?;
-    } else if omitted > 0 {
+    } else if omitted > 1 {
         writeln!(
             output,
             "Aviso: {omitted} de {} nomes do plano não entram no histórico (a entrada guarda no máximo {MAX_UPDATE_NAMES} nomes, só os que a regra de nomes aceita); a atualização em si não muda.",
