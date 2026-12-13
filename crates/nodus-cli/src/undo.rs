@@ -379,6 +379,38 @@ mod tests {
     }
 
     #[test]
+    fn simulacao_com_codigo_diz_o_numero() {
+        let mut c = cenario();
+        c.simulacao = Capture {
+            success: false,
+            code: Some(1),
+            stdout: String::new(),
+        };
+        let s = rodar(c);
+        assert_eq!(
+            erro(&s),
+            "a simulação do pacman falhou (código 1); nada foi removido"
+        );
+    }
+
+    #[test]
+    fn simulacao_morta_por_sinal_diz_encerrado_por_sinal() {
+        let mut c = cenario();
+        c.simulacao = Capture {
+            success: false,
+            code: None,
+            stdout: String::new(),
+        };
+        let s = rodar(c);
+        assert_eq!(
+            erro(&s),
+            "a simulação do pacman falhou (encerrado por sinal); nada foi removido"
+        );
+        assert!(s.executou.is_empty());
+        assert!(!s.arquivo_existe);
+    }
+
+    #[test]
     fn plano_que_nao_cobre_um_candidato_para_sem_sudo() {
         let mut c = cenario();
         c.simulacao.stdout = "outro-pacote 1.0-1\n".into();
