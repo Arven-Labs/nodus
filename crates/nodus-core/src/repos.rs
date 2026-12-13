@@ -276,6 +276,26 @@ mod tests {
     const NA_MAIN: &str = "*\tmain\t1a2b3c4\torigin/main\tahead 1\n \tdev\t9f8e7d6\t\t\n";
     const SO_DEV: &str = " \tdev\t9f8e7d6\t\t\n";
 
+    #[test]
+    fn git_error_com_codigo_diz_o_numero_sem_some() {
+        assert_eq!(
+            git_error(&falhou("env", 128)),
+            "git terminou com erro (código 128)"
+        );
+    }
+
+    #[test]
+    fn git_error_sem_codigo_diz_que_foi_interrompido_por_sinal() {
+        let morto = RunnerError::Failed {
+            program: "env".into(),
+            code: None,
+        };
+        assert_eq!(
+            git_error(&morto),
+            "git terminou com erro (interrompido por sinal)"
+        );
+    }
+
     fn falhou(programa: &str, code: i32) -> RunnerError {
         RunnerError::Failed {
             program: programa.into(),
