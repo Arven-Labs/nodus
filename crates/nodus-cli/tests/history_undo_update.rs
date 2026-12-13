@@ -6,14 +6,16 @@
 //! uma vez, antes de qualquer `spawn`, com os arquivos já fechados (`ETXTBSY`).
 #![cfg(unix)]
 
-use nodus_core::history::{ExecResult, Manager, entry_from_update, to_line};
+use nodus_core::history::{Action, ExecResult, HistoryEntry, Manager, entry_from_update, to_line};
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::OnceLock;
 
-/// Grava a chamada e falha, para que um `pacman -Q` alcançado apareça também como erro do pacman.
-const FAKE: &str = "#!/bin/sh\necho \"$0 $*\" >> \"$FAKE_LOG\"\nexit 1\n";
+/// Grava a chamada e sai com 0, sem imprimir nada: se a CLI chegar a consultar o programa, a única
+/// marca é o log (e a recusa de `select_entry` sai com a mesma frase, então só o log distingue
+/// "recusou antes" de "recusou depois de consultar"). O teste de controle prova que o log funciona.
+const FAKE: &str = "#!/bin/sh\necho \"$0 $*\" >> \"$FAKE_LOG\"\nexit 0\n";
 
 struct Cenario {
     bin: PathBuf,
@@ -85,6 +87,23 @@ fn atualizacao(manager: Manager, nome: &str) -> String {
     ))
 }
 
+/// Uma instalação do pacman (v3), que o `history undo` desfaz consultando o `pacman -Q`.
+fn instalacao() -> String {
+    to_line(&HistoryEntry {
+        version: 3,
+        at_unix: 1_700_000_000,
+        command: vec!["sudo".into(), "pacman".into(), "-S".into(), "sl".into()],
+        requested: vec!["sl".into()],
+        installed: vec!["sl".into()],
+        still_missing: vec![],
+        result: ExecResult::Ok,
+        action: Action::Install,
+        undoes: None,
+        manager: Manager::Pacman,
+        dir: None,
+    })
+}
+
 fn confere_recusa(s: &Saida, n: u32) {
     assert!(!s.sucesso, "devia recusar: {}", s.stderr);
     let frase = format!(
@@ -109,8 +128,22 @@ fn atualizacao_do_flatpak_recusa_sem_chamar_o_flatpak() {
 #[test]
 fn a_recusa_usa_o_numero_da_entrada_pedida() {
     let linhas = [
+        instalacao(),
         atualizacao(Manager::Pacman, "bash"),
         atualizacao(Manager::Flatpak, "org.example.App"),
     ];
-    confere_recusa(&rodar("numero", &linhas, 2), 2);
+    confere_recusa(&rodar("numero", &linhas, 3), 3);
+}
+
+/// Controle: uma instalação do pacman CONSULTA o pacman (`-Q`). Prova que o log dos fakes grava, e
+/// por isso o log vazio dos outros testes diz alguma coisa.
+#[test]
+fn controle_a_instalacao_consulta_o_pacman_e_o_log_registra() {
+    let s = rodar("controle", &[instalacao()], 1);
+    assert!(
+        s.log.contains("pacman -Q"),
+        "log: {:?}\nstderr: {}",
+        s.log,
+        s.stderr
+    );
 }

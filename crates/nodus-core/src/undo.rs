@@ -825,8 +825,20 @@ mod tests {
 
     #[test]
     fn refuse_system_update_deixa_passar_o_que_nao_e_atualizacao_ou_nao_existe() {
-        let entradas = vec![instalacao(&["sl"]), remocao(1), adocao(".bashrc")];
-        for n in [0, 1, 2, 3, 4, u32::MAX] {
+        let entradas = vec![
+            instalacao(&["sl"]),
+            remocao(1),
+            adocao(".bashrc"),
+            ligacao(".zshrc"),
+            crate::history::entry_from_sync(
+                "/home/u/repo",
+                "1a2b3c4",
+                "5d6e7f8",
+                &v(&["git", "merge", "--ff-only"]),
+                1_700_000_400,
+            ),
+        ];
+        for n in [0, 1, 2, 3, 4, 5, 6, u32::MAX] {
             assert_eq!(refuse_system_update(&entradas, n), Ok(()), "n = {n}");
         }
         assert_eq!(refuse_system_update(&[], 1), Ok(()));
