@@ -2,6 +2,14 @@
 
 Mais recente no topo.
 
+### 2026-12-13 — Sessão 118, `history undo`: a simulação morta por sinal diz "encerrado por sinal" (#704)
+
+- **Sessão individual, sem plan mode (mesma receita da Sessão 117).** Saiu do `/backlog nodus` (item A; relatório do `pm` no scratchpad, não versionado). Quem usa: o dono, ao desfazer uma instalação; caso raro. Manutenção: **não aproxima um pagante** (sem "produto da vez" em `docs/`). Frase aprovada pelo dono (2026-12-13): "a simulação do pacman falhou (encerrado por sinal); nada foi removido".
+- **Mudança:** `undo.rs` usa `exit_description(capture.code)` no lugar do `map_or("sem código")`. Antes: "falhou (código sem código)".
+- **Rodada vermelha (`bb86d41`, só testes):** `undo::tests::simulacao_morta_por_sinal_diz_encerrado_por_sinal` caiu por asserção no passo Tests. `simulacao_com_codigo_diz_o_numero` é **caracterização, verde de primeira** (o ramo `Some` já dizia "código 1"). Verde com a implementação (`b1270ae`): `CI` e `CI Private Files` `success`.
+- **Não feito:** mutações, revisor e `security-auditor` (troca de texto de erro, fora do §4; os testes comparam a frase inteira). Os 2 testes da Sessão 117 que ainda dizem "interrompido" no nome seguem como estavam.
+- **Próximo:** o item C do backlog (P-27, `[ignored]` no `pacman -Qu`) pede etapa 0 de reprodução; não li o `query.c` do pacman.
+
 ### 2026-12-13 — Sessão 117, texto da falha por sinal: "encerrado por sinal" (#703)
 
 - **Sessão individual, sem plan mode (troca mecânica de texto já decidida).** Quem usa: o dono, na mensagem de falha de `git`, `pacman` e `flatpak` mortos por sinal. Manutenção: **não aproxima um pagante**.
