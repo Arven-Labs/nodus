@@ -364,3 +364,46 @@ fn com_home_symlink_adopt_e_link_recusam_fonte_em_pasta_de_segredo() {
         .collect();
     assert!(errados.is_empty(), "{errados:#?}");
 }
+
+/// P-29 (d), medido no #691: com `dotfiles_dir` inválido escrito à mão, os comandos que leem o
+/// config falham dizendo QUAL arquivo e QUAL valor (`lendo <config>` + `dotfiles_dir: "<valor>"` +
+/// o motivo), e não gravam nada. Caracterização: o código já fazia isso, então passa de primeira;
+/// a prova é a tabela de mutações. O texto vem de `DirError` (`nodus-core/src/dotfiles.rs`).
+#[test]
+fn dotfiles_dir_invalido_a_mao_diz_o_arquivo_o_valor_e_o_motivo() {
+    let casos = [
+        (
+            "~/dotfiles",
+            "a pasta-fonte precisa ser um caminho absoluto",
+        ),
+        ("/a/../b", "a pasta-fonte tem componente inválido"),
+    ];
+    let comandos: [(&[&str], &[&str]); 2] = [
+        (&["dotfiles"], &[]),
+        (&["dotfiles", "dir", "set"], &["/tmp"]),
+    ];
+    let mut errados: Vec<String> = Vec::new();
+    for (valor, motivo) in casos {
+        for (comando, args) in comandos {
+            let c = cenario("dir-invalido-a-mao");
+            let conteudo = format!("version = 1\ndotfiles_dir = {valor:?}\n");
+            escrever_config(&c, &conteudo);
+            let r = rodar_comando(&c, comando, args);
+            let esperado_arquivo = format!("lendo {}", arquivo_do_config(&c).display());
+            let esperado_valor = format!("`dotfiles_dir`: {valor:?}: {motivo}");
+            let intacto = config_texto(&c).as_deref() == Some(conteudo.as_str());
+            if r.sucesso
+                || !r.stderr.contains(&esperado_arquivo)
+                || !r.stderr.contains(&esperado_valor)
+                || !r.stdout.is_empty()
+                || !intacto
+            {
+                errados.push(format!(
+                    "{comando:?} com {valor:?}: sucesso={} intacto={intacto} stdout={:?} stderr={}",
+                    r.sucesso, r.stdout, r.stderr
+                ));
+            }
+        }
+    }
+    assert!(errados.is_empty(), "{errados:#?}");
+}
