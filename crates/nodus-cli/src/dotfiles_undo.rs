@@ -76,13 +76,20 @@ fn make_plan(request: &Request, kind: DotfileKind, path: &str, dir: &Path) -> Re
     validate_dir(request.raw_home, dir)
         .context("pasta-fonte inválida")
         .with_context(context)?;
-    // Se a pasta de segredo é um symlink, o `dir` canônico cai fora dela (P-29 a4). Sem a pasta-fonte
-    // (apagada) não há o que resolver: desfazer uma ligação só remove o symlink, e a camada léxica
-    // acima continua valendo. Outro erro ao resolver o `dir` falha fechado.
+    // O `dir` do histórico pode ser um atalho: o destino canônico dele é revalidado contra o HOME real
+    // (um atalho para `~/.ssh` comum) e contra o destino das pastas de segredo que são symlink
+    // (P-29 a4). Sem a pasta-fonte (apagada) não há o que resolver: desfazer uma ligação só remove o
+    // symlink, e a camada de texto acima continua valendo. Outro erro ao resolver o `dir` falha
+    // fechado.
     match fs::canonicalize(dir) {
-        Ok(resolved) => check_source_dir(request.home, &resolved)
-            .context("pasta-fonte inválida")
-            .with_context(context)?,
+        Ok(resolved) => {
+            validate_dir(request.home, &resolved)
+                .context("pasta-fonte inválida")
+                .with_context(context)?;
+            check_source_dir(request.home, &resolved)
+                .context("pasta-fonte inválida")
+                .with_context(context)?;
+        }
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
         Err(e) => {
             return Err(e)

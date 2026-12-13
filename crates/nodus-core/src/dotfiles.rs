@@ -194,11 +194,13 @@ pub fn validate_dir(home: &Path, dir: &Path) -> Result<(), DirError> {
     Ok(())
 }
 
-/// As pastas de segredo que moram num lugar fixo do HOME (as de `DENIED_FIRST` e `.config/gh`). O
-/// CLI as resolve (`canonicalize`) para achar o destino de uma que seja symlink (P-29 a4). Fora
-/// daqui ficam `.claude*` (prefixo) e `*_history` (só o nome do arquivo): não há pasta para resolver.
+/// Os caminhos de segredo de nome fixo no HOME: os de `DENIED_FIRST` (`.npmrc` é um arquivo; resolvê-lo
+/// é inofensivo), `.claude` e `.config/gh`. O CLI os resolve (`canonicalize`) para achar o destino de
+/// um que seja symlink (P-29 a4). Fora daqui ficam as variantes `.claude*` (só o prefixo, sem nome
+/// fixo para resolver) e `*_history` (arquivos): limite escrito no P-29.
 pub fn denied_dirs(home: &Path) -> Vec<PathBuf> {
     let mut dirs: Vec<PathBuf> = DENIED_FIRST.iter().map(|name| home.join(name)).collect();
+    dirs.push(home.join(".claude"));
     dirs.push(home.join(".config").join("gh"));
     dirs
 }
@@ -508,6 +510,7 @@ mod tests {
             "/home/u/.pki",
             "/home/u/.mozilla",
             "/home/u/.npmrc",
+            "/home/u/.claude",
             "/home/u/.config/gh",
         ]
         .iter()

@@ -701,8 +701,9 @@ fn dotfiles_source_dir() -> Result<std::path::PathBuf> {
 }
 
 /// A pasta-fonte de `adopt` e `link`: a do config, canônica, e fora do destino de uma pasta de
-/// segredo que seja symlink (P-29 a4). `snapshot`, `status` e `compare` só leem snapshots e usam
-/// `dotfiles_source_dir` direto.
+/// segredo que seja symlink (P-29 a4). `status` e `compare` só leem snapshots e usam
+/// `dotfiles_source_dir` direto; o `snapshot` também, mas **grava** `.nodus/snapshots/` na pasta-fonte
+/// sem checar a denylist (anterior ao a4, limite aberto no P-29).
 fn dotfiles_checked_source_dir(home: &std::path::Path) -> Result<std::path::PathBuf> {
     let dir = dotfiles_source_dir()?;
     dotfiles::check_source_dir(home, &dir)?;
