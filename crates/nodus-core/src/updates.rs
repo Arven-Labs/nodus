@@ -58,12 +58,18 @@ pub fn parse_pacman_updates(output: &str) -> Result<Vec<PacmanUpdate>, ParseErro
             fields.next(),
             fields.next(),
             fields.next(),
+            fields.next(),
         ) {
-            (Some(name), Some(old), Some("->"), Some(new), None) => updates.push(PacmanUpdate {
-                name: name.to_string(),
-                old_version: old.to_string(),
-                new_version: new.to_string(),
-            }),
+            (Some(name), Some(old), Some("->"), Some(new), None, None) => {
+                updates.push(PacmanUpdate {
+                    name: name.to_string(),
+                    old_version: old.to_string(),
+                    new_version: new.to_string(),
+                })
+            }
+            // `pacman -Qu` marca com `[ignored]` o pacote em `IgnorePkg` (medido, pacman 7.1.0). O
+            // `-Syu` não o atualiza e o `checkupdates` o filtra (`grep -v '\[.*\]'`): não é pendente.
+            (Some(_), Some(_), Some("->"), Some(_), Some("[ignored]"), None) => {}
             _ => return Err(invalid()),
         }
     }
