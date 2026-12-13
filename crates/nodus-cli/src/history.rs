@@ -107,7 +107,7 @@ fn write_line(
     bytes: &[u8],
     mut write: impl FnMut(&mut File, &[u8]) -> std::io::Result<usize>,
 ) -> std::io::Result<()> {
-    let before = file.metadata().map(|meta| meta.len()).ok();
+    let before: Option<u64> = None;
     let mut written = 0;
     let result = loop {
         if written == bytes.len() {
