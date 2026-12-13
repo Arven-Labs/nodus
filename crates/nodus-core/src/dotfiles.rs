@@ -153,7 +153,7 @@ pub const MAX_ADOPT_BYTES: u64 = 1 << 20;
 
 #[derive(Debug, Error, PartialEq, Eq)]
 pub enum DirError {
-    #[error("a pasta-fonte precisa ser um caminho absoluto")]
+    #[error("a pasta-fonte precisa ser absoluta")]
     Relative,
     #[error(
         "a pasta-fonte tem componente inválido (vazio, `.`, `..`, fora de UTF-8 ou caractere de controle)"
