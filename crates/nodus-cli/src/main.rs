@@ -856,10 +856,17 @@ fn updates(json: bool) -> Result<()> {
 fn updates_apply_command(json: bool) -> Result<()> {
     use std::io::IsTerminal;
     let updates = nodus_core::updates::collect_updates(&process::RealRunner)?;
+    let history_path = history_file()?;
+    let now_unix = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .context("o relógio do sistema está antes de 1970")?
+        .as_secs();
     let stdin = std::io::stdin();
     let request = updates_apply::Request {
         interactive: stdin.is_terminal(),
         json,
+        history_path: &history_path,
+        now_unix,
     };
     updates_apply::run(
         &updates,
@@ -867,10 +874,14 @@ fn updates_apply_command(json: bool) -> Result<()> {
         &mut stdin.lock(),
         &mut std::io::stdout(),
         |command| {
-            let (program, args) = command.split_first().context("comando vazio")?;
+            let Some((program, args)) = command.split_first() else {
+                return Err(nodus_core::runner::RunnerError::Spawn {
+                    program: String::new(),
+                    reason: "comando vazio".to_string(),
+                });
+            };
             let args: Vec<&str> = args.iter().map(String::as_str).collect();
-            process::run_interactive(program, &args)?;
-            Ok(())
+            process::run_interactive(program, &args)
         },
     )?;
     Ok(())

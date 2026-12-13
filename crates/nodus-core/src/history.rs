@@ -21,6 +21,12 @@ pub const DOTFILES_ENTRY_VERSION: u32 = 4;
 /// recusa a linha v5 (`UnsupportedVersion`).
 pub const SYNC_ENTRY_VERSION: u32 = 5;
 
+/// Versão das entradas de `updates apply` (ADR 0037, decisão 8): `action = update`, `manager`
+/// pacman ou flatpak, `requested` com os nomes do plano de antes e `installed` e `still_missing`
+/// vazios (o nodus não confere o que o `-Syu` instalou de fato). Um nodus antigo recusa a linha v6
+/// (`UnsupportedVersion`).
+pub const UPDATE_ENTRY_VERSION: u32 = 6;
+
 /// O que a entrada registra.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -35,6 +41,9 @@ pub enum Action {
     Link,
     /// `repos sync`: um repositório avançou com `merge --ff-only` (v5, ADR 0034). Sem desfazer.
     Sync,
+    /// `updates apply`: um passo de atualização do sistema (`sudo pacman -Syu` ou `flatpak update`)
+    /// que rodou, com sucesso ou não (v6, ADR 0037). Sem desfazer.
+    Update,
 }
 
 /// Qual gerenciador a entrada registra. Define a regra de validação dos nomes (pacote do pacman ou
@@ -112,7 +121,9 @@ struct RawEntry {
 pub enum HistoryError {
     #[error("linha de histórico inválida: {0}")]
     Invalid(String),
-    #[error("versão {0} do histórico não é suportada (esta versão lê da 1 à {SYNC_ENTRY_VERSION})")]
+    #[error(
+        "versão {0} do histórico não é suportada (esta versão lê da 1 à {UPDATE_ENTRY_VERSION})"
+    )]
     UnsupportedVersion(u32),
     #[error("nome de pacote inválido no histórico: {0:?}")]
     InvalidPackageName(String),
@@ -236,6 +247,57 @@ pub fn entry_from_sync(
     }
 }
 
+/// Máximo de nomes que uma entrada v6 guarda em `requested`. Um `-Syu` completo lista centenas de
+/// pacotes (1 a 20 KB por entrada, contra ~200 bytes das outras ações) e o histórico para de abrir
+/// acima de 8 MiB; o texto da CLI diz quantos ficaram de fora.
+pub const MAX_UPDATE_NAMES: usize = 50;
+
+/// Dos nomes do plano de um passo de `updates apply`, os que a v6 pode guardar: os que a leitura
+/// estrita aceitaria para o `manager` (uma linha recusada deixaria o histórico inteiro ilegível), na
+/// ordem do plano, até `MAX_UPDATE_NAMES`. Devolve também quantos ficaram de fora. `manager` que não
+/// é pacman nem Flatpak não guarda nome nenhum.
+pub fn update_names_for_history(manager: Manager, names: &[String]) -> (Vec<String>, usize) {
+    let is_valid: fn(&str) -> bool = match manager {
+        Manager::Pacman => is_valid_pacman_name,
+        Manager::Flatpak => is_valid_flatpak_id,
+        Manager::Dotfiles | Manager::Repos => |_| false,
+    };
+    let kept: Vec<String> = names
+        .iter()
+        .filter(|name| is_valid(name))
+        .take(MAX_UPDATE_NAMES)
+        .cloned()
+        .collect();
+    let omitted = names.len() - kept.len();
+    (kept, omitted)
+}
+
+/// Entrada de um passo de `updates apply` (v6, ADR 0037): o plano de antes e como o comando
+/// terminou. Grava depois de o comando rodar, com sucesso ou não; `installed` e `still_missing`
+/// ficam vazios porque o nodus não confere o que o `-Syu` instalou (o `[Y/n]` do pacman é a lista
+/// autoritativa).
+pub fn entry_from_update(
+    manager: Manager,
+    planned: &[String],
+    command: &[String],
+    result: ExecResult,
+    at_unix: u64,
+) -> HistoryEntry {
+    HistoryEntry {
+        version: UPDATE_ENTRY_VERSION,
+        at_unix,
+        command: command.to_vec(),
+        requested: planned.to_vec(),
+        installed: vec![],
+        still_missing: vec![],
+        result,
+        action: Action::Update,
+        undoes: None,
+        manager,
+        dir: None,
+    }
+}
+
 /// Commit em hexadecimal, de 4 a 64 dígitos (SHA-1 e SHA-256, curto ou inteiro): vai para a tela e
 /// para um comando que o usuário pode colar, então nada de escape de terminal nem de opção do git.
 fn is_valid_commit(commit: &str) -> bool {
@@ -351,6 +413,16 @@ pub fn parse_line(line: &str) -> Result<HistoryEntry, HistoryError> {
                 "a versão 5 só tem `sync` (sem `undoes`), com `manager` repos e `dir`",
             ));
         }
+        (6, Some(Action::Update), None, Some(manager), None)
+            if matches!(manager, Manager::Pacman | Manager::Flatpak) =>
+        {
+            (Action::Update, None, manager, None)
+        }
+        (6, ..) => {
+            return Err(invalid(
+                "a versão 6 só tem `update` (sem `undoes` nem `dir`), com `manager` pacman ou flatpak",
+            ));
+        }
         (version, ..) => return Err(HistoryError::UnsupportedVersion(version)),
     };
     let entry = HistoryEntry {
@@ -395,6 +467,16 @@ pub fn parse_line(line: &str) -> Result<HistoryEntry, HistoryError> {
     {
         return Err(invalid(
             "`sync` registra o commit de antes em `requested` e o de depois em `installed`, sem `still_missing` e com resultado ok",
+        ));
+    }
+    if entry.action == Action::Update
+        && (entry.requested.is_empty()
+            || entry.requested.len() > MAX_UPDATE_NAMES
+            || !entry.installed.is_empty()
+            || !entry.still_missing.is_empty())
+    {
+        return Err(invalid(
+            "`update` registra o plano em `requested` (de 1 a 50 nomes), sem `installed` nem `still_missing`",
         ));
     }
     // Os nomes vão para a tela: nada de escape de terminal nem de opção do gerenciador.
@@ -816,8 +898,8 @@ mod tests {
 
     #[test]
     fn recusa_versao_diferente() {
-        // A 5 passou a existir (`repos sync`, ADR 0034).
-        for ruim in [0, 6, 99] {
+        // A 5 passou a existir (`repos sync`, ADR 0034) e a 6 também (`updates apply`, ADR 0037).
+        for ruim in [0, 7, 99] {
             let linha =
                 linha_valida().replacen(r#""version":3"#, &format!(r#""version":{ruim}"#), 1);
             assert_eq!(
@@ -1500,5 +1582,196 @@ mod tests {
             let linha = LINHA_V5.replacen("1a2b3c4", commit, 1);
             assert!(parse_line(&linha).is_ok(), "{commit}");
         }
+    }
+
+    // ---- v6: `updates apply` (ADR 0037, decisão 8) ----
+
+    fn atualizacao_pacman() -> HistoryEntry {
+        entry_from_update(
+            Manager::Pacman,
+            &v(&["bash", "linux"]),
+            &v(&["sudo", "pacman", "-Syu"]),
+            ExecResult::Ok,
+            1_700_000_300,
+        )
+    }
+
+    const LINHA_V6: &str = r#"{"version":6,"at_unix":1700000300,"command":["sudo","pacman","-Syu"],"requested":["bash","linux"],"installed":[],"still_missing":[],"result":{"status":"ok"},"action":"update","manager":"pacman"}"#;
+
+    #[test]
+    fn linha_de_update_tem_o_formato_do_contrato() {
+        assert_eq!(to_line(&atualizacao_pacman()), LINHA_V6);
+    }
+
+    #[test]
+    fn ida_e_volta_de_update_no_pacman() {
+        let e = atualizacao_pacman();
+        assert_eq!(e.version, 6);
+        assert_eq!(e.action, Action::Update);
+        assert_eq!(e.manager, Manager::Pacman);
+        assert_eq!(parse_line(LINHA_V6).unwrap(), e);
+        assert_eq!(parse_line(&to_line(&e)).unwrap(), e);
+    }
+
+    #[test]
+    fn ida_e_volta_de_update_no_flatpak_que_falhou() {
+        let e = entry_from_update(
+            Manager::Flatpak,
+            &v(&["org.example.App"]),
+            &v(&["flatpak", "update"]),
+            ExecResult::Failed { code: Some(1) },
+            1_700_000_400,
+        );
+        assert_eq!(e.version, 6);
+        assert_eq!(e.action, Action::Update);
+        assert_eq!(e.manager, Manager::Flatpak);
+        assert_eq!(e.requested, v(&["org.example.App"]));
+        assert!(e.installed.is_empty() && e.still_missing.is_empty());
+        assert_eq!(e.result, ExecResult::Failed { code: Some(1) });
+        assert_eq!(parse_line(&to_line(&e)).unwrap(), e);
+    }
+
+    #[test]
+    fn recusa_update_com_campo_fora_do_contrato() {
+        // Premissa: a linha base é aceita; sem isto a recusa passaria sobre qualquer esqueleto.
+        assert!(
+            parse_line(LINHA_V6).is_ok(),
+            "a linha base devia ser aceita"
+        );
+        let casos = [
+            // outro gerenciador, `undoes`, `dir`
+            (r#""manager":"pacman""#, r#""manager":"dotfiles""#),
+            (r#""manager":"pacman""#, r#""manager":"repos""#),
+            (r#""action":"update""#, r#""action":"update","undoes":1"#),
+            (
+                r#""manager":"pacman""#,
+                r#""manager":"pacman","dir":"/home/u/dotfiles""#,
+            ),
+            // o nodus não confere o resultado: `installed` e `still_missing` ficam vazios
+            (r#""installed":[]"#, r#""installed":["bash"]"#),
+            (r#""still_missing":[]"#, r#""still_missing":["bash"]"#),
+            // sem plano não há passo
+            (r#""requested":["bash","linux"]"#, r#""requested":[]"#),
+            // nomes: opção do pacman, escape de terminal, inválido
+            (
+                r#""requested":["bash","linux"]"#,
+                r#""requested":["--noconfirm"]"#,
+            ),
+            (
+                r#""requested":["bash","linux"]"#,
+                r#""requested":["ba\u001b[31msh"]"#,
+            ),
+        ];
+        for (de, para) in casos {
+            let linha = LINHA_V6.replacen(de, para, 1);
+            assert_ne!(linha, LINHA_V6, "o caso não mudou nada: {de}");
+            assert!(parse_line(&linha).is_err(), "devia recusar: {linha}");
+        }
+    }
+
+    #[test]
+    fn update_com_manager_repos_e_nomes_que_a_regra_dos_repos_aceitaria_so_cai_na_guarda_da_v6() {
+        // `abcd` é um commit válido para `repos`: aqui só a guarda `Pacman | Flatpak` recusa.
+        let linha = LINHA_V6
+            .replacen(r#""manager":"pacman""#, r#""manager":"repos""#, 1)
+            .replacen(r#"["bash","linux"]"#, r#"["abcd"]"#, 1);
+        assert_ne!(linha, LINHA_V6, "o caso mudou");
+        assert!(
+            linha.contains(r#""manager":"repos""#) && !linha.contains("bash"),
+            "as duas trocas aconteceram: {linha}"
+        );
+        let erro = parse_line(&linha).unwrap_err().to_string();
+        assert!(erro.contains("a versão 6 só tem `update`"), "{erro}");
+    }
+
+    #[test]
+    fn update_aceita_resultado_de_falha_com_e_sem_codigo() {
+        for resultado in [
+            r#"{"status":"failed","code":1}"#,
+            r#"{"status":"failed","code":null}"#,
+        ] {
+            let linha = LINHA_V6.replacen(r#"{"status":"ok"}"#, resultado, 1);
+            assert!(parse_line(&linha).is_ok(), "{linha}");
+        }
+    }
+
+    #[test]
+    fn recusa_update_fora_da_v6_e_a_v6_so_aceita_update() {
+        assert!(
+            parse_line(LINHA_V6).is_ok(),
+            "a linha base devia ser aceita"
+        );
+        for versao in [2, 3, 4, 5] {
+            let linha = LINHA_V6.replacen(r#""version":6"#, &format!(r#""version":{versao}"#), 1);
+            assert!(parse_line(&linha).is_err(), "v{versao}: {linha}");
+        }
+        for acao in ["install", "remove", "adopt", "link", "sync"] {
+            let linha =
+                LINHA_V6.replacen(r#""action":"update""#, &format!(r#""action":"{acao}""#), 1);
+            assert!(parse_line(&linha).is_err(), "{acao}: {linha}");
+        }
+    }
+
+    #[test]
+    fn a_mensagem_de_versao_nao_suportada_diz_que_le_ate_a_6() {
+        let linha = LINHA_V6.replacen(r#""version":6"#, r#""version":7"#, 1);
+        let erro = parse_line(&linha).unwrap_err().to_string();
+        assert!(erro.contains("da 1 à 6"), "{erro}");
+    }
+
+    fn nomes_pkg(n: usize) -> Vec<String> {
+        (0..n).map(|i| format!("pkg{i}")).collect()
+    }
+
+    fn linha_com(nomes: &[String]) -> String {
+        let lista = serde_json::to_string(nomes).unwrap();
+        LINHA_V6.replacen(r#"["bash","linux"]"#, &lista, 1)
+    }
+
+    #[test]
+    fn a_v6_aceita_50_nomes_e_recusa_51() {
+        assert_ne!(linha_com(&nomes_pkg(50)), LINHA_V6, "o caso não mudou nada");
+        assert!(parse_line(&linha_com(&nomes_pkg(1))).is_ok());
+        assert!(parse_line(&linha_com(&nomes_pkg(50))).is_ok());
+        assert!(parse_line(&linha_com(&nomes_pkg(51))).is_err());
+    }
+
+    #[test]
+    fn nomes_do_historico_guardam_so_os_validos_na_ordem_ate_o_limite() {
+        let plano = v(&["bash", "Foo", "linux", "café", "lib32-glibc"]);
+        let (guardados, fora) = update_names_for_history(Manager::Pacman, &plano);
+        assert_eq!(guardados, v(&["bash", "linux", "lib32-glibc"]));
+        assert_eq!(fora, 2);
+        // Limite exato: 50 cabem sem sobra, 51 deixam 1 de fora (o último).
+        let (guardados, fora) = update_names_for_history(Manager::Pacman, &nomes_pkg(50));
+        assert_eq!((guardados.len(), fora), (50, 0));
+        let (guardados, fora) = update_names_for_history(Manager::Pacman, &nomes_pkg(51));
+        assert_eq!((guardados.len(), fora), (50, 1));
+        assert_eq!(guardados.last().map(String::as_str), Some("pkg49"));
+        // Os inválidos não gastam vaga: 10 inválidos antes de 50 válidos ainda guardam os 50.
+        let mut misto = v(&["A"; 10]);
+        misto.extend(nomes_pkg(50));
+        let (guardados, fora) = update_names_for_history(Manager::Pacman, &misto);
+        assert_eq!((guardados.len(), fora), (50, 10));
+    }
+
+    #[test]
+    fn nomes_do_historico_no_flatpak_usam_a_regra_do_id_e_o_resto_nao_guarda_nada() {
+        let plano = v(&[
+            "org.exemplo.App",
+            "--system",
+            "sem espaço",
+            "com.exemplo.Outro",
+        ]);
+        let (guardados, fora) = update_names_for_history(Manager::Flatpak, &plano);
+        assert_eq!(guardados, v(&["org.exemplo.App", "com.exemplo.Outro"]));
+        assert_eq!(fora, 2);
+        for manager in [Manager::Dotfiles, Manager::Repos] {
+            assert_eq!(
+                update_names_for_history(manager, &v(&["bash"])),
+                (vec![], 1)
+            );
+        }
+        assert_eq!(update_names_for_history(Manager::Pacman, &[]), (vec![], 0));
     }
 }

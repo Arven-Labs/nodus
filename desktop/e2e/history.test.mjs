@@ -110,6 +110,91 @@ test("o avanço de repositório (`repos sync`) aparece com os dois commits, o re
   await close();
 });
 
+test("a atualização do sistema (`updates apply`, v6) aparece com o plano, o resultado e o comando, e sem botão de desfazer", async () => {
+  const dados = historyFixture();
+  dados.push(
+    {
+      version: 6,
+      at_unix: 1700000300,
+      command: ["sudo", "pacman", "-Syu"],
+      requested: ["bash", "linux"],
+      installed: [],
+      still_missing: [],
+      result: { status: "ok" },
+      action: "update",
+      manager: "pacman",
+    },
+    {
+      version: 6,
+      at_unix: 1700000400,
+      command: ["flatpak", "update"],
+      requested: ["org.exemplo.App"],
+      installed: [],
+      still_missing: [],
+      result: { status: "failed", code: 1 },
+      action: "update",
+      manager: "flatpak",
+    },
+  );
+  const { page, errors, close } = await openApp(browser, app, { handlers: handlers(JSON.stringify(dados)) });
+  await abrirAba(page);
+  await page.getByTestId("history-list").waitFor();
+  const itens = page.getByTestId("history-entry");
+  assert.equal(await itens.count(), 7);
+  // Premissa: a lista tem botão de desfazer onde a CLI desfaz (a instalação Flatpak #2; a #1 já foi desfeita pela #3), senão a
+  // ausência abaixo não prova nada.
+  assert.equal(await itens.nth(5).getByTestId("history-desfazer").count(), 1, "premissa: a instalação #2 tem o botão");
+  const flatpak = await itens.nth(0).innerText();
+  assert.match(flatpak, /#7\b/);
+  assert.match(flatpak, /atualização do sistema/i);
+  assert.match(flatpak, /falhou \(código 1\)/);
+  assert.match(flatpak, /org\.exemplo\.App/);
+  assert.match(flatpak, /flatpak update/);
+  const pacman = await itens.nth(1).innerText();
+  assert.match(pacman, /#6\b/);
+  assert.match(pacman, /atualização do sistema/i);
+  assert.match(pacman, /bash, linux/);
+  assert.match(pacman, /sudo pacman -Syu/);
+  for (const texto of [flatpak, pacman]) {
+    assert.doesNotMatch(texto, /pasta-fonte|repositório/i, "não é dotfile nem repositório");
+  }
+  assert.equal(await itens.nth(0).getByTestId("history-desfazer").count(), 0, "sem desfazer");
+  assert.equal(await itens.nth(1).getByTestId("history-desfazer").count(), 0, "sem desfazer");
+  assert.match(pacman, /plano \(nomes registrados, até 50\): bash, linux/);
+  assert.doesNotMatch(pacman, /pode haver mais/, "2 nomes não chegam ao teto");
+  // As duas notas: a dos pacotes pedidos (a fixture tem instalações) e a do plano da atualização.
+  assert.match(await page.getByTestId("history-nota").innerText(), /só os pacotes pedidos/i);
+  assert.match(await page.getByTestId("history-nota-update").innerText(), /registra o plano de antes \(até 50 nomes\), não o que o pacman instalou/);
+  assert.deepEqual(errors, []);
+  await close();
+});
+
+test("histórico só de atualização: a nota do plano aparece e a dos pacotes pedidos não; no teto o plano diz que pode haver mais", async () => {
+  const nomes = (n) => Array.from({ length: n }, (_, i) => `pkg${i}`);
+  const update = (requested) => ({
+    version: 6,
+    at_unix: 1700000300,
+    command: ["sudo", "pacman", "-Syu"],
+    requested,
+    installed: [],
+    still_missing: [],
+    result: { status: "ok" },
+    action: "update",
+    manager: "pacman",
+  });
+  const { page, errors, close } = await openApp(browser, app, { handlers: handlers(JSON.stringify([update(nomes(50)), update(nomes(49))])) });
+  await abrirAba(page);
+  await page.getByTestId("history-list").waitFor();
+  const itens = page.getByTestId("history-entry");
+  assert.equal(await itens.count(), 2);
+  assert.equal(await page.getByTestId("history-nota").count(), 0, "o plano de uma atualização não é 'pedido'");
+  assert.equal(await page.getByTestId("history-nota-update").count(), 1);
+  assert.match(await itens.nth(1).innerText(), /pkg49 \(pode haver mais\)/, "#1 tem 50 nomes");
+  assert.doesNotMatch(await itens.nth(0).innerText(), /pode haver mais/, "#2 tem 49 nomes");
+  assert.deepEqual(errors, []);
+  await close();
+});
+
 test("resultado: ok, falhou com código e falhou sem código", async () => {
   const { page, close } = await openApp(browser, app, { handlers: handlers() });
   await abrirAba(page);

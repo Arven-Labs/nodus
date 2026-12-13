@@ -5,7 +5,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { canUndo, formatUtc, hasPackageEntry, parseHistory } from "../src/lib/history.ts";
+import { canUndo, formatUtc, hasPackageEntry, hasUpdateEntry, MAX_UPDATE_NAMES, parseHistory } from "../src/lib/history.ts";
 
 const fixture = () => JSON.parse(readFileSync(new URL("./fixtures/history.json", import.meta.url), "utf8"));
 const parse = (value) => parseHistory(typeof value === "string" ? value : JSON.stringify(value));
@@ -162,6 +162,76 @@ test("canUndo: o avanço de repositório nunca tem o botão (a CLI recusa: não 
   const entries = parse([syncJson()]);
   assert.equal(canUndo(entries, 1), false);
   assert.equal(canUndo(parse([syncJson({ result: { status: "failed", code: 1 } })]), 1), false);
+});
+
+// `updates apply` (ADR 0037, v6): `action = update`, `manager` pacman ou flatpak, `requested` o plano de antes, sem `dir` nem `undoes`.
+const updateJson = (over = {}) => ({
+  version: 6,
+  at_unix: 1700000300,
+  command: ["sudo", "pacman", "-Syu"],
+  requested: ["bash", "linux"],
+  installed: [],
+  still_missing: [],
+  result: { status: "ok" },
+  action: "update",
+  manager: "pacman",
+  ...over,
+});
+
+test("linha v6 de `updates apply`: ação, gerenciador e plano são lidos", () => {
+  const data = fixture();
+  data.push(updateJson());
+  const e = parse(data)[5];
+  assert.equal(e.action, "update");
+  assert.equal(e.manager, "pacman");
+  assert.equal(e.version, 6);
+  assert.deepEqual(e.requested, ["bash", "linux"]);
+  assert.deepEqual(e.installed, []);
+  assert.equal(e.dir, null);
+  assert.equal(e.undoes, null);
+  const flatpak = parse([updateJson({ manager: "flatpak", command: ["flatpak", "update"], requested: ["org.example.App"] })])[0];
+  assert.equal(flatpak.manager, "flatpak");
+  assert.equal(parse([updateJson({ result: { status: "failed", code: 1 } })])[0].result.code, 1);
+});
+
+test("`update` isolado não vira permissivo: variações do valor continuam erro de `action`", () => {
+  for (const valor of ["updates", "UPDATE", "upgrade", "Update"]) {
+    const data = fixture();
+    data.push(updateJson({ action: valor }));
+    assert.throws(() => parse(data), (e) => e.name === "HistoryError" && e.message.includes("action"), `action=${valor}`);
+  }
+});
+
+test("canUndo: a atualização do sistema nunca tem o botão (pacman nem Flatpak; ok ou falha)", () => {
+  assert.equal(parse([updateJson()]).length, 1, "premissa: a linha v6 é aceita");
+  for (const over of [
+    {},
+    { result: { status: "failed", code: 1 } },
+    { manager: "flatpak", command: ["flatpak", "update"], requested: ["org.example.App"] },
+  ]) {
+    assert.equal(canUndo(parse([updateJson(over)]), 1), false, JSON.stringify(over));
+  }
+});
+
+test("hasPackageEntry ignora a atualização (o plano não é 'pedido'); hasUpdateEntry a acha em qualquer posição", () => {
+  // O teto vive no núcleo Rust; a GUI repete o valor. Lê o `.rs` para não divergirem.
+  const rust = readFileSync(new URL("../../crates/nodus-core/src/history.rs", import.meta.url), "utf8");
+  const teto = /pub const MAX_UPDATE_NAMES: usize = (\d+);/.exec(rust);
+  assert.notEqual(teto, null, "a constante do núcleo existe com esse formato");
+  assert.equal(MAX_UPDATE_NAMES, Number(teto[1]), "o mesmo teto do núcleo (`MAX_UPDATE_NAMES`)");
+  assert.equal(hasPackageEntry(parse([updateJson()])), false);
+  assert.equal(hasPackageEntry(parse([updateJson({ manager: "flatpak" })])), false);
+  assert.equal(hasUpdateEntry(parse([updateJson()])), true);
+  const instalacao = JSON.parse(JSON.stringify(fixture()[0]));
+  assert.equal(hasPackageEntry(parse([updateJson(), instalacao])), true, "com instalação junto a nota de pedidos vale");
+  assert.equal(hasUpdateEntry(parse([instalacao, updateJson(), instalacao])), true);
+  assert.equal(hasUpdateEntry(parse([instalacao])), false);
+});
+
+test("canUndo: a atualização não afeta o botão das outras entradas", () => {
+  const entries = parse([JSON.parse(JSON.stringify(fixture()[0])), updateJson()]);
+  assert.equal(canUndo(entries, 1), true);
+  assert.equal(canUndo(entries, 2), false);
 });
 
 test("canUndo: o avanço não afeta o botão das outras entradas", () => {

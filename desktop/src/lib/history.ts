@@ -7,7 +7,7 @@
 
 import { array, count, field, nullableText, object, ParseError, text } from "./parse.ts";
 
-export type HistoryAction = "install" | "remove" | "adopt" | "link" | "sync";
+export type HistoryAction = "install" | "remove" | "adopt" | "link" | "sync" | "update";
 export type HistoryManager = "pacman" | "flatpak" | "dotfiles" | "repos";
 export type HistoryResult = { status: "ok" } | { status: "failed"; code: number | null };
 
@@ -43,8 +43,10 @@ export function parseHistory(jsonText: string): HistoryEntry[] {
 }
 
 function action(value: unknown, at: string): HistoryAction {
-  if (value === "install" || value === "remove" || value === "adopt" || value === "link" || value === "sync") return value;
-  throw new HistoryError(`campo \`${at}action\`: esperava "install", "remove", "adopt", "link" ou "sync"`);
+  if (value === "install" || value === "remove" || value === "adopt" || value === "link" || value === "sync" || value === "update") {
+    return value;
+  }
+  throw new HistoryError(`campo \`${at}action\`: esperava "install", "remove", "adopt", "link", "sync" ou "update"`);
 }
 
 function manager(value: unknown, at: string): HistoryManager {
@@ -114,12 +116,21 @@ export function canUndo(entries: HistoryEntry[], n: number): boolean {
 }
 
 /**
- * Há ao menos uma entrada de pacote (pacman ou flatpak)? A nota "só os pacotes pedidos são registrados" só vale então; a mesma
- * regra da CLI (`render_history`, PR #284). Conta pelo `manager`, em qualquer posição (o desfazer de pacote também é de pacote).
+ * Há ao menos uma entrada de pacote (pacman ou flatpak) que não seja `update`? A nota "só os pacotes pedidos são registrados"
+ * só vale então; a mesma regra da CLI (`render_history`, PR #284). Conta pelo `manager`, em qualquer posição (o desfazer de
+ * pacote também é de pacote). A atualização do sistema tem nota própria (`hasUpdateEntry`): o plano dela não é "pedido".
  */
 export function hasPackageEntry(entries: HistoryEntry[]): boolean {
-  return entries.some((entry) => entry.manager === "pacman" || entry.manager === "flatpak");
+  return entries.some((entry) => (entry.manager === "pacman" || entry.manager === "flatpak") && entry.action !== "update");
 }
+
+/** Há ao menos uma entrada de atualização do sistema (`updates apply`)? Então a nota do plano aparece. */
+export function hasUpdateEntry(entries: HistoryEntry[]): boolean {
+  return entries.some((entry) => entry.action === "update");
+}
+
+/** Máximo de nomes que uma entrada `update` guarda (`MAX_UPDATE_NAMES` em `crates/nodus-core/src/history.rs`). */
+export const MAX_UPDATE_NAMES = 50;
 
 /** `2023-11-14 22:13:20 UTC`: a mesma forma do `nodusctl history`, sem fuso local. */
 export function formatUtc(atUnix: number): string {

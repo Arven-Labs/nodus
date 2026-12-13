@@ -349,6 +349,24 @@ pub fn render_history(entries: &[HistoryEntry]) -> String {
                     entry.installed.join(", ")
                 );
             }
+            (Action::Update, _) => {
+                let manager = match entry.manager {
+                    Manager::Flatpak => "flatpak",
+                    _ => "pacman",
+                };
+                // Com o teto de nomes atingido, o plano pode ter sido cortado.
+                let mais = if entry.requested.len() >= nodus_core::history::MAX_UPDATE_NAMES {
+                    "  (pode haver mais)"
+                } else {
+                    ""
+                };
+                let _ = writeln!(
+                    out,
+                    "[{n}] {when}  {result}  atualização do sistema ({manager})  plano (nomes registrados, até {}): {}{mais}  (sem desfazer)",
+                    nodus_core::history::MAX_UPDATE_NAMES,
+                    entry.requested.join(", ")
+                );
+            }
             _ => {
                 let manager = match entry.manager {
                     Manager::Pacman => "",
@@ -369,19 +387,28 @@ pub fn render_history(entries: &[HistoryEntry]) -> String {
             }
         }
     }
-    // A nota fala de pacotes: só faz sentido se alguma entrada é de pacote. O desfazer de pacote
-    // também conta, pelo `manager` dele.
-    if entries
-        .iter()
-        .any(|entry| matches!(entry.manager, Manager::Pacman | Manager::Flatpak))
-    {
+    // A nota fala de pacotes pedidos: só faz sentido se alguma entrada é de pacote que não seja
+    // atualização (o plano de um `update` não é "pedido"). O desfazer de pacote também conta, pelo
+    // `manager` dele.
+    if entries.iter().any(|entry| {
+        matches!(entry.manager, Manager::Pacman | Manager::Flatpak)
+            && entry.action != Action::Update
+    }) {
         out.push_str(HISTORY_NOTE);
+    }
+    if entries.iter().any(|entry| entry.action == Action::Update) {
+        out.push_str(UPDATE_NOTE);
     }
     out
 }
 
 /// O histórico guarda a intenção, não o efeito (ADR 0011, item 8).
 const HISTORY_NOTE: &str = "Nota: só os pacotes pedidos são registrados; dependências instaladas ou removidas junto não aparecem aqui.\n";
+
+/// O `updates apply` guarda o plano de antes, cortado em `MAX_UPDATE_NAMES` nomes e sem o que a
+/// regra de nomes recusa; não confere o que o pacman instalou (ADR 0037, emenda de 2026-12-13).
+const UPDATE_NOTE: &str =
+    "Nota: a atualização registra o plano de antes (até 50 nomes), não o que o pacman instalou.\n";
 
 /// Aviso do `--skip-flatpak`: os apps que o preset lista e que esta execução não vai instalar.
 /// Vazio se não havia nenhum.
@@ -1692,6 +1719,93 @@ Informe a pasta: `nodusctl workspace <pasta>` ou a variável NODUS_WORKSPACE.\n"
         );
         // Não usa o formato de pacotes.
         assert!(!saida.contains("pedidos 1, instalados"), "{saida}");
+    }
+
+    #[test]
+    fn historico_mostra_a_atualizacao_do_sistema_com_o_plano_e_sem_desfazer() {
+        let comando = ["sudo", "pacman", "-Syu"].map(String::from);
+        let ok = nodus_core::history::entry_from_update(
+            Manager::Pacman,
+            &["bash".to_string(), "linux".to_string()],
+            &comando,
+            ExecResult::Ok,
+            1_700_000_000,
+        );
+        let falhou = nodus_core::history::entry_from_update(
+            Manager::Flatpak,
+            &["org.example.App".to_string()],
+            &["flatpak".to_string(), "update".to_string()],
+            ExecResult::Failed { code: Some(1) },
+            1_700_000_100,
+        );
+        let saida = render_history(&[ok, falhou]);
+        assert!(
+            saida.contains(
+                "[1] 2023-11-14T22:13:20Z  ok  atualização do sistema (pacman)  plano (nomes registrados, até 50): bash, linux  (sem desfazer)\n"
+            ),
+            "{saida}"
+        );
+        assert!(
+            saida.contains(
+                "[2] 2023-11-14T22:15:00Z  falhou (código 1)  atualização do sistema (flatpak)  plano (nomes registrados, até 50): org.example.App  (sem desfazer)\n"
+            ),
+            "{saida}"
+        );
+        // As linhas das entradas não usam o formato de instalação ("pedidos N, instalados N, ...");
+        // a nota de pacotes também fala de "pedidos", por isso só olho as linhas `[n]`.
+        let linhas: Vec<&str> = saida.lines().filter(|l| l.starts_with('[')).collect();
+        assert_eq!(linhas.len(), 2, "{saida}");
+        assert!(linhas.iter().all(|l| !l.contains("pedidos")), "{saida}");
+        assert!(
+            linhas.iter().all(|l| !l.contains("pode haver mais")),
+            "{saida}"
+        );
+    }
+
+    #[test]
+    fn historico_so_de_atualizacao_traz_a_nota_do_plano_e_nao_a_dos_pacotes_pedidos() {
+        const NOTA_UPDATE: &str = "Nota: a atualização registra o plano de antes (até 50 nomes), não o que o pacman instalou.\n";
+        let atualizacao = nodus_core::history::entry_from_update(
+            Manager::Pacman,
+            &["bash".to_string()],
+            &["sudo".to_string()],
+            ExecResult::Ok,
+            1_700_000_000,
+        );
+        let so_update = render_history(std::slice::from_ref(&atualizacao));
+        assert!(so_update.ends_with(NOTA_UPDATE), "{so_update}");
+        assert_eq!(so_update.matches("Nota:").count(), 1, "{so_update}");
+        // Com uma instalação junto, as duas notas, cada uma uma vez.
+        let instalacao = execucao(1_700_000_000, &["sl"], &["sl"], &[], ExecResult::Ok);
+        let misto = render_history(&[instalacao, atualizacao]);
+        assert!(misto.contains(HISTORY_NOTE), "{misto}");
+        assert!(misto.ends_with(NOTA_UPDATE), "{misto}");
+        assert_eq!(misto.matches("Nota:").count(), 2, "{misto}");
+    }
+
+    #[test]
+    fn historico_diz_que_pode_haver_mais_so_quando_o_plano_chegou_ao_teto() {
+        let com = |n: usize| {
+            let nomes: Vec<String> = (0..n).map(|i| format!("pkg{i}")).collect();
+            let entrada = nodus_core::history::entry_from_update(
+                Manager::Pacman,
+                &nomes,
+                &["sudo".to_string()],
+                ExecResult::Ok,
+                1_700_000_000,
+            );
+            render_history(&[entrada])
+        };
+        assert!(
+            com(50).contains("pkg49  (pode haver mais)  (sem desfazer)"),
+            "{}",
+            com(50)
+        );
+        let quarenta_e_nove = com(49);
+        assert!(
+            !quarenta_e_nove.contains("pode haver mais"),
+            "{quarenta_e_nove}"
+        );
     }
 
     #[test]
