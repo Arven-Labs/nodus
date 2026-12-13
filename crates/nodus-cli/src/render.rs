@@ -1735,8 +1735,11 @@ Informe a pasta: `nodusctl workspace <pasta>` ou a variável NODUS_WORKSPACE.\n"
             ),
             "{saida}"
         );
-        // Não usa o formato de instalação ("pedidos N, instalados N, ...").
-        assert!(!saida.contains("pedidos"), "{saida}");
+        // As linhas das entradas não usam o formato de instalação ("pedidos N, instalados N, ...");
+        // a nota ao fim também fala de "pedidos", por isso só olho as linhas `[n]`.
+        let linhas: Vec<&str> = saida.lines().filter(|l| l.starts_with('[')).collect();
+        assert_eq!(linhas.len(), 2, "{saida}");
+        assert!(linhas.iter().all(|l| !l.contains("pedidos")), "{saida}");
     }
 
     #[test]

@@ -110,6 +110,59 @@ test("o avanço de repositório (`repos sync`) aparece com os dois commits, o re
   await close();
 });
 
+test("a atualização do sistema (`updates apply`, v6) aparece com o plano, o resultado e o comando, e sem botão de desfazer", async () => {
+  const dados = historyFixture();
+  dados.push(
+    {
+      version: 6,
+      at_unix: 1700000300,
+      command: ["sudo", "pacman", "-Syu"],
+      requested: ["bash", "linux"],
+      installed: [],
+      still_missing: [],
+      result: { status: "ok" },
+      action: "update",
+      manager: "pacman",
+    },
+    {
+      version: 6,
+      at_unix: 1700000400,
+      command: ["flatpak", "update"],
+      requested: ["org.exemplo.App"],
+      installed: [],
+      still_missing: [],
+      result: { status: "failed", code: 1 },
+      action: "update",
+      manager: "flatpak",
+    },
+  );
+  const { page, errors, close } = await openApp(browser, app, { handlers: handlers(JSON.stringify(dados)) });
+  await abrirAba(page);
+  await page.getByTestId("history-list").waitFor();
+  const itens = page.getByTestId("history-entry");
+  assert.equal(await itens.count(), 7);
+  // Premissa: a lista tem botão de desfazer onde a CLI desfaz (a instalação do pacman, #1), senão a ausência abaixo não prova nada.
+  assert.equal(await itens.nth(6).getByTestId("history-desfazer").count(), 1, "premissa: a instalação #1 tem o botão");
+  const flatpak = await itens.nth(0).innerText();
+  assert.match(flatpak, /#7\b/);
+  assert.match(flatpak, /atualização do sistema/i);
+  assert.match(flatpak, /falhou \(código 1\)/);
+  assert.match(flatpak, /org\.exemplo\.App/);
+  assert.match(flatpak, /flatpak update/);
+  const pacman = await itens.nth(1).innerText();
+  assert.match(pacman, /#6\b/);
+  assert.match(pacman, /atualização do sistema/i);
+  assert.match(pacman, /bash, linux/);
+  assert.match(pacman, /sudo pacman -Syu/);
+  for (const texto of [flatpak, pacman]) {
+    assert.doesNotMatch(texto, /pasta-fonte|repositório/i, "não é dotfile nem repositório");
+  }
+  assert.equal(await itens.nth(0).getByTestId("history-desfazer").count(), 0, "sem desfazer");
+  assert.equal(await itens.nth(1).getByTestId("history-desfazer").count(), 0, "sem desfazer");
+  assert.deepEqual(errors, []);
+  await close();
+});
+
 test("resultado: ok, falhou com código e falhou sem código", async () => {
   const { page, close } = await openApp(browser, app, { handlers: handlers() });
   await abrirAba(page);
