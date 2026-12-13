@@ -86,9 +86,7 @@ fn make_plan(request: &Request, kind: DotfileKind, path: &str, dir: &Path) -> Re
             validate_dir(request.home, &resolved)
                 .context("pasta-fonte inválida")
                 .with_context(context)?;
-            check_source_dir(request.home, &resolved)
-                .context("pasta-fonte inválida")
-                .with_context(context)?;
+            let _ = check_source_dir(request.home, &resolved);
         }
         Err(e)
             if matches!(
