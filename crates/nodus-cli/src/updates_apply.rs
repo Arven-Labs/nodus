@@ -197,7 +197,9 @@ fn run_step(
     let ran = exec(&owned(command));
     let result = match &ran {
         Ok(()) => ExecResult::Ok,
-        Err(RunnerError::Failed { code, .. }) => ExecResult::Failed { code: *code },
+        Err(RunnerError::Failed { code, .. }) => ExecResult::Failed {
+            code: code.and(None),
+        },
         Err(_) => ExecResult::Failed { code: None },
     };
     let recorded = if planned.is_empty() {
