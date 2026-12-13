@@ -303,6 +303,9 @@ fn history_undo(n: u32) -> Result<()> {
     {
         anyhow::bail!("{}", repos_sync::undo_refusal(entry, n));
     }
+    // Atualização do sistema (`updates apply`) não tem desfazer: recusa antes de consultar o pacman
+    // ou o Flatpak (P-26 4f).
+    nodus_core::undo::refuse_system_update(&entries, n)?;
     // Dotfile não passa pelo pacman: desvia antes de consultá-lo (ADR 0023).
     let is_adoption = usize::try_from(n)
         .ok()

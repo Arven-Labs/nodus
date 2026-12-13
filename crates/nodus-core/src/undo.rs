@@ -181,8 +181,14 @@ pub fn check_plan_covers(candidates: &[String], plan: &[Removal]) -> Result<(), 
 /// Recusa a entrada `n` se for uma atualização do sistema (`updates apply`, v6): sem desfazer.
 /// Não olha o resto (número fora do intervalo, outras ações): quem escolhe a entrada diz isso.
 pub fn refuse_system_update(entries: &[HistoryEntry], n: u32) -> Result<(), UndoError> {
-    let _ = (entries, n);
-    Ok(())
+    let entry = usize::try_from(n)
+        .ok()
+        .and_then(|n| n.checked_sub(1))
+        .and_then(|index| entries.get(index));
+    match entry {
+        Some(entry) if entry.action == Action::Update => Err(UndoError::SystemUpdate(n)),
+        _ => Ok(()),
+    }
 }
 
 /// A entrada escolhida pelo número que `nodusctl history` mostra (a partir de 1).
@@ -195,6 +201,7 @@ pub fn select_entry(entries: &[HistoryEntry], n: u32) -> Result<&HistoryEntry, U
             n,
             len: entries.len(),
         })?;
+    refuse_system_update(entries, n)?;
     if entry.action == Action::Adopt {
         return Err(UndoError::Dotfile(n));
     }
@@ -219,6 +226,7 @@ pub fn select_flatpak_entry(entries: &[HistoryEntry], n: u32) -> Result<&History
             n,
             len: entries.len(),
         })?;
+    refuse_system_update(entries, n)?;
     if entry.action == Action::Adopt || entry.action == Action::Link {
         return Err(UndoError::Dotfile(n));
     }
