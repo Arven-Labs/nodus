@@ -278,6 +278,42 @@ mod tests {
         assert!(parse_pacman_updates("ba\x1bsh 5.2-1 -> 5.3-1\n").is_err());
     }
 
+    /// Linha medida em 2026-12-13 (pacman 7.1.0, `IgnorePkg = bash`, `pacman -Qu`, código 0).
+    const LINHA_IGNORADA: &str = "bash 5.3.10-1 -> 5.3.20-1 [ignored]";
+
+    #[test]
+    fn pacman_linha_ignored_e_descartada_e_as_outras_ficam() {
+        let saida = format!(
+            "alsa-card-profiles 1:1.6.10-1 -> 1:1.6.11-1\n{LINHA_IGNORADA}\nbluez 5.87-2 -> 5.88-1\n"
+        );
+        let lista = parse_pacman_updates(&saida).unwrap();
+        let nomes: Vec<&str> = lista.iter().map(|u| u.name.as_str()).collect();
+        assert_eq!(nomes, ["alsa-card-profiles", "bluez"]);
+    }
+
+    #[test]
+    fn pacman_so_com_linhas_ignored_devolve_lista_vazia() {
+        let saida = format!("{LINHA_IGNORADA}\nlinux 6.1-1 -> 6.2-1 [ignored]\n");
+        assert_eq!(parse_pacman_updates(&saida), Ok(vec![]));
+    }
+
+    #[test]
+    fn pacman_quinto_campo_que_nao_e_ignored_continua_erro() {
+        for resto in ["extra", "[ignorado]", "ignored", "[IGNORED]", "[ignored]x"] {
+            let linha = format!("bash 5.3.10-1 -> 5.3.20-1 {resto}\n");
+            assert!(
+                parse_pacman_updates(&linha).is_err(),
+                "aceitou o 5º campo {resto:?}"
+            );
+        }
+        assert!(parse_pacman_updates("bash 5.3.10-1 -> 5.3.20-1 [ignored] extra\n").is_err());
+    }
+
+    #[test]
+    fn pacman_ignored_com_caractere_de_controle_continua_erro() {
+        assert!(parse_pacman_updates("ba\x1bsh 5.3.10-1 -> 5.3.20-1 [ignored]\n").is_err());
+    }
+
     #[test]
     fn pacman_erro_aponta_a_linha_certa() {
         let erro = parse_pacman_updates("bash 5.2-1 -> 5.3-1\nlixo\n").unwrap_err();
@@ -361,6 +397,16 @@ mod tests {
             vec!["checkupdates", "pacman", "flatpak"]
         );
         assert_eq!(runner.chamadas.borrow()[1].1, vec!["-Qu".to_string()]);
+    }
+
+    #[test]
+    fn checkupdates_com_falha_e_pacman_qu_com_ignored_lista_so_os_nao_ignorados() {
+        let saida = format!("bluez 5.87-2 -> 5.88-1\n{LINHA_IGNORADA}\n");
+        let runner = Falso::com_checkupdates(Err(falhou("checkupdates", 1))).com_pacman(Ok(saida));
+        let updates = collect_updates(&runner).unwrap();
+        assert_eq!(updates.pacman_source, PacmanSource::PacmanQu);
+        let nomes: Vec<&str> = updates.pacman.iter().map(|u| u.name.as_str()).collect();
+        assert_eq!(nomes, ["bluez"]);
     }
 
     #[test]
