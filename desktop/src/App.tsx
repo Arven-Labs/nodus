@@ -3,7 +3,7 @@ import { parseActionOutcome } from "./lib/action";
 import { BackendError, readNodusctl, runAction, type Command } from "./lib/backend";
 import { type Comparison, type DotfileState, type DotfilesComparison, type ListComparison, type OsInfo, parseCompare } from "./lib/compare";
 import { type Dotfile, parseDotfiles } from "./lib/dotfiles";
-import { canUndo, formatUtc, type HistoryEntry, hasPackageEntry, parseHistory } from "./lib/history";
+import { canUndo, formatUtc, type HistoryEntry, hasPackageEntry, hasUpdateEntry, MAX_UPDATE_NAMES, parseHistory } from "./lib/history";
 import { parseInventory } from "./lib/inventory";
 import { ParseError } from "./lib/parse";
 import { parsePresetPlan } from "./lib/preset";
@@ -495,7 +495,11 @@ function HistoryItem({ entry, n, canUndo, onRefresh }: { entry: HistoryEntry; n:
   // `dir` é a pasta-fonte nos dotfiles e o repositório no `repos sync`; neste, a lista pedida é o commit de antes e a instalada, o de depois.
   const isSync = entry.action === "sync";
   const where = entry.dir === null ? "" : ` · ${isSync ? "repositório" : "pasta-fonte"} ${entry.dir}`;
-  const requested = isSync ? `${entry.requested.join(", ")} -> ${entry.installed.join(", ")}` : entry.requested.join(", ");
+  const requested = isSync
+    ? `${entry.requested.join(", ")} -> ${entry.installed.join(", ")}`
+    : entry.action === "update"
+      ? `plano (nomes registrados, até ${MAX_UPDATE_NAMES}): ${entry.requested.join(", ")}${entry.requested.length >= MAX_UPDATE_NAMES ? " (pode haver mais)" : ""}`
+      : entry.requested.join(", ");
   return (
     <li data-testid="history-entry">
       <strong>{`#${n}`}</strong>
@@ -541,6 +545,11 @@ function HistoryScreen({ onRefresh }: { onRefresh: () => void }) {
           {hasPackageEntry(entries) && (
             <p data-testid="history-nota">
               Nota: só os pacotes pedidos são registrados; dependências instaladas ou removidas junto não aparecem aqui.
+            </p>
+          )}
+          {hasUpdateEntry(entries) && (
+            <p data-testid="history-nota-update">
+              Nota: a atualização registra o plano de antes (até {MAX_UPDATE_NAMES} nomes), não o que o pacman instalou.
             </p>
           )}
         </>

@@ -120,8 +120,16 @@ export function canUndo(entries: HistoryEntry[], n: number): boolean {
  * regra da CLI (`render_history`, PR #284). Conta pelo `manager`, em qualquer posição (o desfazer de pacote também é de pacote).
  */
 export function hasPackageEntry(entries: HistoryEntry[]): boolean {
-  return entries.some((entry) => entry.manager === "pacman" || entry.manager === "flatpak");
+  return entries.some((entry) => (entry.manager === "pacman" || entry.manager === "flatpak") && entry.action !== "update");
 }
+
+/** Há ao menos uma entrada de atualização do sistema (`updates apply`)? Então a nota do plano aparece. */
+export function hasUpdateEntry(entries: HistoryEntry[]): boolean {
+  return entries.some((entry) => entry.action === "update");
+}
+
+/** Máximo de nomes que uma entrada `update` guarda (`MAX_UPDATE_NAMES` em `crates/nodus-core/src/history.rs`). */
+export const MAX_UPDATE_NAMES = 50;
 
 /** `2023-11-14 22:13:20 UTC`: a mesma forma do `nodusctl history`, sem fuso local. */
 export function formatUtc(atUnix: number): string {

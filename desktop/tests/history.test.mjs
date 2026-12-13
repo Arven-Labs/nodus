@@ -5,7 +5,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { canUndo, formatUtc, hasPackageEntry, parseHistory } from "../src/lib/history.ts";
+import { canUndo, formatUtc, hasPackageEntry, hasUpdateEntry, MAX_UPDATE_NAMES, parseHistory } from "../src/lib/history.ts";
 
 const fixture = () => JSON.parse(readFileSync(new URL("./fixtures/history.json", import.meta.url), "utf8"));
 const parse = (value) => parseHistory(typeof value === "string" ? value : JSON.stringify(value));
@@ -211,6 +211,17 @@ test("canUndo: a atualização do sistema nunca tem o botão (pacman nem Flatpak
   ]) {
     assert.equal(canUndo(parse([updateJson(over)]), 1), false, JSON.stringify(over));
   }
+});
+
+test("hasPackageEntry ignora a atualização (o plano não é 'pedido'); hasUpdateEntry a acha em qualquer posição", () => {
+  assert.equal(MAX_UPDATE_NAMES, 50, "o mesmo teto do núcleo (`MAX_UPDATE_NAMES`)");
+  assert.equal(hasPackageEntry(parse([updateJson()])), false);
+  assert.equal(hasPackageEntry(parse([updateJson({ manager: "flatpak" })])), false);
+  assert.equal(hasUpdateEntry(parse([updateJson()])), true);
+  const instalacao = JSON.parse(JSON.stringify(fixture()[0]));
+  assert.equal(hasPackageEntry(parse([updateJson(), instalacao])), true, "com instalação junto a nota de pedidos vale");
+  assert.equal(hasUpdateEntry(parse([instalacao, updateJson(), instalacao])), true);
+  assert.equal(hasUpdateEntry(parse([instalacao])), false);
 });
 
 test("canUndo: a atualização não afeta o botão das outras entradas", () => {

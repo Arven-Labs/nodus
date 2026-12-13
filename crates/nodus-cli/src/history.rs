@@ -9,7 +9,8 @@ use std::io::{Read, Write};
 use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 
-/// Cada linha tem ~200 bytes: 8 MiB cabem dezenas de milhares de execuções e barram arquivo gigante.
+/// A maioria das linhas tem ~200 bytes; a v6 (`updates apply`) chega a ~2 a 3 KB com 50 nomes. 8 MiB
+/// cabem milhares de execuções e barram arquivo gigante.
 pub const MAX_HISTORY_BYTES: u64 = 8 * 1024 * 1024;
 
 /// Onde fica o histórico. Função pura: as variáveis de ambiente entram como argumento. Só valem
@@ -51,8 +52,10 @@ pub(crate) fn check_file(path: &Path) -> Result<bool> {
     Ok(true)
 }
 
-/// Acrescenta uma entrada (uma única escrita de linha inteira).
-pub fn append(path: &Path, entry: &HistoryEntry) -> Result<()> {
+/// Abre o histórico para acrescentar, criando a pasta (0700) e o arquivo (0600) se faltarem e
+/// recusando o que `check_file` recusa. É o que `append` faz antes de escrever; `check_writable`
+/// o usa para descobrir o problema antes de um comando que mexe no sistema.
+fn open_for_append(path: &Path) -> Result<File> {
     let dir = path.parent().context("caminho do histórico sem pasta")?;
     DirBuilder::new()
         .recursive(true)
@@ -60,12 +63,24 @@ pub fn append(path: &Path, entry: &HistoryEntry) -> Result<()> {
         .create(dir)
         .with_context(|| format!("criando {}", dir.display()))?;
     check_file(path)?;
-    let mut file = OpenOptions::new()
+    OpenOptions::new()
         .create(true)
         .append(true)
         .mode(0o600)
         .open(path)
-        .with_context(|| format!("abrindo {}", path.display()))?;
+        .with_context(|| format!("abrindo {}", path.display()))
+}
+
+/// Confere, sem escrever nada, que o histórico pode ser acrescentado (pasta, permissão, symlink).
+/// Cria a pasta e um arquivo vazio se faltarem, como o `append` criaria; o arquivo vazio é um
+/// histórico vazio válido.
+pub fn check_writable(path: &Path) -> Result<()> {
+    open_for_append(path).map(|_| ())
+}
+
+/// Acrescenta uma entrada (uma única escrita de linha inteira).
+pub fn append(path: &Path, entry: &HistoryEntry) -> Result<()> {
+    let mut file = open_for_append(path)?;
     let mut line = to_line(entry);
     line.push('\n');
     file.write_all(line.as_bytes())

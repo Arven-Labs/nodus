@@ -160,6 +160,37 @@ test("a atualização do sistema (`updates apply`, v6) aparece com o plano, o re
   }
   assert.equal(await itens.nth(0).getByTestId("history-desfazer").count(), 0, "sem desfazer");
   assert.equal(await itens.nth(1).getByTestId("history-desfazer").count(), 0, "sem desfazer");
+  assert.match(pacman, /plano \(nomes registrados, até 50\): bash, linux/);
+  assert.doesNotMatch(pacman, /pode haver mais/, "2 nomes não chegam ao teto");
+  // As duas notas: a dos pacotes pedidos (a fixture tem instalações) e a do plano da atualização.
+  assert.match(await page.getByTestId("history-nota").innerText(), /só os pacotes pedidos/i);
+  assert.match(await page.getByTestId("history-nota-update").innerText(), /registra o plano de antes \(até 50 nomes\), não o que o pacman instalou/);
+  assert.deepEqual(errors, []);
+  await close();
+});
+
+test("histórico só de atualização: a nota do plano aparece e a dos pacotes pedidos não; no teto o plano diz que pode haver mais", async () => {
+  const nomes = (n) => Array.from({ length: n }, (_, i) => `pkg${i}`);
+  const update = (requested) => ({
+    version: 6,
+    at_unix: 1700000300,
+    command: ["sudo", "pacman", "-Syu"],
+    requested,
+    installed: [],
+    still_missing: [],
+    result: { status: "ok" },
+    action: "update",
+    manager: "pacman",
+  });
+  const { page, errors, close } = await openApp(browser, app, { handlers: handlers(JSON.stringify([update(nomes(50)), update(nomes(49))])) });
+  await abrirAba(page);
+  await page.getByTestId("history-list").waitFor();
+  const itens = page.getByTestId("history-entry");
+  assert.equal(await itens.count(), 2);
+  assert.equal(await page.getByTestId("history-nota").count(), 0, "o plano de uma atualização não é 'pedido'");
+  assert.equal(await page.getByTestId("history-nota-update").count(), 1);
+  assert.match(await itens.nth(1).innerText(), /pkg49 \(pode haver mais\)/, "#1 tem 50 nomes");
+  assert.doesNotMatch(await itens.nth(0).innerText(), /pode haver mais/, "#2 tem 49 nomes");
   assert.deepEqual(errors, []);
   await close();
 });

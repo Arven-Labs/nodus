@@ -78,6 +78,13 @@ pub fn run(
             "`updates apply` precisa de terminal interativo para confirmar (não há modo automático)"
         );
     }
+    // Descobre agora, antes de qualquer pergunta, o que a gravação descobriria depois de o sistema
+    // já ter mudado (permissão larga, symlink, pasta sem escrita).
+    crate::history::check_writable(req.history_path).map_err(|erro| {
+        anyhow!(
+            "`updates apply` registra cada passo no histórico e ele não pode ser gravado: {erro:#}. Nada foi executado."
+        )
+    })?;
     writeln!(
         output,
         "O nodus registra cada passo executado no histórico (`nodusctl history`) e não desfaz atualização."
@@ -290,20 +297,41 @@ mod tests {
         _tmp: TmpDir,
     }
 
+    /// Como o histórico é preparado ou estragado numa rodada de teste.
+    #[derive(Clone, Copy, PartialEq)]
+    enum Historico {
+        /// `history.jsonl` na pasta temporária, gravável.
+        Normal,
+        /// O pai do histórico é um arquivo comum: a checagem antes das perguntas recusa.
+        PaiEhArquivo,
+        /// O arquivo já existe com permissão 0644 (larga demais): a checagem recusa.
+        PermissaoLarga,
+        /// Gravável na checagem; o `exec` o deixa com 0644, e só a gravação depois do comando falha.
+        EstragadoPeloComando,
+    }
+
     /// `falha_em`: o programa (`sudo` ou `flatpak`) cujo comando sai com erro (código 1); os outros
-    /// saem bem. `historico_em`: onde gravar, relativo à pasta temporária (padrão `history.jsonl`).
+    /// saem bem. `historico`: o estado do arquivo do histórico.
     fn rodar_em(
         updates: &Updates,
         modo: &Modo,
         entrada: &str,
         falha_em: Option<&str>,
-        historico_em: Option<&str>,
+        historico: Historico,
     ) -> Rodada {
+        use std::os::unix::fs::PermissionsExt;
+        let historico_normal = historico == Historico::Normal;
         let tmp = TmpDir::novo();
-        let caminho = tmp.path().join(historico_em.unwrap_or("history.jsonl"));
-        if historico_em.is_some_and(|p| p.starts_with("arquivo/")) {
-            // O pai do histórico é um arquivo comum: criar a pasta falha.
-            std::fs::write(tmp.path().join("arquivo"), "x").unwrap();
+        let caminho = match historico {
+            Historico::PaiEhArquivo => {
+                std::fs::write(tmp.path().join("arquivo"), "x").unwrap();
+                tmp.path().join("arquivo/history.jsonl")
+            }
+            _ => tmp.path().join("history.jsonl"),
+        };
+        if historico == Historico::PermissaoLarga {
+            std::fs::write(&caminho, "").unwrap();
+            std::fs::set_permissions(&caminho, std::fs::Permissions::from_mode(0o644)).unwrap();
         }
         let req = Request {
             interactive: modo.interactive,
@@ -320,6 +348,11 @@ mod tests {
             &mut saida,
             |comando| {
                 comandos.push(comando.to_vec());
+                if historico == Historico::EstragadoPeloComando {
+                    assert!(caminho.exists(), "a checagem criou o arquivo antes do exec");
+                    std::fs::set_permissions(&caminho, std::fs::Permissions::from_mode(0o644))
+                        .unwrap();
+                }
                 if falha_em == Some(comando[0].as_str()) {
                     return Err(RunnerError::Failed {
                         program: comando[0].clone(),
@@ -329,7 +362,14 @@ mod tests {
                 Ok(())
             },
         );
-        let historico = crate::history::read(&caminho).unwrap_or_default();
+        // Nos cenários com o arquivo estragado de propósito (pasta-arquivo, 0644) a leitura estrita
+        // também recusa, então o histórico lido é vazio; no normal, erro de leitura derruba o teste
+        // em vez de virar "vazio".
+        let historico = if historico_normal {
+            crate::history::read(&caminho).unwrap()
+        } else {
+            Vec::new()
+        };
         Rodada {
             resultado,
             saida: String::from_utf8(saida).unwrap(),
@@ -345,7 +385,7 @@ mod tests {
         entrada: &str,
         falha_em: Option<&str>,
     ) -> Rodada {
-        rodar_em(updates, modo, entrada, falha_em, None)
+        rodar_em(updates, modo, entrada, falha_em, Historico::Normal)
     }
 
     /// `pacman_falha`: o `sudo pacman` sai com erro (o Flatpak, se rodar, sai bem).
@@ -488,7 +528,7 @@ mod tests {
         let r = rodar(&so_pacman(), &TERMINAL, "s\n", true);
         let erro = r.resultado.unwrap_err().to_string();
         assert!(erro.contains("`sudo pacman -Syu` não concluiu"), "{erro}");
-        assert!(erro.contains("código Some(1)"), "{erro}");
+        assert!(erro.contains("terminou com erro"), "{erro}");
         assert!(!erro.contains("Flatpak"), "{erro}");
     }
 
@@ -691,7 +731,7 @@ mod tests {
             &TERMINAL,
             "s\ns\n",
             None,
-            Some("arquivo/history.jsonl"),
+            Historico::EstragadoPeloComando,
         );
         let erro = format!("{:#}", r.resultado.unwrap_err());
         assert!(
@@ -710,12 +750,81 @@ mod tests {
             &TERMINAL,
             "s\n",
             Some("sudo"),
-            Some("arquivo/history.jsonl"),
+            Historico::EstragadoPeloComando,
         );
         let erro = format!("{:#}", r.resultado.unwrap_err());
         assert!(erro.contains("`sudo pacman -Syu` não concluiu"), "{erro}");
-        assert!(erro.contains("código Some(1)"), "{erro}");
+        assert!(erro.contains("terminou com erro"), "{erro}");
         assert!(erro.contains("não consegui gravar o histórico"), "{erro}");
+    }
+
+    #[test]
+    fn historico_que_nao_pode_ser_gravado_recusa_antes_de_perguntar_e_de_rodar_qualquer_coisa() {
+        for estado in [Historico::PaiEhArquivo, Historico::PermissaoLarga] {
+            let r = rodar_em(&os_dois(), &TERMINAL, "s\ns\n", None, estado);
+            let erro = format!("{:#}", r.resultado.unwrap_err());
+            assert!(
+                erro.contains("não pode ser gravado") && erro.contains("Nada foi executado."),
+                "{erro}"
+            );
+            assert!(r.comandos.is_empty(), "nada rodou");
+            assert_eq!(perguntas(&r.saida), 0, "{}", r.saida);
+        }
+    }
+
+    #[test]
+    fn historico_sem_permissao_so_atrapalha_quando_ha_o_que_executar() {
+        // O plano em JSON e o "nada a atualizar" não gravam nada e não dependem do histórico.
+        let nada = Updates {
+            pacman_source: PacmanSource::Checkupdates,
+            pacman: vec![],
+            flatpak: Some(vec![]),
+        };
+        let json = Modo {
+            json: true,
+            ..TERMINAL
+        };
+        assert!(
+            rodar_em(&so_pacman(), &json, "", None, Historico::PermissaoLarga)
+                .resultado
+                .is_ok()
+        );
+        assert!(
+            rodar_em(&nada, &TERMINAL, "", None, Historico::PermissaoLarga)
+                .resultado
+                .is_ok()
+        );
+    }
+
+    #[test]
+    fn programa_que_nao_inicia_grava_falha_sem_codigo_e_diz_que_nao_encontrou() {
+        let tmp = TmpDir::novo();
+        let caminho = tmp.path().join("history.jsonl");
+        let req = Request {
+            interactive: true,
+            json: false,
+            history_path: &caminho,
+            now_unix: AGORA,
+        };
+        let mut saida = Vec::new();
+        let resultado = run(
+            &so_pacman(),
+            &req,
+            &mut "s\n".as_bytes(),
+            &mut saida,
+            |_| {
+                Err(RunnerError::NotFound {
+                    program: "sudo".into(),
+                })
+            },
+        );
+        let erro = format!("{:#}", resultado.unwrap_err());
+        assert!(erro.contains("`sudo pacman -Syu` não concluiu"), "{erro}");
+        assert!(erro.contains("`sudo` não encontrado"), "{erro}");
+        let historico = crate::history::read(&caminho).unwrap();
+        assert_eq!(historico.len(), 1, "{historico:?}");
+        assert_eq!(historico[0].result, ExecResult::Failed { code: None });
+        assert_eq!(historico[0].requested, vec!["bash".to_string()]);
     }
 
     #[test]

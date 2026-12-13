@@ -1670,6 +1670,17 @@ mod tests {
     }
 
     #[test]
+    fn update_com_manager_repos_e_nomes_que_a_regra_dos_repos_aceitaria_so_cai_na_guarda_da_v6() {
+        // `abcd` é um commit válido para `repos`: aqui só a guarda `Pacman | Flatpak` recusa.
+        let linha = LINHA_V6
+            .replacen(r#""manager":"pacman""#, r#""manager":"repos""#, 1)
+            .replacen(r#"["bash","linux"]"#, r#"["abcd"]"#, 1);
+        assert_ne!(linha, LINHA_V6, "o caso mudou");
+        let erro = parse_line(&linha).unwrap_err().to_string();
+        assert!(erro.contains("a versão 6 só tem `update`"), "{erro}");
+    }
+
+    #[test]
     fn update_aceita_resultado_de_falha_com_e_sem_codigo() {
         for resultado in [
             r#"{"status":"failed","code":1}"#,
