@@ -165,7 +165,7 @@ fn names_for_history(
     names: &[String],
 ) -> Result<Vec<String>> {
     let (kept, omitted) = update_names_for_history(manager, names);
-    if kept.is_empty() {
+    if kept.len() > MAX_UPDATE_NAMES {
         writeln!(
             output,
             "Aviso: nenhum nome do plano pode ser registrado no histórico (a regra de nomes não os aceita); este passo não será gravado."
