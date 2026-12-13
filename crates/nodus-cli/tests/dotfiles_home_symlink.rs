@@ -168,6 +168,25 @@ fn relatorio_marca_fora_do_home_o_link_para_outra_pasta_com_home_symlink() {
     assert_eq!(e["outside_home"], true, "{e}");
 }
 
+/// P-29 a3, limite do #622. `~/.bashrc -> ../home/x`: o kernel resolve a partir da pasta física do
+/// link (`<raiz>/dados/u`), então o alvo cai em `<raiz>/dados/home/x`, fora do HOME real. Pelo texto
+/// cru do HOME (`<raiz>/home`) o mesmo alvo daria `<raiz>/home/x`, dentro. O relatório marca "fora".
+#[test]
+fn relatorio_marca_fora_do_home_o_link_relativo_com_dois_pontos_que_so_a_forma_crua_veria_dentro() {
+    let c = cenario("relatorio-dois-pontos");
+    let alvo = "../home/x";
+    let resolvido = c.real.parent().unwrap().join("home/x");
+    assert!(
+        !resolvido.starts_with(&c.real),
+        "premissa: o kernel leva o alvo para fora do HOME real"
+    );
+    symlink(alvo, c.real.join(".bashrc")).unwrap();
+    let e = entrada(&rodar(&c, &c.home, &["dotfiles", "--json"]), ".bashrc");
+    assert_eq!(e["kind"], "symlink", "{e}");
+    assert_eq!(e["target"], alvo, "{e}");
+    assert_eq!(e["outside_home"], true, "{e}");
+}
+
 /// Caracterização: o relatório é só leitura e segue rodando com um HOME que não existe (tudo
 /// "ausente"), como antes de o `canonical_home` existir.
 #[test]

@@ -161,7 +161,7 @@ pub fn report(home: &Path, homes: &[&Path], list: &[String]) -> Result<Vec<Entry
     list.iter()
         .map(|path| {
             validate_path(path).with_context(|| format!("dotfile {path:?}"))?;
-            Ok(classify(homes, path, observe(home, path)?))
+            Ok(classify(home, homes, path, observe(home, path)?))
         })
         .collect()
 }

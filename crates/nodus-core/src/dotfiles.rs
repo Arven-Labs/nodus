@@ -118,7 +118,8 @@ pub struct Entry {
 /// do real (`/home/u -> /srv/dados/u`) pode ser dado como "dentro" pela forma crua enquanto o kernel
 /// o leva para fora; o efeito é só a nota "(fora do HOME)" que deixa de aparecer (P-29 a3). `homes`
 /// precisa ter ao menos uma forma.
-pub fn classify(homes: &[&Path], path: &str, observed: Observed) -> Entry {
+pub fn classify(real: &Path, homes: &[&Path], path: &str, observed: Observed) -> Entry {
+    let _ = real; // esqueleto (P-29 a3): ainda não usado, sai na implementação
     debug_assert!(!homes.is_empty(), "classify sem nenhuma forma do HOME");
     let kind = match observed {
         Observed::Missing => Kind::Missing,
@@ -746,7 +747,7 @@ mod tests {
     const HOME: &str = "/home/u";
 
     fn classify_at(path: &str, observed: Observed) -> Entry {
-        classify(&[Path::new(HOME)], path, observed)
+        classify(Path::new(HOME), &[Path::new(HOME)], path, observed)
     }
 
     /// P-29 a3: com o HOME por symlink (`/home/u -> /data/u`) o alvo só sai do HOME se sair do texto
@@ -772,7 +773,47 @@ mod tests {
                 let observed = Observed::Symlink {
                     target: (*alvo).to_string(),
                 };
-                match classify(homes, ".config/git/config", observed).kind {
+                match classify(Path::new("/data/u"), homes, ".config/git/config", observed).kind {
+                    Kind::Symlink { outside_home, .. } if outside_home == *fora => None,
+                    outro => Some(format!(
+                        "{homes:?} {alvo}: esperava fora={fora}, deu {outro:?}"
+                    )),
+                }
+            })
+            .collect();
+        assert!(errados.is_empty(), "{errados:#?}");
+    }
+
+    /// P-29 a3: alvo RELATIVO com `..` é resolvido pelo kernel a partir da pasta física do link (a do
+    /// HOME real), não do texto cru. Real `/data/dados/u`, cru `/data/home`, link `.bashrc`:
+    /// `../home/x` e `dotfiles/../../home/x` caem em `/data/dados/home/x` (fora), mas pelo texto cru
+    /// dariam `/data/home/x` (dentro); `../u/x` é o sentido oposto (dentro do real, fora pelo cru).
+    /// Alvo sem `..` ou absoluto segue valendo se sair de todas as formas. A ordem das formas não
+    /// importa.
+    #[test]
+    fn alvo_relativo_com_dois_pontos_so_conta_pela_pasta_fisica_do_link() {
+        let real = Path::new("/data/dados/u");
+        let casos = [
+            ("../home/x", true),
+            ("dotfiles/../../home/x", true),
+            ("../u/x", false),
+            ("dotfiles/x", false),
+            ("/data/home/dotfiles/x", false),
+            ("/data/dados/u/dotfiles/x", false),
+            ("/etc/profile", true),
+        ];
+        let ordens = [
+            [real, Path::new("/data/home")],
+            [Path::new("/data/home"), real],
+        ];
+        let errados: Vec<String> = ordens
+            .iter()
+            .flat_map(|homes| casos.iter().map(move |caso| (homes, caso)))
+            .filter_map(|(homes, (alvo, fora))| {
+                let observed = Observed::Symlink {
+                    target: (*alvo).to_string(),
+                };
+                match classify(real, homes, ".bashrc", observed).kind {
                     Kind::Symlink { outside_home, .. } if outside_home == *fora => None,
                     outro => Some(format!(
                         "{homes:?} {alvo}: esperava fora={fora}, deu {outro:?}"
