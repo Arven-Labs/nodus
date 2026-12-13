@@ -114,13 +114,16 @@ pub struct Entry {
 /// caminho real, quando o HOME é um symlink): o alvo só sai do HOME se sair de todas, porque um
 /// link feito à mão guarda o texto cru e um link do nodus guarda o caminho real (P-29 a3).
 ///
-/// Alvo RELATIVO com `..`: o kernel o resolve a partir da pasta física do link, que mora no HOME
-/// real (`real`), então só `real` conta; o texto cru do HOME daria outro resultado (P-29 a3).
+/// O alvo é resolvido a partir da pasta do link no HOME real (`real`), porque o kernel resolve um
+/// alvo relativo a partir da pasta física do link, e o resultado é comparado com todas as formas.
+/// Resolver pelo texto cru daria outro resultado quando o `..` sobe (`/x/home -> /x/dados/u`,
+/// alvo `../home/x`); resolver só pelo real erraria quando o caminho volta pelo symlink do HOME
+/// (`/home/u -> /data/u`, alvo `../../home/u/x`, que o kernel segue de volta para dentro).
 ///
-/// Limite: a comparação é léxica. Alvo ABSOLUTO com `..` passando pelo HOME cru (`/home/u/../x`) é
-/// resolvido pelo kernel depois de seguir o symlink do HOME, e o texto não vê isso; um alvo que
-/// volta pelo próprio symlink do HOME (`../home/x`, onde `home` é o symlink) também não é seguido.
-/// O efeito é só a nota "(fora do HOME)" errada. `homes` precisa ter ao menos uma forma.
+/// Limite: a comparação é léxica e não segue nenhum symlink do caminho. Alvo ABSOLUTO com `..`
+/// depois do HOME cru (`/home/u/../x`) é resolvido pelo kernel depois de seguir o symlink do HOME;
+/// pasta intermediária por symlink (`~/.config` do stow) muda a pasta física do link. O efeito é só a
+/// nota "(fora do HOME)" errada. `homes` precisa ter ao menos uma forma.
 pub fn classify(real: &Path, homes: &[&Path], path: &str, observed: Observed) -> Entry {
     debug_assert!(!homes.is_empty(), "classify sem nenhuma forma do HOME");
     let kind = match observed {
@@ -129,11 +132,9 @@ pub fn classify(real: &Path, homes: &[&Path], path: &str, observed: Observed) ->
         Observed::Dir => Kind::Dir,
         Observed::Other => Kind::Other,
         Observed::Symlink { target } => {
-            let outside_home = if climbs_from_link(&target) {
-                leaves_home(real, path, &target)
-            } else {
-                homes.iter().all(|home| leaves_home(home, path, &target))
-            };
+            let outside_home = homes
+                .iter()
+                .all(|home| leaves_home(real, home, path, &target));
             Kind::Symlink {
                 target,
                 outside_home,
@@ -144,12 +145,6 @@ pub fn classify(real: &Path, homes: &[&Path], path: &str, observed: Observed) ->
         path: path.to_string(),
         kind,
     }
-}
-
-/// Alvo relativo com algum `..`: o kernel o resolve a partir da pasta física do link.
-fn climbs_from_link(target: &str) -> bool {
-    let target = Path::new(target);
-    target.is_relative() && target.components().any(|c| c == Component::ParentDir)
 }
 
 /// Tamanho máximo de um arquivo adotado: dotfile é pequeno; barra bancos, históricos e blobs.
@@ -494,11 +489,12 @@ pub fn plan_undo_adopt(
     })
 }
 
-/// O alvo, resolvido a partir da pasta do link, cai fora do `$HOME`? Normalização léxica: `..`
-/// sobe um nível, `.` some. Compara componente a componente (`/home/u2` não está em `/home/u`).
-fn leaves_home(home: &Path, link: &str, target: &str) -> bool {
-    let link_dir = home.join(link).parent().map(Path::to_path_buf);
-    let resolved = link_dir.unwrap_or_else(|| home.to_path_buf()).join(target);
+/// O alvo, resolvido a partir da pasta do link em `base` (o HOME real), cai fora de `home`?
+/// Normalização léxica: `..` sobe um nível, `.` some. Compara componente a componente (`/home/u2`
+/// não está em `/home/u`). Alvo absoluto ignora `base`.
+fn leaves_home(base: &Path, home: &Path, link: &str, target: &str) -> bool {
+    let link_dir = base.join(link).parent().map(Path::to_path_buf);
+    let resolved = link_dir.unwrap_or_else(|| base.to_path_buf()).join(target);
     !normalize(&resolved).starts_with(&normalize(home))
 }
 
