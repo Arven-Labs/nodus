@@ -6,7 +6,7 @@ use crate::apply::confirm;
 use crate::process::Capture;
 use anyhow::{Context, Result, bail};
 use nodus_core::history::{ExecResult, HistoryEntry};
-use nodus_core::runner::RunnerError;
+use nodus_core::runner::{RunnerError, exit_description};
 use nodus_core::undo::{
     check_plan_covers, entry_for_undo, parse_remove_plan, remove_command, remove_print_command,
     select_entry, undo_candidates,
@@ -75,10 +75,8 @@ pub fn undo(
         if lines.len() > FAILED_PREVIEW_LINES {
             writeln!(output, "(+{} linhas)", lines.len() - FAILED_PREVIEW_LINES)?;
         }
-        let code = capture
-            .code
-            .map_or("sem código".to_string(), |code| code.to_string());
-        bail!("a simulação do pacman falhou (código {code}); nada foi removido");
+        let how = exit_description(capture.code);
+        bail!("a simulação do pacman falhou ({how}); nada foi removido");
     }
     let plan = parse_remove_plan(&capture.stdout)?;
     check_plan_covers(&candidates.remove, &plan)?;
