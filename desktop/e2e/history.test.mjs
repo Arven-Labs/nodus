@@ -141,8 +141,9 @@ test("a atualização do sistema (`updates apply`, v6) aparece com o plano, o re
   await page.getByTestId("history-list").waitFor();
   const itens = page.getByTestId("history-entry");
   assert.equal(await itens.count(), 7);
-  // Premissa: a lista tem botão de desfazer onde a CLI desfaz (a instalação do pacman, #1), senão a ausência abaixo não prova nada.
-  assert.equal(await itens.nth(6).getByTestId("history-desfazer").count(), 1, "premissa: a instalação #1 tem o botão");
+  // Premissa: a lista tem botão de desfazer onde a CLI desfaz (a instalação Flatpak #2; a #1 já foi desfeita pela #3), senão a
+  // ausência abaixo não prova nada.
+  assert.equal(await itens.nth(5).getByTestId("history-desfazer").count(), 1, "premissa: a instalação #2 tem o botão");
   const flatpak = await itens.nth(0).innerText();
   assert.match(flatpak, /#7\b/);
   assert.match(flatpak, /atualização do sistema/i);
