@@ -88,12 +88,27 @@ pub fn append(path: &Path, entry: &HistoryEntry) -> Result<()> {
 }
 
 /// Grava `bytes` com o `write` dado. `write` é parâmetro só para o teste simular o disco cheio.
+///
+/// Se a escrita falha, devolve o arquivo ao tamanho de antes: uma linha cortada deixaria a leitura
+/// (estrita) recusando o histórico inteiro e o próximo `append` colado nela. Só corta se o arquivo
+/// cresceu no máximo o que esta chamada tentou gravar; se cresceu mais, outro processo acrescentou
+/// uma entrada e cortar a apagaria. Limites: uma falha do próprio corte é ignorada (o erro devolvido
+/// é o da escrita), e outro `append` entre a falha e o corte, dentro dessa faixa, seria cortado.
 fn write_line(
     file: &mut File,
     bytes: &[u8],
     write: impl FnOnce(&mut File, &[u8]) -> std::io::Result<()>,
 ) -> std::io::Result<()> {
-    write(file, bytes)
+    let before = file.metadata()?.len();
+    let result = write(file, bytes);
+    if result.is_err()
+        && let Ok(meta) = file.metadata()
+        && meta.len() > before
+        && meta.len() <= before + bytes.len() as u64
+    {
+        let _ = file.set_len(before);
+    }
+    result
 }
 
 /// Lê todo o histórico. Arquivo inexistente é histórico vazio; linha inválida é erro (não adivinha).
