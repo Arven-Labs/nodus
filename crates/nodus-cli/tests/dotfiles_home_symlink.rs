@@ -437,3 +437,101 @@ fn com_pasta_de_segredo_symlink_uma_pasta_comum_e_a_fonte_apagada_continuam_func
         r.stderr
     );
 }
+
+/// Revisão do #632 (I1). Um `dir` do histórico que é um atalho para `~/.ssh` **comum** (não symlink)
+/// tem destino canônico dentro do HOME; só a validação do destino resolvido o recusa.
+#[test]
+fn undo_recusa_dir_que_e_atalho_para_uma_pasta_de_segredo_comum() {
+    let errados: Vec<String> = ["adopt", "link"]
+        .iter()
+        .filter_map(|acao| {
+            let c = cenario(&format!("a4-atalho-comum-{acao}"));
+            let ssh = c.real.join(".ssh");
+            std::fs::create_dir_all(&ssh).unwrap();
+            std::fs::write(ssh.join(".bashrc"), "# teste\n").unwrap();
+            let atalho = c.raiz.join("atalho");
+            symlink(&ssh, &atalho).unwrap();
+            let r = desfazer_com_historico_de(&c, acao, &atalho);
+            (!recusou_por_segredo(&r))
+                .then(|| format!("{acao}: sucesso={} stderr={}", r.sucesso, r.stderr))
+        })
+        .collect();
+    assert!(errados.is_empty(), "{errados:#?}");
+}
+
+/// Revisão do #632 (I3). O `dir set` e o `undo` canonicalizam o `dir` antes de checar: um atalho
+/// para dentro do cofre de `~/.ssh` (symlink) é recusado, e o texto do atalho não basta.
+#[test]
+fn dir_set_e_undo_canonicalizam_um_atalho_antes_de_checar_o_destino_da_pasta_de_segredo() {
+    let (c, dir) = cenario_com_ssh_symlink("a4-atalho-no-cofre");
+    let cofre = dir.parent().unwrap().to_path_buf();
+    let atalho = c.raiz.join("atalho");
+    symlink(&cofre, &atalho).unwrap();
+    let via_atalho = atalho.join("dot");
+    let definir = rodar(
+        &c,
+        &c.home,
+        &["dotfiles", "dir", "set", via_atalho.to_str().unwrap()],
+    );
+    let desfazer = desfazer_com_historico_de(&c, "adopt", &via_atalho);
+    let errados: Vec<String> = [("dir set", definir), ("undo", desfazer)]
+        .into_iter()
+        .filter(|(_, r)| !recusou_por_segredo(r))
+        .map(|(nome, r)| format!("{nome}: sucesso={} stderr={}", r.sucesso, r.stderr))
+        .collect();
+    assert!(errados.is_empty(), "{errados:#?}");
+}
+
+/// Revisão do #632 (I2). `~/.claude` também é uma pasta de nome fixo: se for symlink, o destino dela
+/// conta como segredo.
+#[test]
+fn dir_set_recusa_pasta_dentro_do_destino_de_dot_claude_que_e_symlink() {
+    let c = cenario("a4-claude");
+    let destino = c.raiz.join("c/claude");
+    let dir = destino.join("dot");
+    std::fs::create_dir_all(&dir).unwrap();
+    symlink(&destino, c.real.join(".claude")).unwrap();
+    let r = rodar(
+        &c,
+        &c.home,
+        &["dotfiles", "dir", "set", dir.to_str().unwrap()],
+    );
+    assert!(
+        recusou_por_segredo(&r),
+        "sucesso={} stderr={}",
+        r.sucesso,
+        r.stderr
+    );
+}
+
+/// Revisão do #632 (I4). Um erro ao resolver o `dir` do histórico que não é "não existe" (aqui,
+/// `ENOTDIR`: um componente é um arquivo) falha fechado no `undo`, dizendo qual pasta.
+#[test]
+fn undo_falha_fechado_se_o_dir_do_historico_nao_resolve() {
+    let c = cenario("a4-undo-enotdir");
+    let arquivo = c.raiz.join("arquivo-comum");
+    std::fs::write(&arquivo, "não é pasta\n").unwrap();
+    let r = desfazer_com_historico_de(&c, "link", &arquivo.join("x"));
+    assert!(
+        !r.sucesso && r.stderr.contains("resolvendo a pasta-fonte"),
+        "sucesso={} stderr={}",
+        r.sucesso,
+        r.stderr
+    );
+}
+
+/// Revisão do #632 (I5). `~/.config` que é um arquivo comum (então `~/.config/gh` não existe) não
+/// pode travar todo comando de pasta-fonte: isso é "ausente", como `NotFound`.
+#[test]
+fn config_que_e_arquivo_comum_nao_trava_o_dir_set() {
+    let c = cenario("a4-config-arquivo");
+    std::fs::write(c.real.join(".config"), "não é pasta\n").unwrap();
+    let outra = c.raiz.join("outra");
+    std::fs::create_dir_all(&outra).unwrap();
+    let r = rodar(
+        &c,
+        &c.home,
+        &["dotfiles", "dir", "set", outra.to_str().unwrap()],
+    );
+    assert!(r.sucesso, "stderr={}", r.stderr);
+}
