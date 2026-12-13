@@ -2,6 +2,17 @@
 
 Mais recente no topo.
 
+### 2026-12-13 — Sessão 113, P-29 (a3): o relatório resolve o alvo do symlink pelo HOME real e compara com todas as formas (#668; mutações #669 a #674, fechadas)
+
+- **Sessão individual, plano aprovado em plan mode.** Quem usa: o dono, só com HOME por symlink e link com `..`; endurecimento de exibição (a nota "(fora do HOME)"), não aproxima o produto da vez de um pagante (não li `docs/`).
+- **Etapa 0, reprodução do limite (nunca reproduzido antes):** `6c67238` (esqueleto `classify(real, ..)` que ignora o parâmetro): caíram o unitário e `relatorio_marca_fora_do_home_o_link_relativo_com_dois_pontos_que_so_a_forma_crua_veria_dentro` (`outside_home: false`, esperado `true`), por asserção. O limite do P-29 (a3) era real.
+- **Mudança:** `classify` ganha `real`; `leaves_home(base, home, link, target)` resolve sempre a partir da pasta do link em `base` (o HOME real) e compara com cada forma do HOME (`all`). Sem `climbs_from_link`. `render.rs`, a GUI e o JSON não mudam.
+- **Mudança de rumo em relação ao plano, achada pela revisão adversária:** o plano (e o `7a8f541`) comparava alvo relativo com `..` só com o HOME real. No layout `/home/u -> /data/u`, o alvo `../../home/u/x` o kernel segue de volta para dentro, e a versão do plano o marcava "fora" (o código anterior acertava). Provado pelo CI em `e217ebe`: caíram a linha nova do unitário e `relatorio_nao_marca_fora_do_home_o_link_com_dois_pontos_que_volta_pelo_symlink_do_home`, os dois por asserção, com a premissa (`canonicalize`) verde. A tabela do plano também tinha um valor errado (`../dados/u/x`; o certo é `../u/x`).
+- **Revisor (2 leituras, `adversarial-reviewer`):** a 1ª achou a regressão acima (1 importante), a premissa tautológica do teste de CLI (corrigida: `canonicalize`) e o texto do limite; a 2ª, sobre o delta, 0 divergências em 336 comparações de uma sonda em Python contra o kernel real (modelo do Rust, **não o binário**). O `security-auditor` não rodou: só exibição, sem filtro de segurança (§4 não se aplica).
+- **Mutações (base `87e10d1`, CI lido por nome):** N1 (resolve pela forma de cada HOME) caiu em 3: o unitário novo e dois de CLI (previ 2; o `..._volta_pelo_symlink_do_home` também cai, porque a base crua `/x/home/../../home/x` sai do HOME); N3 (`any`) caiu em 5 (previ os 2 unitários; os 3 de CLI também apareceram, porque o CI roda sem parar no primeiro binário que falha); N4 (só o HOME real) caiu em 4, os previstos; N5c (ignora a pasta do link) caiu em 5: os 3 unitários previstos e 2 de CLI não previstos. **N5 e N5b não contam:** caíram no Clippy (`Some(x).filter` e `E0716`), nenhum teste rodou; refeita como N5c. Nenhuma sobreviveu.
+- **Não verificado:** o binário em máquina real com HOME por symlink (só o CI e o modelo do revisor); o limite de alvo absoluto com `..` depois do HOME cru e o de pasta intermediária por symlink (`~/.config` do stow), que ficam no P-29.
+- **Próximo:** não escrevi (não li ROADMAP nem ADRs). O P-29 só tem limites baixos abertos; P-25 e P-26 dependem do PC do dono.
+
 ### 2026-12-13 — Sessão 112, P-29 (b): limite da pasta-fonte gravável por outros registrado no `SECURITY.md` §8
 
 - **Sessão individual, só docs.** Quem usa: ninguém muda; manutenção, não aproxima o produto da vez de um pagante (não li `docs/`).
