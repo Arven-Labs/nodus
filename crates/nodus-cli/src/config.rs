@@ -148,8 +148,7 @@ fn dotfiles_dir(table: &toml::Table) -> Result<Option<PathBuf>> {
         None => Ok(None),
         Some(toml::Value::String(value)) => {
             let dir = Path::new(value);
-            dotfiles::check_dir_shape(dir)
-                .map_err(|e| anyhow::anyhow!("`dotfiles_dir`: {value:?}: {e}"))?;
+            dotfiles::check_dir_shape(dir).map_err(|e| anyhow::anyhow!("`dotfiles_dir`: {e}"))?;
             Ok(Some(dir.to_path_buf()))
         }
         Some(_) => bail!("`dotfiles_dir` precisa ser texto"),
