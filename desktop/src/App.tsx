@@ -498,7 +498,7 @@ function HistoryItem({ entry, n, canUndo, onRefresh }: { entry: HistoryEntry; n:
   const requested = isSync
     ? `${entry.requested.join(", ")} -> ${entry.installed.join(", ")}`
     : entry.action === "update"
-      ? `plano (nomes registrados, até ${MAX_UPDATE_NAMES}): ${entry.requested.join(", ")}${entry.requested.length >= MAX_UPDATE_NAMES ? " (pode haver mais)" : ""}`
+      ? `plano (nomes registrados, até ${MAX_UPDATE_NAMES}): ${entry.requested.join(", ")}${entry.requested.length > MAX_UPDATE_NAMES ? " (pode haver mais)" : ""}`
       : entry.requested.join(", ");
   return (
     <li data-testid="history-entry">
