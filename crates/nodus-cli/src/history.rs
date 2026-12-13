@@ -114,7 +114,6 @@ fn write_line(
             break Ok(());
         }
         match write(file, &bytes[written..]) {
-            Ok(0) => break Err(std::io::ErrorKind::WriteZero.into()),
             Ok(n) => written += n,
             Err(erro) if erro.kind() == std::io::ErrorKind::Interrupted => {}
             Err(erro) => break Err(erro),
