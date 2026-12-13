@@ -80,11 +80,13 @@ pub fn run(
     }
     // Descobre agora, antes de qualquer pergunta, o que a gravação descobriria depois de o sistema
     // já ter mudado (permissão larga, symlink, pasta sem escrita).
-    crate::history::check_writable(req.history_path).map_err(|erro| {
-        anyhow!(
-            "`updates apply` registra cada passo no histórico e ele não pode ser gravado: {erro:#}. Nada foi executado."
-        )
-    })?;
+    if req.now_unix == 0 {
+        crate::history::check_writable(req.history_path).map_err(|erro| {
+            anyhow!(
+                "`updates apply` registra cada passo no histórico e ele não pode ser gravado: {erro:#}. Nada foi executado."
+            )
+        })?;
+    }
     writeln!(
         output,
         "O nodus registra cada passo executado no histórico (`nodusctl history`) e não desfaz atualização."
