@@ -35,13 +35,27 @@ pub fn canonical_home(home: Option<&str>) -> Result<PathBuf> {
 
 /// Recusa uma pasta-fonte canônica que cai dentro do destino de uma pasta de segredo que é symlink
 /// (`~/.ssh -> /mnt/cofre/ssh`, P-29 a4) ou que CONTÉM esse destino (`dotfiles_dir = ~/dotfiles`
-/// com `~/.ssh -> ~/dotfiles/ssh`, a4b: o segredo iria para o repositório). `home` é o HOME real. Só entra o destino que difere do
-/// caminho léxico: o resto o `validate_dir` já recusa pelo texto (e no lote `link --all` isso vira
-/// "pulado", não erro). Pasta de segredo inexistente (ou com um componente que não é pasta, como um
-/// `~/.config` que é arquivo) é ignorada; qualquer outro erro ao resolvê-la (loop de symlink,
-/// permissão) falha fechado, dizendo qual pasta, e vale para todo comando que passa por aqui. A
-/// recusa diz qual pasta de segredo bateu. `dir` precisa já ser canônico.
+/// com `~/.ssh -> ~/dotfiles/ssh`, a4b: o segredo iria para o repositório). `home` é o HOME real.
+/// Só entra o destino que difere do caminho léxico: com a pasta de segredo comum, "dentro" o
+/// `validate_dir` recusa pelo texto (e no lote `link --all` isso vira "pulado", não erro) e
+/// "contém" só existe para o HOME inteiro (também no `validate_dir`). Pasta de segredo inexistente
+/// (ou com um componente que não é pasta, como um `~/.config` que é arquivo) é ignorada; qualquer
+/// outro erro ao resolvê-la (loop de symlink, permissão) falha fechado, dizendo qual pasta, e vale
+/// para todo comando que passa por aqui. A recusa diz qual pasta de segredo bateu. `dir` precisa já
+/// ser canônico. É para os comandos que ESCREVEM na pasta-fonte ou a escolhem.
 pub fn check_source_dir(home: &Path, dir: &Path) -> Result<()> {
+    check_secret_dirs(home, dir, true)
+}
+
+/// Só o lado "dentro" de `check_source_dir`. O `history undo` usa este: desfazer só remove o symlink
+/// ou copia um arquivo já validado para o HOME, sem gravar na pasta-fonte, e o `dir` vem do
+/// histórico, onde "mude o `dotfiles_dir`" não ajuda; recusá-lo por "contém" tiraria de quem adotou
+/// com o layout stow a única reversão pelo nodus (decisão do dono, 2026-12-13).
+pub fn check_source_dir_inside(home: &Path, dir: &Path) -> Result<()> {
+    check_secret_dirs(home, dir, false)
+}
+
+fn check_secret_dirs(home: &Path, dir: &Path, also_contains: bool) -> Result<()> {
     for denied in denied_dirs(home) {
         let real = match std::fs::canonicalize(&denied) {
             Ok(real) if real != denied => real,
@@ -65,14 +79,18 @@ pub fn check_source_dir(home: &Path, dir: &Path) -> Result<()> {
                 denied.display()
             )
         })?;
-        check_dir_contains(dir, std::slice::from_ref(&real)).map_err(|e| {
-            anyhow::anyhow!(
-                "pasta-fonte {}: {e} (contém o destino de {}: aponte `dotfiles_dir` para uma \
-                 subpasta que não o contenha, ou mova o segredo para fora da pasta-fonte)",
-                dir.display(),
-                denied.display()
-            )
-        })?;
+        if also_contains {
+            // Sem `{e}`: o texto de `Denied` diz "está dentro de", falso para "contém".
+            check_dir_contains(dir, std::slice::from_ref(&real)).map_err(|_| {
+                anyhow::anyhow!(
+                    "pasta-fonte {}: contém o destino de {}, uma pasta de segredo ou credencial. \
+                     Aponte `dotfiles_dir` para uma pasta que não o contenha (quem espelha o HOME \
+                     inteiro precisa tirar o segredo da pasta-fonte)",
+                    dir.display(),
+                    denied.display()
+                )
+            })?;
+        }
     }
     Ok(())
 }

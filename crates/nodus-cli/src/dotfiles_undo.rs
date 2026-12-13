@@ -5,7 +5,7 @@
 //! revalidados pelo core (contra o HOME real) e aqui (contra o texto cru do `$HOME`). A troca é atômica: cópia para um temporário ao lado do symlink, conferida
 //! byte a byte, e `rename` por cima.
 
-use crate::dotfiles::{check_source_dir, observe};
+use crate::dotfiles::{check_source_dir_inside, observe};
 use crate::dotfiles_adopt::{check_parents, snapshot};
 use anyhow::{Context, Result, bail};
 use nodus_core::dotfiles::{
@@ -78,7 +78,8 @@ fn make_plan(request: &Request, kind: DotfileKind, path: &str, dir: &Path) -> Re
         .with_context(context)?;
     // O `dir` do histórico pode ser um atalho: o destino canônico dele é revalidado contra o HOME real
     // (um atalho para `~/.ssh` comum) e contra o destino das pastas de segredo que são symlink
-    // (P-29 a4). Sem a pasta-fonte (apagada) não há o que resolver: desfazer uma ligação só remove o
+    // (P-29 a4), só o lado "dentro": "contém" (a4b) não vale aqui, porque desfazer não grava na
+    // pasta-fonte e o `dir` vem do histórico. Sem a pasta-fonte (apagada) não há o que resolver: desfazer uma ligação só remove o
     // symlink, e a camada de texto acima continua valendo. Outro erro ao resolver o `dir` falha
     // fechado.
     match fs::canonicalize(dir) {
@@ -86,7 +87,7 @@ fn make_plan(request: &Request, kind: DotfileKind, path: &str, dir: &Path) -> Re
             validate_dir(request.home, &resolved)
                 .context("pasta-fonte inválida")
                 .with_context(context)?;
-            check_source_dir(request.home, &resolved)
+            check_source_dir_inside(request.home, &resolved)
                 .context("pasta-fonte inválida")
                 .with_context(context)?;
         }
