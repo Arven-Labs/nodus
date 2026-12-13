@@ -1055,13 +1055,7 @@ fn snapshot_command(name: Option<String>) -> Result<()> {
     // pasta de segredo (layout stow) segue valendo, como no `undo`. A checagem usa o HOME real; as
     // entradas do relatório seguem lendo o HOME cru. Um HOME que não existe não tem pasta de
     // segredo nem pasta-fonte dentro dele (ela existe), então continua valendo o texto cru.
-    let real_home = match std::fs::canonicalize(&home) {
-        Ok(real) => real,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => home.clone(),
-        Err(e) => {
-            return Err(e).with_context(|| format!("resolvendo o HOME {}", home.display()));
-        }
-    };
+    let real_home = home.clone();
     let dir = dotfiles_source_dir()?;
     nodus_core::dotfiles::validate_dir(&real_home, &dir)
         .map_err(|e| anyhow::anyhow!("pasta-fonte {}: {e}", dir.display()))?;
