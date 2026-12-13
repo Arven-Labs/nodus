@@ -2,6 +2,18 @@
 
 Mais recente no topo.
 
+### 2026-12-13 — Sessão 116, P-26 (e): a falha de programa diz "código 1", não "código Some(1)" (#698; mutações #699 a #702, fechadas)
+
+- **Sessão individual, plano aprovado em plan mode.** Quem usa: o dono, em toda mensagem de falha de programa (CLI e GUI). Manutenção: **não aproxima um pagante** (não existe definição de "produto da vez" em `docs/`; `docs/agents.md:19` diz que o arquivo não existe). Saiu do `/backlog nodus` (item B; o `pm` pôs o item A, P-27 `[ignored]`, na frente, e eu o rebaixei: só aparece com `IgnorePkg` **e** `checkupdates` falhando).
+- **Correção ao `pm`:** ele disse que `apply.rs:224` e `sync.rs:470` fixavam o texto; são só fixtures, e nenhuma asserção conferia `Some(`. Os testes que dependem do texto usam `contains("terminou com erro")`.
+- **Mudança:** `exit_description` (`runner.rs`) escreve "código N" ou "interrompido por sinal"; o `Display` de `RunnerError::Failed` e o `git_error` (`repos.rs`) a usam. Fixtures de `apply.rs` e `sync.rs` atualizadas. P-26 (e) riscado no `PENDING.md` e no ADR 0037:60 (este último por achado do revisor).
+- **Rodada vermelha (`90f71fe`, esqueleto que ainda devolvia o Debug):** os 4 testes novos caíram por asserção, no passo Tests, depois do clippy (`runner::tests::falha_com_codigo_diz_o_numero_sem_some`, `...falha_sem_codigo_diz_que_foi_interrompido_por_sinal`, `repos::tests::git_error_com_codigo_diz_o_numero_sem_some`, `...git_error_sem_codigo_diz_que_foi_interrompido_por_sinal`). Um 5º teste, `process::tests::programa_morto_por_sinal_vira_code_none_e_o_texto_diz_sinal` (entrou depois, achado do revisor), é **caracterização, verde de primeira**: prende que `code: None` é morte por sinal com um `sh -c 'kill -TERM $$'` real.
+- **Revisão adversarial (antes das mutações):** achou o ADR 0037:60 (aplicado), a falta de teste da premissa "None = sinal" (aplicado) e a dúvida sobre o texto. O delta depois dela foi só teste e ADR, sem texto novo, e não voltou ao revisor. `security-auditor` não rodou (fora do §4).
+- **Mutações (base `9828516`, CI lido por nome com `ci-falhas.sh`, 4 de 4 caíram):** M1 `Some` com Debug (#699): os 2 previstos. M2 `None` com outro texto (#700): os 3 previstos. M3 `git_error` sem o ramo `Failed` (#701): os 2 previstos **mais** `sync::tests::merge_que_falha_vira_erro_sem_o_nome_do_programa_auxiliar` (não previsto: `sync` passa por `git_error`). M4 `Display` ignora o código (#702): o 1 previsto.
+- **Decisão em aberto, do dono:** o texto do `None`. Escolha minha: "terminou com erro (interrompido por sinal)". O revisor aponta que "interrompido" sugere Ctrl-C e que SIGSEGV e o OOM-killer também caem aqui, e que "encerrado por sinal" é mais exato; Ctrl-C através do `sudo` sai como "código 130", então o texto de sinal aparece quase só com `git`, ou `pacman`/`flatpak` sem `sudo`. Trocar custa uma edição e um CI.
+- **Não verificado:** a GUI real (o e2e do `desktop/` não usa o texto de `RunnerError`; o `nodusctl.rs:389` da GUI mostra o `Display` do `ExitStatus` em inglês, fora do escopo); o `undo.rs:78-81` ainda escreve "falhou (código sem código)" para sinal (anterior, fora do escopo).
+- **Próximo:** não escrevi (o `/backlog` deixou o A, o C e o D em aberto; o dono escolhe).
+
 ### 2026-12-13 — Sessão 115, P-29 (c) e (d): (d) não era bug, (c) só exibição (#692; medição #691 e mutações #693 a #697, fechadas)
 
 - **Sessão individual, plano aprovado em plan mode.** Quem usa: o dono; é manutenção, **não aproxima o produto da vez de um pagante** (não li `docs/`). Decisões do dono (2026-12-13): (c) só medir e registrar; (d) teste de caracterização, sem mudar o texto.

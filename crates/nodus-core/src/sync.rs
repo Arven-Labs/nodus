@@ -467,7 +467,7 @@ mod tests {
     fn erro_de_leitura_e_fetch_que_falhou_pulam_sem_rodar_git() {
         let git = Git::limpo();
         let mut s = estado(0, 1);
-        s.error = Some("git terminou com erro (código Some(128))".into());
+        s.error = Some("git terminou com erro (código 128)".into());
         assert!(matches!(
             decisao(&git, &s),
             SyncDecision::Skip {
