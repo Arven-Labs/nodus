@@ -59,7 +59,7 @@ fn open_for_append(path: &Path) -> Result<File> {
     let dir = path.parent().context("caminho do histórico sem pasta")?;
     DirBuilder::new()
         .recursive(true)
-        .mode(0o700)
+        .mode(0o755)
         .create(dir)
         .with_context(|| format!("criando {}", dir.display()))?;
     check_file(path)?;
