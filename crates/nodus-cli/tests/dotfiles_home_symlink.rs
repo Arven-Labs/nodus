@@ -510,18 +510,41 @@ fn dir_set_recusa_pasta_dentro_do_destino_de_dot_claude_que_e_symlink() {
         r.sucesso,
         r.stderr
     );
+    // A mensagem nomeia a pasta que bateu (`.claude` não é o 1º item da lista).
+    let frase = format!("dentro do destino de {}", c.real.join(".claude").display());
+    assert!(
+        r.stderr.contains(&frase),
+        "esperava {frase:?} em {}",
+        r.stderr
+    );
 }
 
-/// Revisão do #632 (I4). Um erro ao resolver o `dir` do histórico que não é "não existe" (aqui,
-/// `ENOTDIR`: um componente é um arquivo) falha fechado no `undo`, dizendo qual pasta.
+/// Revisão do #632 (I4). Um erro ao resolver o `dir` do histórico que não é "não existe" (aqui, um
+/// loop de symlink, `ELOOP`) falha fechado no `undo`, dizendo qual pasta.
 #[test]
 fn undo_falha_fechado_se_o_dir_do_historico_nao_resolve() {
+    let c = cenario("a4-undo-eloop");
+    let laco = c.raiz.join("laco");
+    symlink("laco", &laco).unwrap();
+    let r = desfazer_com_historico_de(&c, "link", &laco.join("x"));
+    assert!(
+        !r.sucesso && r.stderr.contains("resolvendo a pasta-fonte"),
+        "sucesso={} stderr={}",
+        r.sucesso,
+        r.stderr
+    );
+}
+
+/// Revisão do #632 (2ª leitura, I2). Um `dir` do histórico com um componente que é arquivo comum
+/// (`ENOTDIR`) também é "ausente", como no `check_source_dir`: a ligação ainda chega à confirmação.
+#[test]
+fn undo_trata_dir_com_componente_arquivo_como_pasta_ausente() {
     let c = cenario("a4-undo-enotdir");
     let arquivo = c.raiz.join("arquivo-comum");
     std::fs::write(&arquivo, "não é pasta\n").unwrap();
     let r = desfazer_com_historico_de(&c, "link", &arquivo.join("x"));
     assert!(
-        !r.sucesso && r.stderr.contains("resolvendo a pasta-fonte"),
+        !r.sucesso && r.stderr.contains("sem terminal interativo"),
         "sucesso={} stderr={}",
         r.sucesso,
         r.stderr
