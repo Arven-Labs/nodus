@@ -101,7 +101,7 @@ fn check_secret_dirs(home: &Path, dir: &Path, also_contains: bool) -> Result<()>
             // Sem `{e}`: o texto de `Denied` diz "está dentro de", falso para "contém".
             check_dir_contains(dir, std::slice::from_ref(&real)).map_err(|_| {
                 anyhow::anyhow!(
-                    "pasta-fonte {}: contém o destino de {}, um caminho de segredo ou credencial. {CONTAINS_HINT}",
+                    "pasta-fonte {}: contém o destino de {}, um caminho de segredo ou credencial.",
                     dir.display(),
                     denied.display()
                 )
