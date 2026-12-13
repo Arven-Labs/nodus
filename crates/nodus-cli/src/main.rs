@@ -1050,13 +1050,22 @@ fn snapshot_command(name: Option<String>) -> Result<()> {
     // O HOME e a pasta-fonte vêm antes de qualquer programa externo: sem HOME o snapshot erra, em
     // vez de gravar `dotfiles: false` em silêncio.
     let home = dotfiles::home_dir(std::env::var("HOME").ok().as_deref())?;
-    // O snapshot GRAVA `.nodus/snapshots/` na pasta-fonte: confere a denylist como o `adopt` (P-29
-    // a4c). A checagem usa o HOME real; as entradas do relatório seguem lendo o HOME cru.
-    let real_home = dotfiles::canonical_home(std::env::var("HOME").ok().as_deref())?;
+    // O snapshot GRAVA `.nodus/snapshots/` na pasta-fonte: não grava dentro de uma pasta de segredo
+    // (P-29 a4c). Só o lado "dentro": ele não copia segredo, então a pasta-fonte que CONTÉM uma
+    // pasta de segredo (layout stow) segue valendo, como no `undo`. A checagem usa o HOME real; as
+    // entradas do relatório seguem lendo o HOME cru. Um HOME que não existe não tem pasta de
+    // segredo nem pasta-fonte dentro dele (ela existe), então continua valendo o texto cru.
+    let real_home = match std::fs::canonicalize(&home) {
+        Ok(real) => real,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => home.clone(),
+        Err(e) => {
+            return Err(e).with_context(|| format!("resolvendo o HOME {}", home.display()));
+        }
+    };
     let dir = dotfiles_source_dir()?;
     nodus_core::dotfiles::validate_dir(&real_home, &dir)
         .map_err(|e| anyhow::anyhow!("pasta-fonte {}: {e}", dir.display()))?;
-    dotfiles::check_source_dir(&real_home, &dir)?;
+    dotfiles::check_source_dir_inside(&real_home, &dir)?;
     let name = match name {
         Some(name) => name,
         None => default_snapshot_name()?,

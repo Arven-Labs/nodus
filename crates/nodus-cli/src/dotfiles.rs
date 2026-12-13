@@ -25,7 +25,8 @@ pub fn home_dir(home: Option<&str>) -> Result<PathBuf> {
 /// (`Request.raw_home`). Quem tem uma adoção ou ligação antiga numa pasta de segredo, feita com HOME
 /// por symlink antes do #615, não desfaz mais pelo nodus: numa ligação, remova o symlink à mão; numa
 /// adoção, copie `<dir>/<caminho>` por cima do symlink (a fonte não é tocada).
-/// O `snapshot` segue com o `home_dir` cru (não revalida pasta-fonte). O relatório `dotfiles`
+/// O `snapshot` lê as entradas pelo `home_dir` cru, mas confere a pasta-fonte contra o HOME real
+/// (P-29 a4c), com o cru se o HOME não existe. O relatório `dotfiles`
 /// observa pelo real e compara os alvos com as duas formas (cru e real), com o cru como fallback se
 /// o HOME não resolve.
 pub fn canonical_home(home: Option<&str>) -> Result<PathBuf> {
