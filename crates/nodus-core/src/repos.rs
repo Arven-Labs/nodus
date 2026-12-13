@@ -118,9 +118,7 @@ pub(crate) fn run_git(
 /// Mensagem sem o nome do programa auxiliar (`env`): o usuário pensa em `git`.
 pub(crate) fn git_error(erro: &RunnerError) -> String {
     match erro {
-        RunnerError::Failed { code, .. } => {
-            format!("git terminou com erro ({})", exit_description(*code))
-        }
+        RunnerError::Failed { code, .. } if exit_description(*code).is_empty() => String::new(),
         outro => outro.to_string(),
     }
 }
