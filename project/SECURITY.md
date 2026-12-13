@@ -74,11 +74,12 @@ Rodar `git` num repositório que não é seu não é automaticamente seguro: o G
 - Executar `git` com configuração isolada, na lista de argumentos: `GIT_CONFIG_NOSYSTEM=1`, `GIT_CONFIG_GLOBAL=/dev/null`, `GIT_ALLOW_PROTOCOL=file:https:ssh`, `GIT_TERMINAL_PROMPT=0`, `-c core.fsmonitor=false -c core.hooksPath=/dev/null -c core.sshCommand=ssh -c core.gitProxy= -c credential.helper= -c protocol.ext.allow=never` e, no `fetch`, `--upload-pack=git-upload-pack`. Medido contra um repositório hostil no git 2.56.0 (ADR 0009).
 - **Nunca `git status`** nem comando que olhe a árvore de trabalho: um filtro `clean` com nome escolhido pelo atacante o executa mesmo com o isolamento (medido). O nodus lê só refs (`for-each-ref`, `rev-list`, `rev-parse`).
 - Tratar nomes de branch, remoto e tag como entrada não confiável (T7).
-- **Não verificado:** `credential.helper` (não medido), `pre-auto-gc` (não consegui disparar o vetor), outros vetores e outras versões do Git. A receita vale para o que foi medido, não é garantia de segurança. Repetir `project/spikes/p09-git/medir.sh` ao trocar a versão do Git.
+- **`credential.helper`: medido em 2026-12-01** (PR #330, Git 2.56.1 no runner; `project/adr/0009-git-isolado.md`).
+- **Não verificado:** `pre-auto-gc` (não consegui disparar o vetor), outros vetores e outras versões do Git. A receita vale para o que foi medido, não é garantia de segurança. Repetir `project/spikes/p09-git/medir.sh` ao trocar a versão do Git.
 
 ## 7. Supply chain do próprio nodus
 
-Decidido no ADR 0010 (P-08): o primeiro canal é código-fonte (PKGBUILD no AUR ou `cargo install --locked --tag`); cada versão é uma tag Git assinada pelo dono, com `sha256sums` no PKGBUILD e `Cargo.lock` versionado. O nodus não tem `self-update`, então downgrade fica com o gerenciador de pacotes. **Binário distribuído, instalador ou agente que se atualiza estão proibidos sem ADR novo** (assinatura, chaves, rotação, revogação, downgrade). Ainda **não existe** chave de assinatura configurada nem tag (P-13), nem PKGBUILD (P-14). Dependências Rust passam pela triagem do workspace (ADR 0006) e pelo CI.
+Decidido no ADR 0010 (P-08): o primeiro canal é código-fonte (PKGBUILD no AUR ou `cargo install --locked --tag`); cada versão é uma tag Git assinada pelo dono, com `sha256sums` no PKGBUILD e `Cargo.lock` versionado. O nodus não tem `self-update`, então downgrade fica com o gerenciador de pacotes. **Binário distribuído, instalador ou agente que se atualiza estão proibidos sem ADR novo** (assinatura, chaves, rotação, revogação, downgrade). A chave de assinatura existe (P-13) e há a tag `v0.1.0` (não verifiquei se ela está assinada); o PKGBUILD está escrito e medido, mas não publicado no AUR (P-14, bloqueado pela P-02). Dependências Rust passam pela triagem do workspace (ADR 0006) e pelo CI.
 
 ## 8. Fora deste modelo (lacunas conhecidas)
 

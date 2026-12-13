@@ -2,6 +2,14 @@
 
 Mais recente no topo.
 
+### 2026-12-13 — Sessão 122, docs defasados: ROADMAP (Fase 1.5) e SECURITY (§6 e §7)
+
+- **Sessão individual, plano aprovado em plan mode** (item A do `/backlog nodus`). Quem usa: ninguém de fora; manutenção de docs, **não aproxima o produto da vez** (anchor, `docs/produto-da-vez.md`). Só texto: sem código, sem teste novo, sem rodada vermelha nem mutação.
+- **Decisões do dono (2026-12-13):** fechar a Fase 1.5 de leitura; `SECURITY.md` §7 com a redação curta do estado atual.
+- **Mudança:** (1) `ROADMAP.md`, linha da 1.5: tira "ainda não vistas" e "falta só a verificação visual"; registra que o dono viu as três abas na janela real em 2026-11-18 ("tudo certo", só relato, sem detalhe; `SESSIONS.md`, Sessão 21 continuação 15) e que a 1.5 de leitura está fechada. (2) `SECURITY.md` §6: `credential.helper` deixa de ser "não medido" (medido em 2026-12-01, PR #330, `adr/0009-git-isolado.md:49`). (3) `SECURITY.md` §7: a chave de assinatura existe (P-13), há a tag `v0.1.0`, o PKGBUILD está escrito e não publicado (P-14, bloqueado pela P-02).
+- **Não verificado:** se a tag `v0.1.0` está assinada (`git tag -v` pede `gpg.ssh.allowedSignersFile`, que não existe aqui); o relato de 2026-11-18 não diz o que foi comparado com o terminal. **Achado, não corrigido:** o `PENDING.md` P-13 ainda diz "nenhuma tag real foi criada", e `v0.1.0` existe (aponta para um commit de 2026-11-17).
+- **Próximo:** não escrevi (a leitura do item B, verificação real na VM, está no relatório do `/backlog`).
+
 ### 2026-12-13 — Sessão 121, P-26 (4)(f): `history undo` de uma atualização recusa com frase própria (#725)
 
 - **Sessão individual, plano aprovado em plan mode** (item A do `/backlog nodus`). Quem usa: o dono, ao tentar desfazer uma atualização. Manutenção: **não aproxima o produto da vez** (`docs/produto-da-vez.md`: anchor; as Sessões 116 a 120 dizem "sem produto da vez", defasado). Frase escolhida pelo dono (2026-12-13, 3 opções): "a entrada N é uma atualização do sistema (`updates apply`) e não tem desfazer (nada foi executado)".
