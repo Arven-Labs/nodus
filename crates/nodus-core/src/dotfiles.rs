@@ -121,7 +121,8 @@ pub struct Entry {
 /// (`/home/u -> /data/u`, alvo `../../home/u/x`, que o kernel segue de volta para dentro).
 ///
 /// Limite: a comparação é léxica e não segue nenhum symlink do caminho. Alvo ABSOLUTO com `..`
-/// depois do HOME cru (`/home/u/../x`) é resolvido pelo kernel depois de seguir o symlink do HOME;
+/// depois do HOME cru (`/data/home/../home/x` com `/data/home -> /data/dados/u`: o kernel segue o
+/// symlink do HOME antes do `..` e cai em `/data/dados/home/x`, fora; o texto diz dentro);
 /// pasta intermediária por symlink (`~/.config` do stow) muda a pasta física do link. O efeito é só a
 /// nota "(fora do HOME)" errada. `homes` precisa ter ao menos uma forma.
 pub fn classify(real: &Path, homes: &[&Path], path: &str, observed: Observed) -> Entry {
@@ -800,7 +801,7 @@ mod tests {
     #[test]
     fn alvo_relativo_e_resolvido_pela_pasta_fisica_do_link_e_comparado_com_todas_as_formas() {
         let casos = [
-            // Layout irmão: real `/data/dados/u`, cru `/data/home`.
+            // Layout de profundidades diferentes: real `/data/dados/u`, cru `/data/home`.
             // `../home/x` -> `/data/dados/home/x` (fora); pelo texto cru daria `/data/home/x`.
             ("/data/dados/u", "/data/home", "../home/x", true),
             ("/data/dados/u", "/data/home", "dotfiles/../../home/x", true),

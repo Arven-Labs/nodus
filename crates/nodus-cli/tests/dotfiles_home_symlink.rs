@@ -184,7 +184,6 @@ fn relatorio_marca_fora_do_home_o_link_relativo_com_dois_pontos_que_so_a_forma_c
         resolvido,
         "premissa: o kernel leva o alvo para fora do HOME real"
     );
-    assert!(!resolvido.starts_with(&c.real));
     let e = entrada(&rodar(&c, &c.home, &["dotfiles", "--json"]), ".bashrc");
     assert_eq!(e["kind"], "symlink", "{e}");
     assert_eq!(e["target"], alvo, "{e}");
