@@ -10,7 +10,8 @@ use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 
 /// A maioria das linhas tem ~200 bytes; a v6 (`updates apply`) chega a ~2 a 3 KB com 50 nomes. 8 MiB
-/// cabem milhares de execuções e barram arquivo gigante.
+/// cabem milhares de execuções e barram arquivo gigante: `read` recusa arquivo maior, e `append` e
+/// `check_writable` recusam passar disso (P-26).
 pub const MAX_HISTORY_BYTES: u64 = 8 * 1024 * 1024;
 
 /// Onde fica o histórico. Função pura: as variáveis de ambiente entram como argumento. Só valem
@@ -52,9 +53,10 @@ pub(crate) fn check_file(path: &Path) -> Result<bool> {
     Ok(true)
 }
 
-/// Abre o histórico para acrescentar, criando a pasta (0700) e o arquivo (0600) se faltarem e
-/// recusando o que `check_file` recusa. É o que `append` faz antes de escrever; `check_writable`
-/// o usa para descobrir o problema antes de um comando que mexe no sistema.
+/// Abre o histórico para acrescentar, criando a pasta (0700) e o arquivo (0600) se faltarem,
+/// recusando o que `check_file` recusa e um arquivo que já está no teto de 8 MiB (nenhuma entrada
+/// caberia). É o que `append` faz antes de escrever; `check_writable` o usa para descobrir o
+/// problema antes de um comando que mexe no sistema.
 fn open_for_append(path: &Path) -> Result<File> {
     let dir = path.parent().context("caminho do histórico sem pasta")?;
     DirBuilder::new()
@@ -63,27 +65,53 @@ fn open_for_append(path: &Path) -> Result<File> {
         .create(dir)
         .with_context(|| format!("criando {}", dir.display()))?;
     check_file(path)?;
-    OpenOptions::new()
+    let file = OpenOptions::new()
         .create(true)
         .append(true)
         .mode(0o600)
         .open(path)
-        .with_context(|| format!("abrindo {}", path.display()))
+        .with_context(|| format!("abrindo {}", path.display()))?;
+    let tamanho = file
+        .metadata()
+        .with_context(|| format!("examinando {}", path.display()))?
+        .len();
+    if tamanho >= MAX_HISTORY_BYTES {
+        return Err(erro_de_limite(path));
+    }
+    Ok(file)
 }
 
 /// Confere, sem acrescentar linha nenhuma, que o histórico pode ser acrescentado (pasta, permissão,
-/// symlink, abertura para escrita). Cria a pasta e um arquivo vazio se faltarem, como o `append`
-/// criaria; o arquivo vazio é um histórico vazio válido.
+/// symlink, abertura para escrita e teto de 8 MiB: um arquivo nesse tamanho não aceita outra
+/// entrada). Cria a pasta e um arquivo vazio se faltarem, como o `append` criaria; o arquivo vazio
+/// é um histórico vazio válido.
 pub fn check_writable(path: &Path) -> Result<()> {
     open_for_append(path).map(|_| ())
 }
 
-/// Acrescenta uma entrada (uma linha inteira). Se a gravação falha no meio, `write_line` devolve o
-/// arquivo ao tamanho de antes quando consegue.
+/// O erro de teto do histórico, o mesmo em `check_writable` e `append`. A saída é mover o arquivo
+/// à mão: o nodus não tem poda nem rotação do histórico.
+fn erro_de_limite(path: &Path) -> anyhow::Error {
+    anyhow::anyhow!(
+        "o histórico {} passaria de 8 MiB; mova o arquivo para outro lugar e tente de novo",
+        path.display()
+    )
+}
+
+/// Acrescenta uma entrada (uma linha inteira). Recusa sem tocar no arquivo quando a linha passaria
+/// de 8 MiB (`MAX_HISTORY_BYTES`). Se a gravação falha no meio, `write_line` devolve o arquivo ao
+/// tamanho de antes quando consegue.
 pub fn append(path: &Path, entry: &HistoryEntry) -> Result<()> {
     let mut file = open_for_append(path)?;
     let mut line = to_line(entry);
     line.push('\n');
+    let tamanho = file
+        .metadata()
+        .with_context(|| format!("examinando {}", path.display()))?
+        .len();
+    if tamanho.saturating_add(line.len() as u64) > MAX_HISTORY_BYTES {
+        return Err(erro_de_limite(path));
+    }
     write_line(&mut file, line.as_bytes(), |f, b| f.write(b))
         .with_context(|| format!("gravando em {}", path.display()))
 }
