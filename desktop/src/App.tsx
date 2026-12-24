@@ -3,7 +3,7 @@ import { parseActionOutcome } from "./lib/action";
 import { BackendError, readNodusctl, runAction, type Command } from "./lib/backend";
 import { type Comparison, type DotfileState, type DotfilesComparison, type ListComparison, type OsInfo, parseCompare } from "./lib/compare";
 import { type Dotfile, parseDotfiles } from "./lib/dotfiles";
-import { canUndo, formatUtc, type HistoryEntry, hasPackageEntry, hasUpdateEntry, MAX_UPDATE_NAMES, parseHistory } from "./lib/history";
+import { canUndo, formatCommand, formatUtc, type HistoryEntry, hasPackageEntry, hasUpdateEntry, MAX_UPDATE_NAMES, parseHistory } from "./lib/history";
 import { parseInventory } from "./lib/inventory";
 import { ParseError } from "./lib/parse";
 import { parsePresetPlan } from "./lib/preset";
@@ -506,7 +506,7 @@ function HistoryItem({ entry, n, canUndo, onRefresh }: { entry: HistoryEntry; n:
       {` ${ACTION_LABEL[entry.action]} · ${resultText(entry.result)}${undoes}`}
       <div className="detail">{`${formatUtc(entry.atUnix)} · ${entry.manager}${where}`}</div>
       <div className="detail">{requested}</div>
-      <div className="detail">{entry.command.join(" ")}</div>
+      <div className="detail">{formatCommand(entry.command)}</div>
       {canUndo && (
         <TerminalAction
           prefix="history"

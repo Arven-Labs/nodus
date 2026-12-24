@@ -318,6 +318,31 @@ test("JSON inesperado: erro visível com o campo", async () => {
   await close();
 });
 
+test("o comando do histórico cita para o shell caminho com espaço, `;`, `|` e aspas, como texto", async () => {
+  const dados = historyFixture();
+  dados.push({
+    version: 4,
+    at_unix: 1700018000,
+    command: ["nodusctl", "dotfiles", "adopt", "--", "meus docs/a;b|c'd"],
+    requested: ["meus docs/a;b|c'd"],
+    installed: ["meus docs/a;b|c'd"],
+    still_missing: [],
+    result: { status: "ok" },
+    action: "adopt",
+    manager: "dotfiles",
+    dir: "/home/exemplo/dotfiles",
+  });
+  const { page, errors, close } = await openApp(browser, app, { handlers: handlers(JSON.stringify(dados)) });
+  await abrirAba(page);
+  await page.getByTestId("history-list").waitFor();
+  const texto = await page.getByTestId("history-entry").nth(0).innerText();
+  assert.match(texto, /#6\b/, "premissa: a entrada nova é a primeira da lista");
+  assert.match(texto, /dotfile adotado/i);
+  assert.match(texto, /nodusctl dotfiles adopt -- 'meus docs\/a;b\|c'\\''d'/);
+  assert.deepEqual(errors, []);
+  await close();
+});
+
 test("nomes, comando e pasta hostis viram texto: nada é executado nem vira elemento", async () => {
   const hostil = historyFixture();
   const payload = '<img src=x onerror="window.__pwned=1">';

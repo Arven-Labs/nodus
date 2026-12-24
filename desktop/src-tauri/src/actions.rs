@@ -742,6 +742,28 @@ mod tests {
         assert_eq!(display_command(&partes(&["nodusctl", "x;y", "$HOME", "`ls`", "a&b", "", "*"])), "nodusctl 'x;y' '$HOME' '`ls`' 'a&b' '' '*'");
     }
 
+    #[test]
+    fn display_command_confere_a_fixture_compartilhada_com_a_gui() {
+        let casos: serde_json::Value = serde_json::from_str(include_str!("../../tests/fixtures/display-command.json")).expect("fixture válida");
+        let casos = casos.as_array().expect("array de casos");
+        assert!(!casos.is_empty(), "a fixture não pode ser vazia");
+        let errados: Vec<String> = casos
+            .iter()
+            .filter_map(|caso| {
+                let partes: Vec<OsString> = caso["parts"]
+                    .as_array()
+                    .expect("parts é array")
+                    .iter()
+                    .map(|p| OsString::from(p.as_str().expect("parts é texto")))
+                    .collect();
+                let esperado = caso["display"].as_str().expect("display é texto");
+                let obtido = display_command(&partes);
+                (obtido != esperado).then(|| format!("{partes:?} => {obtido:?} (esperado {esperado:?})"))
+            })
+            .collect();
+        assert!(errados.is_empty(), "{errados:#?}");
+    }
+
     // --- history undo: privilegiada (`sudo pacman -Rs`), argumento `n` vindo da tela ---
 
     #[test]
