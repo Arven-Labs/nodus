@@ -54,6 +54,7 @@ pub fn run(
     resolve_history: impl FnOnce() -> Result<PathBuf>,
     mut exec: impl FnMut(&[String]) -> Result<(), RunnerError>,
 ) -> Result<Outcome> {
+    let history_path = resolve_history()?;
     if req.json {
         writeln!(output, "{}", serde_json::to_string_pretty(updates)?)?;
         return Ok(Outcome::PlanOnly);
@@ -80,7 +81,6 @@ pub fn run(
             "`updates apply` precisa de terminal interativo para confirmar (não há modo automático)"
         );
     }
-    let history_path = resolve_history()?;
     // Descobre agora, antes de qualquer pergunta, o que a gravação descobriria depois de o sistema
     // já ter mudado (permissão larga, symlink, pasta sem escrita).
     crate::history::check_writable(&history_path).map_err(|erro| {
