@@ -51,7 +51,7 @@ const SYNC_MERGE_ARGS_V5: [&str; 9] = [
     "--ff-only",
     "--no-edit",
     "--no-verify-signatures",
-    "@{u}",
+    "@{upstream}",
 ];
 
 /// argv fixo da v6 para pacman, congelado no leitor (ver `SYNC_MERGE_ARGS_V5`; P-26 (ii)).
