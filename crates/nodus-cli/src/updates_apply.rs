@@ -333,6 +333,8 @@ mod tests {
         comandos: Vec<Vec<String>>,
         /// O histórico gravado (vazio se o arquivo não existe ou a pasta não era gravável).
         historico: Vec<HistoryEntry>,
+        /// Caminho do histórico da rodada, ainda existente enquanto `_tmp` viver.
+        caminho: PathBuf,
         _tmp: TmpDir,
     }
 
@@ -351,9 +353,40 @@ mod tests {
         PastaSemEscrita,
         /// Gravável na checagem; o `exec` o deixa com 0644, e só a gravação depois do comando falha.
         EstragadoPeloComando,
-        /// O arquivo existe com 8 MiB - 1 byte (0600): a reserva dos passos não cabe e a checagem
-        /// recusa antes de perguntar ou executar (P-26 I1).
-        QuaseNoTeto,
+        /// O arquivo existe com este tamanho exato (0600), em JSONL válido: `planned` e `read()`.
+        Tamanho(u64),
+    }
+
+    /// Monta um arquivo com `tamanho` bytes de linhas JSONL válidas (a última pode ter espaços antes
+    /// do `\n` para fechar o tamanho). `append` não lê o arquivo, mas `read` sim; o tamanho exato
+    /// permite montar o limite do teto sem preenchimento inválido.
+    fn arquivo_valido_do_tamanho(path: &std::path::Path, tamanho: u64) {
+        use std::os::unix::fs::PermissionsExt;
+        let command: Vec<String> = ["sudo", "pacman", "-Syu"].map(String::from).to_vec();
+        let base = to_line(&entry_from_update(
+            Manager::Pacman,
+            &["sl".to_string()],
+            &command,
+            ExecResult::Ok,
+            1,
+        ));
+        let linha = base.len() as u64 + 1;
+        let inteiras = tamanho / linha;
+        let resto = tamanho % linha;
+        assert!(inteiras > 0, "premissa: cabe ao menos uma linha");
+        let mut texto = String::with_capacity(tamanho as usize);
+        for _ in 0..inteiras {
+            texto.push_str(&base);
+            texto.push('\n');
+        }
+        if resto > 0 {
+            texto.pop();
+            texto.push_str(&" ".repeat(resto as usize));
+            texto.push('\n');
+        }
+        assert_eq!(texto.len() as u64, tamanho);
+        std::fs::write(path, texto).unwrap();
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600)).unwrap();
     }
 
     /// `falha_em`: o programa (`sudo` ou `flatpak`) cujo comando sai com erro (código 1); os outros
@@ -389,13 +422,8 @@ mod tests {
             std::fs::write(&caminho, "").unwrap();
             std::fs::set_permissions(&caminho, std::fs::Permissions::from_mode(0o644)).unwrap();
         }
-        if historico == Historico::QuaseNoTeto {
-            std::fs::write(
-                &caminho,
-                vec![b'#'; (crate::history::MAX_HISTORY_BYTES - 1) as usize],
-            )
-            .unwrap();
-            std::fs::set_permissions(&caminho, std::fs::Permissions::from_mode(0o600)).unwrap();
+        if let Historico::Tamanho(tamanho) = historico {
+            arquivo_valido_do_tamanho(&caminho, tamanho);
         }
         let req = Request {
             interactive: modo.interactive,
@@ -439,6 +467,7 @@ mod tests {
             saida: String::from_utf8(saida).unwrap(),
             comandos,
             historico,
+            caminho,
             _tmp: tmp,
         }
     }
@@ -830,7 +859,10 @@ mod tests {
             (Historico::PermissaoLarga, "permissão"),
             (Historico::SoLeitura, "abrindo"),
             (Historico::PastaSemEscrita, "abrindo"),
-            (Historico::QuaseNoTeto, "passaria de 8 MiB"),
+            (
+                Historico::Tamanho(crate::history::MAX_HISTORY_BYTES - 1),
+                "passaria de 8 MiB",
+            ),
         ];
         for (estado, causa) in casos {
             let r = rodar_em(&os_dois(), &TERMINAL, "s\ns\n", None, estado);
@@ -843,6 +875,98 @@ mod tests {
             assert!(r.comandos.is_empty(), "nada rodou");
             assert_eq!(perguntas(&r.saida), 0, "{}", r.saida);
         }
+    }
+
+    #[test]
+    fn reserva_do_passo_cobre_todos_os_resultados_e_os_dois_gerenciadores() {
+        let casos = [
+            (
+                Manager::Pacman,
+                vec!["bash".to_string(), "sl".to_string()],
+                &UPDATE_PACMAN_COMMAND[..],
+            ),
+            (
+                Manager::Flatpak,
+                vec!["org.example.App".to_string()],
+                &UPDATE_FLATPAK_COMMAND[..],
+            ),
+        ];
+        let resultados = [
+            ExecResult::Ok,
+            ExecResult::Failed { code: None },
+            ExecResult::Failed { code: Some(0) },
+            ExecResult::Failed { code: Some(-1) },
+            ExecResult::Failed {
+                code: Some(i32::MIN),
+            },
+            ExecResult::Failed {
+                code: Some(i32::MAX),
+            },
+        ];
+        let mut errados = Vec::new();
+        for (manager, planned, command) in &casos {
+            let reserva = reserva_do_passo(*manager, planned, command, AGORA);
+            let command: Vec<String> = command.iter().map(|p| (*p).to_string()).collect();
+            for resultado in &resultados {
+                let entry =
+                    entry_from_update(*manager, planned, &command, resultado.clone(), AGORA);
+                let precisa = to_line(&entry).len() as u64 + 1;
+                if precisa > reserva {
+                    errados.push(format!(
+                        "{manager:?} {resultado:?}: precisa {precisa}, reserva {reserva}"
+                    ));
+                }
+            }
+        }
+        assert!(errados.is_empty(), "{errados:#?}");
+        assert_eq!(
+            reserva_do_passo(Manager::Pacman, &[], &UPDATE_PACMAN_COMMAND, AGORA),
+            0,
+            "passo sem nome não grava entrada"
+        );
+    }
+
+    #[test]
+    fn historico_no_limite_da_reserva_roda_os_dois_passos_e_um_byte_a_menos_recusa_antes() {
+        let pacman = vec!["bash".to_string()];
+        let flatpak = vec!["org.example.App".to_string()];
+        let reserva = reserva_do_passo(Manager::Pacman, &pacman, &UPDATE_PACMAN_COMMAND, AGORA)
+            + reserva_do_passo(Manager::Flatpak, &flatpak, &UPDATE_FLATPAK_COMMAND, AGORA);
+        assert!(reserva > 2, "premissa: a reserva é a das duas entradas");
+        let cabe = crate::history::MAX_HISTORY_BYTES - reserva;
+        let r = rodar_em(
+            &os_dois(),
+            &TERMINAL,
+            "s\ns\n",
+            None,
+            Historico::Tamanho(cabe),
+        );
+        if let Err(erro) = &r.resultado {
+            panic!("{:?}", format!("{erro:#}"));
+        }
+        assert_eq!(r.comandos, vec![pacman_cmd(), flatpak_cmd()]);
+        let tamanho = std::fs::metadata(&r.caminho).unwrap().len();
+        assert!(
+            tamanho > cabe && tamanho <= crate::history::MAX_HISTORY_BYTES,
+            "tamanho final {tamanho}, antes {cabe}, teto {}",
+            crate::history::MAX_HISTORY_BYTES
+        );
+        let lidas = crate::history::read(&r.caminho).unwrap();
+        assert!(lidas.len() > 2, "o arquivo válido continua legível");
+        let nao_cabe = cabe + 1;
+        let r = rodar_em(
+            &os_dois(),
+            &TERMINAL,
+            "s\ns\n",
+            None,
+            Historico::Tamanho(nao_cabe),
+        );
+        let erro = format!("{:#}", r.resultado.unwrap_err());
+        assert!(erro.contains("não pode ser gravado"), "{erro}");
+        assert!(erro.contains("Nada foi executado."), "{erro}");
+        assert!(erro.contains("passaria de 8 MiB"), "{erro}");
+        assert!(r.comandos.is_empty());
+        assert_eq!(perguntas(&r.saida), 0);
     }
 
     #[test]
