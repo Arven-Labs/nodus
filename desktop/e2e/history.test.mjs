@@ -11,6 +11,8 @@ import { launchBrowser, openApp, serveDist } from "./harness.mjs";
 const inventoryText = readFileSync(new URL("../tests/fixtures/inventory.json", import.meta.url), "utf8");
 const historyText = readFileSync(new URL("../tests/fixtures/history.json", import.meta.url), "utf8");
 const historyFixture = () => JSON.parse(historyText);
+// argv que o `nodus-core` grava na linha v5 (`MERGE_ARGS`): os exemplos do e2e usam o argv real, que o `parse_line` aceita.
+const comandoSync = ["git", "-C", "/home/exemplo/ws/repo", "-c", "submodule.recurse=false", "-c", "merge.verifySignatures=false", "merge", "--ff-only", "--no-edit", "--no-verify-signatures", "@{u}"];
 
 let app;
 let browser;
@@ -85,7 +87,7 @@ test("o avanço de repositório (`repos sync`) aparece com os dois commits, o re
   dados.push({
     version: 5,
     at_unix: 1700000200,
-    command: ["git", "-C", "/home/exemplo/ws/repo", "merge", "--ff-only", "@{u}"],
+    command: comandoSync,
     requested: ["1a2b3c4"],
     installed: ["def5678"],
     still_missing: [],
@@ -196,13 +198,27 @@ test("histórico só de atualização: a nota do plano aparece e a dos pacotes p
 });
 
 test("resultado: ok, falhou com código e falhou sem código", async () => {
-  const { page, close } = await openApp(browser, app, { handlers: handlers() });
+  const dados = historyFixture();
+  dados.push({
+    version: 3,
+    at_unix: 1700018000,
+    command: ["sudo", "pacman", "-S", "--needed", "--", "sl"],
+    requested: ["sl"],
+    installed: [],
+    still_missing: ["sl"],
+    result: { status: "failed", code: null },
+    action: "install",
+    manager: "pacman",
+  });
+  const { page, close } = await openApp(browser, app, { handlers: handlers(JSON.stringify(dados)) });
   await abrirAba(page);
   await page.getByTestId("history-list").waitFor();
   const itens = page.getByTestId("history-entry");
-  assert.match(await itens.nth(4).innerText(), /\bok\b/);
-  assert.match(await itens.nth(3).innerText(), /falhou \(código 1\)/);
-  const semCodigo = await itens.nth(1).innerText();
+  assert.equal(await itens.count(), 6);
+  assert.match(await itens.nth(5).innerText(), /\bok\b/);
+  assert.match(await itens.nth(4).innerText(), /falhou \(código 1\)/);
+  const semCodigo = await itens.nth(0).innerText();
+  assert.match(semCodigo, /#6\b/);
   assert.match(semCodigo, /falhou/);
   assert.doesNotMatch(semCodigo, /código/);
   await close();
@@ -228,7 +244,7 @@ test("a nota diz que o histórico registra só o pedido, não as dependências",
 const entradaRepos = {
   version: 5,
   at_unix: 1700000200,
-  command: ["git", "-C", "/home/exemplo/ws/repo", "merge", "--ff-only", "@{u}"],
+  command: comandoSync,
   requested: ["1a2b3c4"],
   installed: ["def5678"],
   still_missing: [],
@@ -240,7 +256,7 @@ const entradaRepos = {
 const entradaDotfile = {
   version: 4,
   at_unix: 1700000100,
-  command: ["nodusctl", "dotfiles", "adopt", ".bashrc"],
+  command: ["nodusctl", "dotfiles", "adopt", "--", ".bashrc"],
   requested: [".bashrc"],
   installed: [".bashrc"],
   still_missing: [],

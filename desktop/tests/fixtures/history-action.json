@@ -1,0 +1,107 @@
+[
+  {
+    "version": 3,
+    "at_unix": 1700000000,
+    "command": ["sudo", "pacman", "-S", "--needed", "--", "sl"],
+    "requested": ["sl"],
+    "installed": ["sl"],
+    "still_missing": [],
+    "result": { "status": "ok" },
+    "action": "install",
+    "manager": "pacman"
+  },
+  {
+    "version": 3,
+    "at_unix": 1700000000,
+    "command": ["sudo", "pacman", "-S", "--needed", "--", "sl"],
+    "requested": ["sl"],
+    "installed": [],
+    "still_missing": ["sl"],
+    "result": { "status": "failed", "code": 1 },
+    "action": "install",
+    "manager": "pacman"
+  },
+  {
+    "version": 3,
+    "at_unix": 1700000000,
+    "command": ["flatpak", "install", "--user", "--", "flathub", "org.exemplo.App"],
+    "requested": ["org.exemplo.App"],
+    "installed": ["org.exemplo.App"],
+    "still_missing": [],
+    "result": { "status": "ok" },
+    "action": "install",
+    "manager": "flatpak"
+  },
+  {
+    "version": 3,
+    "at_unix": 1700000000,
+    "command": ["sudo", "pacman", "-Rs", "--", "sl"],
+    "requested": ["sl"],
+    "installed": [],
+    "still_missing": [],
+    "result": { "status": "ok" },
+    "action": "remove",
+    "undoes": 1,
+    "manager": "pacman"
+  },
+  {
+    "version": 3,
+    "at_unix": 1700000000,
+    "command": ["sudo", "pacman", "-S", "--needed", "--", "sl"],
+    "requested": ["sl"],
+    "installed": ["sl"],
+    "still_missing": [],
+    "result": { "status": "ok" },
+    "action": "install",
+    "manager": "pacman"
+  },
+  {
+    "version": 3,
+    "at_unix": 1700000000,
+    "command": ["sudo", "pacman", "-Rs", "--", "sl"],
+    "requested": ["sl"],
+    "installed": [],
+    "still_missing": [],
+    "result": { "status": "failed", "code": 1 },
+    "action": "remove",
+    "undoes": 5,
+    "manager": "pacman"
+  },
+  {
+    "version": 4,
+    "at_unix": 1700000000,
+    "command": ["nodusctl", "dotfiles", "adopt", "--", ".exemplo"],
+    "requested": [".exemplo"],
+    "installed": [".exemplo"],
+    "still_missing": [],
+    "result": { "status": "ok" },
+    "action": "adopt",
+    "manager": "dotfiles",
+    "dir": "/home/exemplo/dotfiles"
+  },
+  {
+    "version": 4,
+    "at_unix": 1700000000,
+    "command": ["nodusctl", "dotfiles", "link", "--", ".exemplo"],
+    "requested": [".exemplo"],
+    "installed": [".exemplo"],
+    "still_missing": [],
+    "result": { "status": "ok" },
+    "action": "link",
+    "manager": "dotfiles",
+    "dir": "/home/exemplo/dotfiles"
+  },
+  {
+    "version": 4,
+    "at_unix": 1700000000,
+    "command": ["nodusctl", "history", "undo", "8"],
+    "requested": [".exemplo"],
+    "installed": [],
+    "still_missing": [".exemplo"],
+    "result": { "status": "ok" },
+    "action": "remove",
+    "undoes": 8,
+    "manager": "dotfiles",
+    "dir": "/home/exemplo/dotfiles"
+  }
+]
