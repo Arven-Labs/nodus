@@ -132,7 +132,9 @@ mod tests {
 
     fn instalacao_pacman(installed: &[&str]) -> HistoryEntry {
         let mut e = instalacao(installed);
-        e.command = v(&["sudo", "pacman", "-S", "--needed", "--"]);
+        let mut comando = v(&["sudo", "pacman", "-S", "--needed", "--"]);
+        comando.extend(v(installed));
+        e.command = comando;
         e.manager = Manager::Pacman;
         e
     }

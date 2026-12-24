@@ -252,7 +252,7 @@ fn desfazer_com_historico_de(c: &Cenario, acao: &str, dir: &Path) -> Saida {
     let linha = serde_json::json!({
         "version": 4,
         "at_unix": 1,
-        "command": ["nodusctl", "dotfiles", acao, ".bashrc"],
+        "command": ["nodusctl", "dotfiles", acao, "--", ".bashrc"],
         "requested": [".bashrc"],
         "installed": [".bashrc"],
         "still_missing": [],

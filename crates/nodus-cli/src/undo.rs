@@ -141,10 +141,12 @@ mod tests {
     }
 
     fn instalacao(installed: &[&str]) -> HistoryEntry {
+        let mut command = v(&["sudo", "pacman", "-S", "--needed", "--"]);
+        command.extend(v(installed));
         HistoryEntry {
             version: 3,
             at_unix: 1_700_000_000,
-            command: v(&["sudo", "pacman", "-S", "--needed", "--"]),
+            command,
             requested: v(installed),
             installed: v(installed),
             still_missing: vec![],

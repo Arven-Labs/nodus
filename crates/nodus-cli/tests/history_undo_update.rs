@@ -96,7 +96,14 @@ fn instalacao() -> String {
     to_line(&HistoryEntry {
         version: 3,
         at_unix: 1_700_000_000,
-        command: vec!["sudo".into(), "pacman".into(), "-S".into(), "sl".into()],
+        command: vec![
+            "sudo".into(),
+            "pacman".into(),
+            "-S".into(),
+            "--needed".into(),
+            "--".into(),
+            "sl".into(),
+        ],
         requested: vec!["sl".into()],
         installed: vec!["sl".into()],
         still_missing: vec![],
