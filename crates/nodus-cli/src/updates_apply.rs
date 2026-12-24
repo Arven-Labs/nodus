@@ -188,7 +188,7 @@ fn reserva_do_passo(manager: Manager, planned: &[String], command: &[&str], now_
         .iter()
         .map(|resultado| {
             let entry = entry_from_update(manager, planned, &command, resultado.clone(), now_unix);
-            to_line(&entry).len() as u64 + 1
+            to_line(&entry).len() as u64
         })
         .max()
         .unwrap_or(0)
