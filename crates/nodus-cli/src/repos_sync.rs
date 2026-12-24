@@ -54,8 +54,9 @@ pub fn select_repos(all: Vec<RepoDir>, only: &[String]) -> Result<Vec<RepoDir>> 
         .collect())
 }
 
-/// O `git` que o `merge` roda, como o histórico o guarda (sem as variáveis e as opções de
-/// isolamento, que são do nodus e não do comando).
+/// O `git` que o `merge` roda, como o histórico o guarda: `git -C <repo>` seguido de `MERGE_ARGS`.
+/// Só ficam de fora as variáveis e os `-c` de isolamento que o runner (`isolated_git_args`)
+/// acrescenta na execução.
 fn merge_command(path: &str) -> Vec<String> {
     let mut command = vec!["git".to_string(), "-C".to_string(), path.to_string()];
     command.extend(MERGE_ARGS.iter().map(|arg| arg.to_string()));

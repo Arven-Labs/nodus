@@ -232,8 +232,8 @@ pub fn entry_from_link(path: &str, dir: &str, command: &[String], at_unix: u64) 
 }
 
 /// Entrada de um repositório que avançou (v5, ADR 0034). Só se grava depois de o `merge` terminar
-/// bem; falha antes dele não muda o repositório. `command` é o `git` que rodou, sem as variáveis e as
-/// opções de isolamento.
+/// bem; falha antes dele não muda o repositório. `command` é `["git", "-C", dir]` seguido de
+/// `MERGE_ARGS`, sem as variáveis e os `-c` de isolamento que `isolated_git_args` acrescenta.
 pub fn entry_from_sync(
     dir: &str,
     before: &str,
@@ -565,9 +565,12 @@ pub fn parse_line(line: &str) -> Result<HistoryEntry, HistoryError> {
         }
     }
     if expected_command(&entry).as_deref() != Some(entry.command.as_slice()) {
-        return Err(invalid(
-            "`command` não é o argv fixo que o nodus executa para esta entrada",
-        ));
+        let why = if entry.action == Action::Update {
+            "`update` registra em `command` o argv fixo do gerenciador (`sudo pacman -Syu` ou `flatpak update`)"
+        } else {
+            "`command` não é o argv fixo que o nodus grava para esta entrada"
+        };
+        return Err(invalid(why));
     }
     Ok(entry)
 }
@@ -1682,10 +1685,18 @@ mod tests {
                 "v3 install flatpak",
                 to_line(&flatpak(&["org.gnome.Gedit"])),
             ),
+            (
+                "v3 install flatpak com dois apps",
+                to_line(&flatpak(&["org.gnome.Gedit", "org.nongnu.lingot"])),
+            ),
             ("v3 remove flatpak", to_line(&remocao_flatpak(1))),
             ("v4 adopt", linha_v4()),
             ("v4 link", to_line(&ligacao(".bashrc"))),
             ("v4 remove dotfiles", to_line(&reversao(1, ".bashrc"))),
+            (
+                "v4 remove dotfiles com outro número",
+                to_line(&reversao(2, ".bashrc")),
+            ),
             ("v5 sync", to_line(&avanco())),
         ];
         for (nome, linha) in &validas {
@@ -1996,7 +2007,10 @@ mod tests {
         for (nome, linha) in casos {
             match parse_line(&linha) {
                 Ok(_) => erros.push(format!("{nome}: aceitou {linha}")),
-                Err(HistoryError::Invalid(msg)) if msg.contains("argv fixo") => {}
+                Err(HistoryError::Invalid(msg))
+                    if msg
+                        .contains("`update` registra em `command` o argv fixo do gerenciador")
+                        && msg.contains("`sudo pacman -Syu` ou `flatpak update`") => {}
                 Err(erro) => erros.push(format!("{nome}: outro erro: {erro}")),
             }
         }
