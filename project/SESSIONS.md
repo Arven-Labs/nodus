@@ -2,6 +2,15 @@
 
 Mais recente no topo.
 
+### 2026-12-24 — Sessão 125: o `--help` do `repos sync` avisa do LFS materializado (redação A)
+
+- **Sessão individual, sem plan mode** (continuação da Sessão 124). Quem usa: o dono, ao ler o `--help` do `repos sync` com Git LFS só na config global. Manutenção: **não aproxima o produto da vez** (anchor; `docs/produto-da-vez.md`).
+- **Decisão do dono (2026-12-24, pergunta com 3 opções A/B/C):** aceitar o comportamento medido e avisar só no `--help` (caminho 1 da recomendação), com a redação A: "num repositório com arquivos LFS já materializados, o plano pode deixá-lo de fora como alteração local" e "`git lfs pull` baixa o conteúdo real dos ponteiros".
+- **Mudança:** `crates/nodus-cli/src/cli.rs` (doc do `ReposAction::Sync`, de onde sai o `--help`), `project/PENDING.md` P-20 (a decisão substitui o "em aberto"), `project/adr/0034-repos-sync-gate-de-filtro-e-ff-only.md` (Atualização de 2026-12-23 e o item da Sessão 71), esta entrada. Sem código de produção nem teste novo.
+- **Teste:** nenhum teste afirma o texto do help do `repos sync` (medido na Sessão 70; `grep` de `ponteiros`/`Git LFS` em `crates/nodus-cli` só acha o `cli.rs`); o CI cobre compilação e `cargo fmt --check`.
+- **Não verificado:** a saída renderizada do `--help` num terminal (o texto é a doc do clap; build só no CI), PC do dono; o help é só em português. **Não houve** revisão adversarial nem mutação (texto de ajuda; fora do §4).
+- **Próximo:** não escrevi.
+
 ### 2026-12-23 — Sessão 124, P-20: `git lfs pull` com objeto real e o `status` isolado com LFS materializado
 
 - **Sessão individual, sem plan mode** (o dono escolheu a medição que não depende do PC dele: "nada no meu PC, faz as parada sozinho"). Manutenção: **não aproxima o produto da vez** (anchor; `docs/produto-da-vez.md`).
