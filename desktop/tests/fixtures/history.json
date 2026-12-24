@@ -40,7 +40,7 @@
     "requested": [".exemplo"],
     "installed": [".exemplo"],
     "still_missing": [],
-    "result": { "status": "ok" },
+    "result": { "status": "failed", "code": null },
     "action": "adopt",
     "manager": "dotfiles",
     "dir": "/home/exemplo/dotfiles"
