@@ -115,7 +115,7 @@ fn resolve_secret_dir(path: &Path) -> Result<Option<PathBuf>> {
                 std::io::ErrorKind::NotFound | std::io::ErrorKind::NotADirectory
             ) =>
         {
-            Ok(Some(candidate))
+            Ok(None)
         }
         Err(e) => Err(e).with_context(|| format!("resolvendo {}", candidate.display())),
     }
