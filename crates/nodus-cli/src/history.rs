@@ -75,7 +75,7 @@ fn open_for_append(path: &Path) -> Result<File> {
         .metadata()
         .with_context(|| format!("examinando {}", path.display()))?
         .len();
-    if tamanho >= MAX_HISTORY_BYTES {
+    if tamanho > MAX_HISTORY_BYTES {
         return Err(erro_de_limite(path));
     }
     Ok(file)
