@@ -19,7 +19,7 @@ pub const MERGE_ARGS: [&str; 9] = [
     "merge.verifySignatures=false",
     "merge",
     "--ff-only",
-    "--no-edit",
+    "--no-gpg-sign",
     "--no-verify-signatures",
     "@{u}",
 ];
