@@ -70,7 +70,7 @@
   {
     "version": 4,
     "at_unix": 1700000000,
-    "command": ["nodusctl", "dotfiles", "adopt", "--", ".exemplo"],
+    "command": ["nodusctl", "dotfiles", "adopt", ".exemplo"],
     "requested": [".exemplo"],
     "installed": [".exemplo"],
     "still_missing": [],
