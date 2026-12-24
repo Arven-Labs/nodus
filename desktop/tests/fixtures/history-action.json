@@ -26,7 +26,7 @@
     "at_unix": 1700000000,
     "command": ["flatpak", "install", "--user", "--", "flathub", "org.exemplo.App"],
     "requested": ["org.exemplo.App"],
-    "installed": ["org.exemplo.App"],
+    "installed": ["sl"],
     "still_missing": [],
     "result": { "status": "ok" },
     "action": "install",
