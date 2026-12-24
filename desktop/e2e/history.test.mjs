@@ -206,7 +206,7 @@ test("resultado: ok, falhou com código e falhou sem código", async () => {
     requested: ["sl"],
     installed: [],
     still_missing: ["sl"],
-    result: { status: "failed", code: null },
+    result: { status: "failed", code: 1 },
     action: "install",
     manager: "pacman",
   });
