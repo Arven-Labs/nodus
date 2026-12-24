@@ -27,6 +27,15 @@ pub const SYNC_ENTRY_VERSION: u32 = 5;
 /// (`UnsupportedVersion`).
 pub const UPDATE_ENTRY_VERSION: u32 = 6;
 
+/// argv fixo do passo do pacman em `updates apply` (ADR 0037). O pacman sempre atualiza o sistema
+/// inteiro: `-Sy` sozinho (ou com pacote) é atualização parcial; sem `--noconfirm`, o `[Y/n]` do
+/// próprio pacman fica com o usuário. A CLI executa este argv e a leitura da v6 cobra o mesmo.
+pub const UPDATE_PACMAN_COMMAND: [&str; 3] = ["sudo", "pacman", "-Syu"];
+
+/// argv fixo do passo Flatpak em `updates apply` (ADR 0037): o mesmo que a CLI executa e a leitura
+/// da v6 cobra.
+pub const UPDATE_FLATPAK_COMMAND: [&str; 2] = ["flatpak", "update"];
+
 /// O que a entrada registra.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -478,6 +487,25 @@ pub fn parse_line(line: &str) -> Result<HistoryEntry, HistoryError> {
         return Err(invalid(
             "`update` registra o plano em `requested` (de 1 a 50 nomes), sem `installed` nem `still_missing`",
         ));
+    }
+    if entry.action == Action::Update {
+        let expected: &[&str] = match entry.manager {
+            Manager::Pacman => &UPDATE_PACMAN_COMMAND,
+            Manager::Flatpak => &UPDATE_FLATPAK_COMMAND,
+            Manager::Dotfiles | Manager::Repos => {
+                return Err(invalid("`update` exige `manager` pacman ou flatpak"));
+            }
+        };
+        if entry
+            .command
+            .iter()
+            .map(String::as_str)
+            .ne(expected.iter().copied())
+        {
+            return Err(invalid(
+                "`update` registra em `command` o argv fixo do gerenciador (`sudo pacman -Syu` ou `flatpak update`)",
+            ));
+        }
     }
     // Os nomes vão para a tela: nada de escape de terminal nem de opção do gerenciador.
     let is_valid_name: fn(&str) -> bool = match entry.manager {
@@ -1667,6 +1695,69 @@ mod tests {
             assert_ne!(linha, LINHA_V6, "o caso não mudou nada: {de}");
             assert!(parse_line(&linha).is_err(), "devia recusar: {linha}");
         }
+    }
+
+    #[test]
+    fn update_recusa_command_diferente_do_argv_fixo_do_gerenciador() {
+        // Premissa: as duas linhas válidas passam; as recusas abaixo só podem vir do `command`.
+        let flatpak_valida = to_line(&entry_from_update(
+            Manager::Flatpak,
+            &v(&["org.example.App"]),
+            &v(&["flatpak", "update"]),
+            ExecResult::Ok,
+            1_700_000_400,
+        ));
+        assert!(parse_line(LINHA_V6).is_ok(), "linha pacman válida");
+        assert!(parse_line(&flatpak_valida).is_ok(), "linha flatpak válida");
+        let cmd_pacman = r#""command":["sudo","pacman","-Syu"]"#;
+        let cmd_flatpak = r#""command":["flatpak","update"]"#;
+        let casos = [
+            (
+                "pacman com argumento extra",
+                LINHA_V6.replacen(
+                    cmd_pacman,
+                    r#""command":["sudo","pacman","-Syu","--noconfirm"]"#,
+                    1,
+                ),
+            ),
+            (
+                "pacman com o comando do flatpak",
+                LINHA_V6.replacen(cmd_pacman, cmd_flatpak, 1),
+            ),
+            (
+                "pacman com comando vazio",
+                LINHA_V6.replacen(cmd_pacman, r#""command":[]"#, 1),
+            ),
+            (
+                "pacman sem `sudo`",
+                LINHA_V6.replacen(cmd_pacman, r#""command":["pacman","-Syu"]"#, 1),
+            ),
+            (
+                "flatpak com argumento extra",
+                flatpak_valida.replacen(
+                    cmd_flatpak,
+                    r#""command":["flatpak","update","--user"]"#,
+                    1,
+                ),
+            ),
+            (
+                "flatpak com o comando do pacman",
+                flatpak_valida.replacen(cmd_flatpak, cmd_pacman, 1),
+            ),
+            (
+                "flatpak com outro subcomando",
+                flatpak_valida.replacen(cmd_flatpak, r#""command":["flatpak","upgrade"]"#, 1),
+            ),
+        ];
+        let mut erros = Vec::new();
+        for (nome, linha) in casos {
+            match parse_line(&linha) {
+                Ok(_) => erros.push(format!("{nome}: aceitou {linha}")),
+                Err(HistoryError::Invalid(msg)) if msg.contains("argv fixo") => {}
+                Err(erro) => erros.push(format!("{nome}: outro erro: {erro}")),
+            }
+        }
+        assert!(erros.is_empty(), "{erros:#?}");
     }
 
     #[test]

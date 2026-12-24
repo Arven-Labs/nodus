@@ -6,8 +6,8 @@
 
 use anyhow::{Result, anyhow, bail};
 use nodus_core::history::{
-    ExecResult, HistoryEntry, MAX_UPDATE_NAMES, Manager, entry_from_update, parse_line, to_line,
-    update_names_for_history,
+    ExecResult, HistoryEntry, MAX_UPDATE_NAMES, Manager, UPDATE_FLATPAK_COMMAND,
+    UPDATE_PACMAN_COMMAND, entry_from_update, parse_line, to_line, update_names_for_history,
 };
 use nodus_core::runner::RunnerError;
 use nodus_core::updates::{PacmanSource, Updates};
@@ -35,11 +35,6 @@ pub enum Outcome {
     /// Pelo menos um passo rodou até o fim.
     Executed { pacman: bool, flatpak: bool },
 }
-
-/// O pacman sempre atualiza o sistema inteiro: `-Sy` sozinho (ou com pacote) é atualização parcial.
-/// Sem `--noconfirm`: o `[Y/n]` do próprio pacman fica com o usuário (ADR 0037).
-const PACMAN_COMMAND: [&str; 3] = ["sudo", "pacman", "-Syu"];
-const FLATPAK_COMMAND: [&str; 2] = ["flatpak", "update"];
 
 /// Mostra o plano e, com terminal, pergunta e roda um passo por vez: pacman, depois Flatpak. Recusar
 /// um passo não impede o outro; a falha do pacman interrompe tudo (o Flatpak nem é perguntado).
@@ -95,7 +90,7 @@ pub fn run(
     let mut pacman_ran = false;
     let mut flatpak_ran = false;
     if pacman_pending {
-        writeln!(output, "Comando: {}", PACMAN_COMMAND.join(" "))?;
+        writeln!(output, "Comando: {}", UPDATE_PACMAN_COMMAND.join(" "))?;
         let names: Vec<String> = updates.pacman.iter().map(|p| p.name.clone()).collect();
         let planned = names_for_history(output, Manager::Pacman, &names)?;
         if crate::apply::confirm(input, output)? {
@@ -109,7 +104,7 @@ pub fn run(
                 &history_path,
                 Manager::Pacman,
                 planned,
-                &PACMAN_COMMAND,
+                &UPDATE_PACMAN_COMMAND,
                 flatpak_nota,
                 &mut exec,
             )?;
@@ -123,7 +118,7 @@ pub fn run(
         }
     }
     if flatpak_pending {
-        writeln!(output, "Comando: {}", FLATPAK_COMMAND.join(" "))?;
+        writeln!(output, "Comando: {}", UPDATE_FLATPAK_COMMAND.join(" "))?;
         let names: Vec<String> = updates
             .flatpak
             .iter()
@@ -142,7 +137,7 @@ pub fn run(
                 &history_path,
                 Manager::Flatpak,
                 planned,
-                &FLATPAK_COMMAND,
+                &UPDATE_FLATPAK_COMMAND,
                 pacman_nota,
                 &mut exec,
             )?;
