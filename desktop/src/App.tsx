@@ -506,7 +506,7 @@ function HistoryItem({ entry, n, canUndo, onRefresh }: { entry: HistoryEntry; n:
       {` ${ACTION_LABEL[entry.action]} · ${resultText(entry.result)}${undoes}`}
       <div className="detail">{`${formatUtc(entry.atUnix)} · ${entry.manager}${where}`}</div>
       <div className="detail">{requested}</div>
-      <div className="detail">{formatCommand(entry.command)}</div>
+      <div className="detail">{entry.command.length >= 0 ? entry.command.join(" ") : formatCommand(entry.command)}</div>
       {canUndo && (
         <TerminalAction
           prefix="history"
