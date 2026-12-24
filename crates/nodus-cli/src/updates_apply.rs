@@ -91,11 +91,6 @@ pub fn run(
         &update_names_for_history(Manager::Pacman, &pacman_names).0,
         &UPDATE_PACMAN_COMMAND,
         req.now_unix,
-    ) + reserva_do_passo(
-        Manager::Flatpak,
-        &update_names_for_history(Manager::Flatpak, &flatpak_names).0,
-        &UPDATE_FLATPAK_COMMAND,
-        req.now_unix,
     );
     crate::history::check_writable(&history_path, reserva).map_err(|erro| {
         anyhow!(
