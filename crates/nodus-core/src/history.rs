@@ -232,8 +232,8 @@ pub fn entry_from_link(path: &str, dir: &str, command: &[String], at_unix: u64) 
 }
 
 /// Entrada de um repositório que avançou (v5, ADR 0034). Só se grava depois de o `merge` terminar
-/// bem; falha antes dele não muda o repositório. `command` é o `git` que rodou, sem as variáveis e as
-/// opções de isolamento.
+/// bem; falha antes dele não muda o repositório. `command` é `["git", "-C", dir]` seguido de
+/// `MERGE_ARGS`, sem as variáveis e os `-c` de isolamento que `isolated_git_args` acrescenta.
 pub fn entry_from_sync(
     dir: &str,
     before: &str,
@@ -351,6 +351,65 @@ fn check_dir(dir: &str) -> Result<(), HistoryError> {
 pub fn to_line(entry: &HistoryEntry) -> String {
     // Invariante: a struct só tem textos, números e listas, e serializar isso não falha.
     serde_json::to_string(entry).expect("HistoryEntry sempre serializa")
+}
+
+fn owned_command(args: &[&str]) -> Vec<String> {
+    args.iter().map(|arg| (*arg).to_string()).collect()
+}
+
+fn command_with(args: &[&str], tail: &[String]) -> Vec<String> {
+    let mut command = owned_command(args);
+    command.extend(tail.iter().cloned());
+    command
+}
+
+/// O `command` que o nodus grava para a entrada: o argv que o escritor montou a partir da ação, do
+/// gerenciador e dos próprios campos da entrada. A leitura exige essa igualdade em todas as
+/// versões, inclusive as antigas (v1 a v5), porque a GUI exibe `command` sem outro filtro; o
+/// histórico é entrada externa (SECURITY.md T5).
+fn expected_command(entry: &HistoryEntry) -> Option<Vec<String>> {
+    match (entry.action, entry.manager) {
+        (Action::Install, Manager::Pacman) => Some(command_with(
+            &["sudo", "pacman", "-S", "--needed", "--"],
+            &entry.requested,
+        )),
+        (Action::Install, Manager::Flatpak) => Some(command_with(
+            &["flatpak", "install", "--user", "--", "flathub"],
+            &entry.requested,
+        )),
+        (Action::Remove, Manager::Pacman) => Some(command_with(
+            &["sudo", "pacman", "-Rs", "--"],
+            &entry.requested,
+        )),
+        (Action::Remove, Manager::Flatpak) => Some(command_with(
+            &["flatpak", "uninstall", "--user", "--"],
+            &entry.requested,
+        )),
+        (Action::Remove, Manager::Dotfiles) => {
+            let mut command = owned_command(&["nodusctl", "history", "undo"]);
+            command.push(entry.undoes?.to_string());
+            Some(command)
+        }
+        (Action::Adopt, Manager::Dotfiles) => {
+            let mut command = owned_command(&["nodusctl", "dotfiles", "adopt", "--"]);
+            command.push(entry.requested.first()?.clone());
+            Some(command)
+        }
+        (Action::Link, Manager::Dotfiles) => {
+            let mut command = owned_command(&["nodusctl", "dotfiles", "link", "--"]);
+            command.push(entry.requested.first()?.clone());
+            Some(command)
+        }
+        (Action::Sync, Manager::Repos) => {
+            let mut command = owned_command(&["git", "-C"]);
+            command.push(entry.dir.clone()?);
+            command.extend(crate::sync::MERGE_ARGS.iter().map(|arg| (*arg).to_string()));
+            Some(command)
+        }
+        (Action::Update, Manager::Pacman) => Some(owned_command(&UPDATE_PACMAN_COMMAND)),
+        (Action::Update, Manager::Flatpak) => Some(owned_command(&UPDATE_FLATPAK_COMMAND)),
+        _ => None,
+    }
 }
 
 pub fn parse_line(line: &str) -> Result<HistoryEntry, HistoryError> {
@@ -488,25 +547,6 @@ pub fn parse_line(line: &str) -> Result<HistoryEntry, HistoryError> {
             "`update` registra o plano em `requested` (de 1 a 50 nomes), sem `installed` nem `still_missing`",
         ));
     }
-    if entry.action == Action::Update {
-        let expected: &[&str] = match entry.manager {
-            Manager::Pacman => &UPDATE_PACMAN_COMMAND,
-            Manager::Flatpak => &UPDATE_FLATPAK_COMMAND,
-            Manager::Dotfiles | Manager::Repos => {
-                return Err(invalid("`update` exige `manager` pacman ou flatpak"));
-            }
-        };
-        if entry
-            .command
-            .iter()
-            .map(String::as_str)
-            .ne(expected.iter().copied())
-        {
-            return Err(invalid(
-                "`update` registra em `command` o argv fixo do gerenciador (`sudo pacman -Syu` ou `flatpak update`)",
-            ));
-        }
-    }
     // Os nomes vão para a tela: nada de escape de terminal nem de opção do gerenciador.
     let is_valid_name: fn(&str) -> bool = match entry.manager {
         Manager::Pacman => is_valid_pacman_name,
@@ -523,6 +563,14 @@ pub fn parse_line(line: &str) -> Result<HistoryEntry, HistoryError> {
         if !is_valid_name(name) {
             return Err(HistoryError::InvalidPackageName(name.clone()));
         }
+    }
+    if expected_command(&entry).as_deref() != Some(entry.command.as_slice()) {
+        let why = if entry.action == Action::Update {
+            "`update` registra em `command` o argv fixo do gerenciador (`sudo pacman -Syu` ou `flatpak update`)"
+        } else {
+            "`command` não é o argv fixo que o nodus grava para esta entrada"
+        };
+        return Err(invalid(why));
     }
     Ok(entry)
 }
@@ -973,10 +1021,12 @@ mod tests {
     const LINHA_V2: &str = r#"{"version":2,"at_unix":1700000000,"command":["sudo","pacman","-S","--needed","--","sl"],"requested":["sl"],"installed":["sl"],"still_missing":[],"result":{"status":"ok"},"action":"install"}"#;
 
     fn flatpak(requested: &[&str]) -> HistoryEntry {
+        let mut command = v(&["flatpak", "install", "--user", "--", "flathub"]);
+        command.extend(v(requested));
         HistoryEntry {
             version: 3,
             at_unix: 1_700_000_200,
-            command: v(&["flatpak", "install", "--user", "--", "flathub"]),
+            command,
             requested: v(requested),
             installed: v(requested),
             still_missing: vec![],
@@ -1061,6 +1111,7 @@ mod tests {
         let mut e = flatpak(&["org.gnome.Gedit"]);
         e.action = Action::Remove;
         e.undoes = Some(1);
+        e.command = v(&["flatpak", "uninstall", "--user", "--", "org.gnome.Gedit"]);
         assert_eq!(parse_line(&to_line(&e)).unwrap(), e);
         e.undoes = None;
         assert!(parse_line(&to_line(&e)).is_err(), "remove sem undoes");
@@ -1470,6 +1521,7 @@ mod tests {
         let mut e = remocao_flatpak(1);
         e.requested = v(&["org.Gnome.My-App_2"]);
         e.still_missing = v(&["org.Gnome.My-App_2"]);
+        e.command = v(&["flatpak", "uninstall", "--user", "--", "org.Gnome.My-App_2"]);
         assert!(parse_line(&to_line(&e)).is_ok());
     }
 
@@ -1511,17 +1563,23 @@ mod tests {
 
     // --- v5: `repos sync` (ADR 0034) ---
 
+    fn sync_command(path: &str) -> Vec<String> {
+        let mut command = v(&["git", "-C", path]);
+        command.extend(crate::sync::MERGE_ARGS.iter().map(|arg| (*arg).to_string()));
+        command
+    }
+
     fn avanco() -> HistoryEntry {
         entry_from_sync(
             "/home/u/ws/repo",
             "1a2b3c4",
             "def5678",
-            &v(&["git", "-C", "/home/u/ws/repo", "merge", "--ff-only", "@{u}"]),
+            &sync_command("/home/u/ws/repo"),
             1_700_000_200,
         )
     }
 
-    const LINHA_V5: &str = r#"{"version":5,"at_unix":1700000200,"command":["git","-C","/home/u/ws/repo","merge","--ff-only","@{u}"],"requested":["1a2b3c4"],"installed":["def5678"],"still_missing":[],"result":{"status":"ok"},"action":"sync","manager":"repos","dir":"/home/u/ws/repo"}"#;
+    const LINHA_V5: &str = r#"{"version":5,"at_unix":1700000200,"command":["git","-C","/home/u/ws/repo","-c","submodule.recurse=false","-c","merge.verifySignatures=false","merge","--ff-only","--no-edit","--no-verify-signatures","@{u}"],"requested":["1a2b3c4"],"installed":["def5678"],"still_missing":[],"result":{"status":"ok"},"action":"sync","manager":"repos","dir":"/home/u/ws/repo"}"#;
 
     #[test]
     fn linha_de_sync_tem_o_formato_do_contrato() {
@@ -1610,6 +1668,202 @@ mod tests {
             let linha = LINHA_V5.replacen("1a2b3c4", commit, 1);
             assert!(parse_line(&linha).is_ok(), "{commit}");
         }
+    }
+
+    #[test]
+    fn command_das_versoes_antigas_exige_o_argv_que_o_nodus_grava() {
+        let v2_remove = to_line(&remocao(1))
+            .replacen(r#""version":3"#, r#""version":2"#, 1)
+            .replacen(r#","manager":"pacman""#, "", 1);
+        let validas = [
+            ("v1 install pacman", LINHA_V1.to_string()),
+            ("v2 install pacman", LINHA_V2.to_string()),
+            ("v2 remove pacman", v2_remove.clone()),
+            ("v3 install pacman", linha_valida()),
+            ("v3 remove pacman", to_line(&remocao(1))),
+            (
+                "v3 install flatpak",
+                to_line(&flatpak(&["org.gnome.Gedit"])),
+            ),
+            (
+                "v3 install flatpak com dois apps",
+                to_line(&flatpak(&["org.gnome.Gedit", "org.nongnu.lingot"])),
+            ),
+            ("v3 remove flatpak", to_line(&remocao_flatpak(1))),
+            ("v4 adopt", linha_v4()),
+            ("v4 link", to_line(&ligacao(".bashrc"))),
+            ("v4 remove dotfiles", to_line(&reversao(1, ".bashrc"))),
+            (
+                "v4 remove dotfiles com outro número",
+                to_line(&reversao(2, ".bashrc")),
+            ),
+            ("v5 sync", to_line(&avanco())),
+        ];
+        for (nome, linha) in &validas {
+            assert!(
+                parse_line(linha).is_ok(),
+                "{nome}: a linha base devia ser aceita: {linha}"
+            );
+        }
+        let troca = |linha: &str, de: &[String], para: &[String]| -> String {
+            let de = serde_json::to_string(de).unwrap();
+            let para = serde_json::to_string(para).unwrap();
+            assert!(
+                linha.contains(&de),
+                "a linha não tem o command esperado {de}: {linha}"
+            );
+            linha.replacen(&de, &para, 1)
+        };
+        let casos = [
+            (
+                "v1 install outro pacote",
+                troca(
+                    LINHA_V1,
+                    &v(&["sudo", "pacman", "-S", "--needed", "--", "sl"]),
+                    &v(&["sudo", "pacman", "-S", "--needed", "--", "cowsay"]),
+                ),
+            ),
+            (
+                "v2 install com flag extra",
+                troca(
+                    LINHA_V2,
+                    &v(&["sudo", "pacman", "-S", "--needed", "--", "sl"]),
+                    &v(&[
+                        "sudo",
+                        "pacman",
+                        "-S",
+                        "--needed",
+                        "--",
+                        "sl",
+                        "--noconfirm",
+                    ]),
+                ),
+            ),
+            (
+                "v2 remove sem `--` antes do nome",
+                troca(
+                    &v2_remove,
+                    &v(&["sudo", "pacman", "-Rs", "--", "sl"]),
+                    &v(&["sudo", "pacman", "-Rs", "sl"]),
+                ),
+            ),
+            (
+                "v3 install pacman com `--noconfirm`",
+                troca(
+                    &linha_valida(),
+                    &v(&["sudo", "pacman", "-S", "--needed", "--", "sl"]),
+                    &v(&[
+                        "sudo",
+                        "pacman",
+                        "-S",
+                        "--needed",
+                        "--noconfirm",
+                        "--",
+                        "sl",
+                    ]),
+                ),
+            ),
+            (
+                "v3 remove pacman com subcomando errado",
+                troca(
+                    &to_line(&remocao(1)),
+                    &v(&["sudo", "pacman", "-Rs", "--", "sl"]),
+                    &v(&["sudo", "pacman", "-R", "--", "sl"]),
+                ),
+            ),
+            (
+                "v3 install flatpak com outro app",
+                troca(
+                    &to_line(&flatpak(&["org.gnome.Gedit"])),
+                    &v(&[
+                        "flatpak",
+                        "install",
+                        "--user",
+                        "--",
+                        "flathub",
+                        "org.gnome.Gedit",
+                    ]),
+                    &v(&[
+                        "flatpak",
+                        "install",
+                        "--user",
+                        "--",
+                        "flathub",
+                        "org.outro.App",
+                    ]),
+                ),
+            ),
+            (
+                "v3 remove flatpak com `-y`",
+                troca(
+                    &to_line(&remocao_flatpak(1)),
+                    &v(&[
+                        "flatpak",
+                        "uninstall",
+                        "--user",
+                        "--",
+                        "org.gnome.Calculator",
+                    ]),
+                    &v(&[
+                        "flatpak",
+                        "uninstall",
+                        "-y",
+                        "--user",
+                        "--",
+                        "org.gnome.Calculator",
+                    ]),
+                ),
+            ),
+            (
+                "v4 adopt sem `--`",
+                troca(
+                    &linha_v4(),
+                    &v(&["nodusctl", "dotfiles", "adopt", "--", ".bashrc"]),
+                    &v(&["nodusctl", "dotfiles", "adopt", ".bashrc"]),
+                ),
+            ),
+            (
+                "v4 link com outro caminho",
+                troca(
+                    &to_line(&ligacao(".bashrc")),
+                    &v(&["nodusctl", "dotfiles", "link", "--", ".bashrc"]),
+                    &v(&["nodusctl", "dotfiles", "link", "--", ".profile"]),
+                ),
+            ),
+            (
+                "v4 remove dotfile com outro número",
+                troca(
+                    &to_line(&reversao(1, ".bashrc")),
+                    &v(&["nodusctl", "history", "undo", "1"]),
+                    &v(&["nodusctl", "history", "undo", "2"]),
+                ),
+            ),
+            (
+                "v5 sync com outro repositório",
+                troca(
+                    &to_line(&avanco()),
+                    &sync_command("/home/u/ws/repo"),
+                    &sync_command("/home/u/outro"),
+                ),
+            ),
+            (
+                "v5 sync sem as opções de isolamento",
+                troca(
+                    &to_line(&avanco()),
+                    &sync_command("/home/u/ws/repo"),
+                    &v(&["git", "-C", "/home/u/ws/repo", "merge", "--ff-only", "@{u}"]),
+                ),
+            ),
+        ];
+        let mut erros = Vec::new();
+        for (nome, linha) in casos {
+            match parse_line(&linha) {
+                Ok(_) => erros.push(format!("{nome}: aceitou {linha}")),
+                Err(HistoryError::Invalid(msg)) if msg.contains("argv fixo") => {}
+                Err(erro) => erros.push(format!("{nome}: outro erro: {erro}")),
+            }
+        }
+        assert!(erros.is_empty(), "{erros:#?}");
     }
 
     // ---- v6: `updates apply` (ADR 0037, decisão 8) ----
@@ -1753,7 +2007,10 @@ mod tests {
         for (nome, linha) in casos {
             match parse_line(&linha) {
                 Ok(_) => erros.push(format!("{nome}: aceitou {linha}")),
-                Err(HistoryError::Invalid(msg)) if msg.contains("argv fixo") => {}
+                Err(HistoryError::Invalid(msg))
+                    if msg
+                        .contains("`update` registra em `command` o argv fixo do gerenciador")
+                        && msg.contains("`sudo pacman -Syu` ou `flatpak update`") => {}
                 Err(erro) => erros.push(format!("{nome}: outro erro: {erro}")),
             }
         }
