@@ -34,5 +34,9 @@
   {
     "parts": ["nodusctl", "a=b", "a\\b", "a\"b", "a,b", "a:b", "a%2Fb", "a+b", "a@b", "a.b", "a_b"],
     "display": "nodusctl a=b 'a\\b' 'a\"b' a,b a:b a%2Fb a+b a@b a.b a_b"
+  },
+  {
+    "parts": ["nodusctl", "a<b>c(d)e~f#g!h?i", "a\tb", "linha1\nlinha2"],
+    "display": "nodusctl 'a<b>c(d)e~f#g!h?i' 'a\tb' 'linha1\nlinha2'"
   }
 ]

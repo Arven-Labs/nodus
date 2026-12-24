@@ -322,7 +322,7 @@ test("o comando do histórico cita para o shell caminho com espaço, `;`, `|` e 
   const dados = historyFixture();
   dados.push({
     version: 4,
-    at_unix: 1700001000,
+    at_unix: 1700018000,
     command: ["nodusctl", "dotfiles", "adopt", "--", "meus docs/a;b|c'd"],
     requested: ["meus docs/a;b|c'd"],
     installed: ["meus docs/a;b|c'd"],
@@ -336,8 +336,9 @@ test("o comando do histórico cita para o shell caminho com espaço, `;`, `|` e 
   await abrirAba(page);
   await page.getByTestId("history-list").waitFor();
   const texto = await page.getByTestId("history-entry").nth(0).innerText();
+  assert.match(texto, /#6\b/, "premissa: a entrada nova é a primeira da lista");
+  assert.match(texto, /dotfile adotado/i);
   assert.match(texto, /nodusctl dotfiles adopt -- 'meus docs\/a;b\|c'\\''d'/);
-  assert.match(texto, /dotfile adotado/i, "premissa: a entrada nova é a primeira da lista");
   assert.deepEqual(errors, []);
   await close();
 });

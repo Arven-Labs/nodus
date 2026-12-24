@@ -745,13 +745,18 @@ mod tests {
     #[test]
     fn display_command_confere_a_fixture_compartilhada_com_a_gui() {
         let casos: serde_json::Value = serde_json::from_str(include_str!("../../tests/fixtures/display-command.json")).expect("fixture válida");
+        let casos = casos.as_array().expect("array de casos");
+        assert!(!casos.is_empty(), "a fixture não pode ser vazia");
         let errados: Vec<String> = casos
-            .as_array()
-            .expect("array de casos")
             .iter()
             .filter_map(|caso| {
-                let partes: Vec<OsString> = caso["parts"].as_array()?.iter().filter_map(|p| p.as_str()).map(OsString::from).collect();
-                let esperado = caso["display"].as_str()?;
+                let partes: Vec<OsString> = caso["parts"]
+                    .as_array()
+                    .expect("parts é array")
+                    .iter()
+                    .map(|p| OsString::from(p.as_str().expect("parts é texto")))
+                    .collect();
+                let esperado = caso["display"].as_str().expect("display é texto");
                 let obtido = display_command(&partes);
                 (obtido != esperado).then(|| format!("{partes:?} => {obtido:?} (esperado {esperado:?})"))
             })

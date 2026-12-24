@@ -279,8 +279,13 @@ test("formatCommand cita para o shell só quando precisa (mesma fixture do `disp
   // O mesmo arquivo que o teste `display_command_confere_a_fixture_compartilhada_com_a_gui` do `actions.rs` lê: assim as duas
   // regras (a do Tauri e a da tela) não divergem sem o CI acusar.
   const casos = JSON.parse(readFileSync(new URL("./fixtures/display-command.json", import.meta.url), "utf8"));
+  assert.ok(Array.isArray(casos) && casos.length > 0, "a fixture tem casos");
   const errados = casos
-    .map((caso) => ({ ...caso, obtido: formatCommand(caso.parts) }))
+    .map((caso) => {
+      assert.ok(Array.isArray(caso.parts) && caso.parts.every((parte) => typeof parte === "string"), `parts inválido: ${JSON.stringify(caso)}`);
+      assert.equal(typeof caso.display, "string", `display inválido: ${JSON.stringify(caso)}`);
+      return { ...caso, obtido: formatCommand(caso.parts) };
+    })
     .filter((caso) => caso.obtido !== caso.display)
     .map((caso) => `${JSON.stringify(caso.parts)} => ${JSON.stringify(caso.obtido)} (esperado ${JSON.stringify(caso.display)})`);
   assert.deepEqual(errados, []);
