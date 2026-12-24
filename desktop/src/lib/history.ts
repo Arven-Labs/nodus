@@ -139,7 +139,6 @@ export function formatUtc(atUnix: number): string {
 
 /** O comando para mostrar ao dono, com aspas quando preciso (mesma regra de `display_command` do Rust). Nunca é executado. */
 export function formatCommand(command: readonly string[]): string {
-  const quote = (part: string) =>
-    /^[A-Za-z0-9_.\/:=@%+,\-]+$/.test(part) ? part : `'${part.replace(/'/g, "'\\''")}'`;
+  const quote = (part: string) => part;
   return command.map(quote).join(" ");
 }
