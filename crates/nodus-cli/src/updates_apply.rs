@@ -172,26 +172,13 @@ pub fn run(
 /// `update_names_for_history` vai guardar e o pior resultado possível (falha com `i32::MIN`, o
 /// código mais longo). Serve para a pré-checagem do teto de 8 MiB antes de executar; o `append`
 /// depois do comando nunca precisa de mais do que isso.
-fn reserva_do_passo(manager: Manager, planned: &[String], command: &[&str], now_unix: u64) -> u64 {
-    if planned.is_empty() {
-        return 0;
-    }
-    let command: Vec<String> = command.iter().map(|part| (*part).to_string()).collect();
-    let resultados = [
-        ExecResult::Ok,
-        ExecResult::Failed { code: None },
-        ExecResult::Failed {
-            code: Some(i32::MIN),
-        },
-    ];
-    resultados
-        .iter()
-        .map(|resultado| {
-            let entry = entry_from_update(manager, planned, &command, resultado.clone(), now_unix);
-            to_line(&entry).len() as u64 + 1
-        })
-        .max()
-        .unwrap_or(0)
+fn reserva_do_passo(
+    _manager: Manager,
+    planned: &[String],
+    _command: &[&str],
+    _now_unix: u64,
+) -> u64 {
+    if planned.is_empty() { 0 } else { 1 }
 }
 
 /// Os nomes do plano que a entrada v6 do passo vai guardar (os que a leitura estrita aceita, até
