@@ -2,6 +2,17 @@
 
 Mais recente no topo.
 
+### 2026-12-24 — Sessão 126, P-26 S5: `updates apply` só resolve o histórico quando há terminal e o que executar (#736)
+
+- **Sessão individual, sem plan mode** (opção A da abertura). Quem usa: quem roda `nodusctl updates apply --json` (só o plano) ou `nodusctl updates apply` em ambiente sem `HOME`/`XDG_STATE_HOME` absolutos. Manutenção: **não aproxima o produto da vez** (anchor; `docs/produto-da-vez.md`).
+- **Premissa (lida no código):** `main.rs` chamava `history_file()?` antes de `updates_apply::run`; `history.rs:18` falha sem `HOME`/`XDG_STATE_HOME` absolutos, mas `run` só usa o histórico depois do `--json`, do "nada a atualizar" e da recusa sem terminal (o teste de unidade já afirmava isso; a CLI não cumpria).
+- **Mudança:** `main.rs` passa `history_file` como closure a `updates_apply::run`; `Request` perde `history_path`; `run` resolve o histórico depois dos três ramos e antes de `check_writable`; `run_step`/`record` recebem `&Path`; docstring de `history_file()` atualizada; 3 testes pelo binário sem `HOME`/`XDG_STATE_HOME` (os 3 modos de `--json`, sem terminal, "nada a atualizar") e 1 unitário novo (o resolvedor não é chamado sem terminal/pendência e o erro sobe antes do prompt `Executar? [s/N]`).
+- **Rodada vermelha (`9123263`, run `51605328550`):** 3 testes novos caíram por asserção no passo Tests — `json_sem_home_nem_xdg_so_mostra_o_plano`, `nada_a_atualizar_sem_home_nem_xdg_nao_depende_do_historico`, `sem_terminal_sem_home_nem_xdg_recusa_pelo_terminal`; os unitários passaram. **Verde (`36810f9`, run `51605585128`); verde final em `a6b4756` (run `51606357542`, CI e CI Private Files).**
+- **Revisor adversarial (1 leitura, sem crítico):** achado importante aplicado em `a6b4756`: o cenário 4 do teste unitário não conferia a ausência da pergunta; agora confere `saida` sem `Executar? [s/N]` e com o plano impresso. Sugestões S-1 (docstring de `history_file()`) e S-2 (3 formas de `--json` sem estado) aplicadas; S-3 (unificar os dois helpers de spawn) não.
+- **Mutações (base `a6b4756`, #737 a #739, fechadas, 3 de 3 caíram, previsão por nome bateu):** M1 (#737, resolver o histórico no topo do `run` antes do `--json`, run `51606569251`) — 4: os 3 do binário e `updates_apply::tests::resolver_do_historico_so_e_chamado_com_terminal_e_o_que_executar`. M2 (#738, `unwrap_or_default()` no erro do resolvedor, run `51606586676`) — só o mesmo unitário. M3 (#739, `main.rs` volta a chamar `history_file()?` cedo e passa `|| Ok(history_path)`, run `51606602469`) — os 3 do binário.
+- **Não verificado:** o binário com terminal real e pendência (exigiria pty; a fiação `history_file` passada ao closure e a mensagem real sem HOME/XDG nesse caminho valem por leitura; o unitário usa closure que falha); gravação do histórico com terminal segue sem teste de binário, como antes; PC do dono não.
+- **Próximo:** não escrevi.
+
 ### 2026-12-24 — Sessão 125: o `--help` do `repos sync` avisa do LFS materializado (redação A)
 
 - **Sessão individual, sem plan mode** (continuação da Sessão 124). Quem usa: o dono, ao ler o `--help` do `repos sync` com Git LFS só na config global. Manutenção: **não aproxima o produto da vez** (anchor; `docs/produto-da-vez.md`).
