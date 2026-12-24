@@ -80,7 +80,7 @@ pub fn run(
             "`updates apply` precisa de terminal interativo para confirmar (não há modo automático)"
         );
     }
-    let history_path = resolve_history()?;
+    let history_path = resolve_history().unwrap_or_default();
     // Descobre agora, antes de qualquer pergunta, o que a gravação descobriria depois de o sistema
     // já ter mudado (permissão larga, symlink, pasta sem escrita).
     crate::history::check_writable(&history_path).map_err(|erro| {
