@@ -375,7 +375,7 @@ fn expected_command(entry: &HistoryEntry) -> Option<Vec<String>> {
         )),
         (Action::Install, Manager::Flatpak) => Some(command_with(
             &["flatpak", "install", "--user", "--", "flathub"],
-            &entry.requested,
+            &entry.requested[..entry.requested.len().min(1)],
         )),
         (Action::Remove, Manager::Pacman) => Some(command_with(
             &["sudo", "pacman", "-Rs", "--"],
