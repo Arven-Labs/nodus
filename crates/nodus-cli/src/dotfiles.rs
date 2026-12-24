@@ -77,7 +77,7 @@ fn resolve_secret_dir(path: &Path) -> Result<Option<PathBuf>> {
                 e.kind(),
                 std::io::ErrorKind::NotFound | std::io::ErrorKind::NotADirectory
             ) => {}
-        Err(e) => return Err(e).with_context(|| format!("resolvendo {}", path.display())),
+        Err(_) => return Ok(None),
     }
     let Some(name) = path.file_name() else {
         return Ok(None);
