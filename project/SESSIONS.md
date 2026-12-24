@@ -2,6 +2,15 @@
 
 Mais recente no topo.
 
+### 2026-12-24 — Sessão 131, P-26 (c): aviso do histórico e checagem antecipada ficam como estão (decisão do dono)
+
+- **Sessão individual** (o dono disse "segue a recomendação", opções A/A marcadas como recomendadas). Decisão de texto/limite, sem código: **não aproxima o produto da vez** (anchor; `docs/produto-da-vez.md`).
+- **Premissa (lida no código):** `names_for_history` (`crates/nodus-cli/src/updates_apply.rs:162-181`) só avisa a contagem e não separa recusados de excedentes do teto; o plano impresso antes (`crates/nodus-cli/src/render.rs:70-104`) já mostra todos os nomes; `check_writable` roda antes das perguntas (`updates_apply.rs:78-85`) mesmo quando `planned` vazio não grava nada (`run_step:204-209`).
+- **Decisão do dono (2026-12-24):** S-7 manter o aviso só com a contagem (o plano acima já mostra os nomes; S-7 vira limite aceito); S-6 manter a recusa antecipada também sem nenhum nome gravável (limite aceito). Registrado no ADR 0037 (emenda de 2026-12-24) e no P-26 (c) marcado decidido.
+- **Mudança:** só docs — `project/adr/0037-atualizar-o-sistema-pela-cli.md` (emenda e remissões), `project/PENDING.md` (P-26 (c)) e esta entrada. Sem código, teste, fixture ou mutação.
+- **Não verificado:** nada de comportamento mudou; o CI cobre compilação e testes, e a leitura dos textos é do diff; nenhuma revisão adversarial nem `security-auditor` (só registro, fora do §4).
+- **Próximo:** não escrevi; P-26 segue aberto por (ii), (a)/(b) e não verificados; P-29 e P-25 inalterados.
+
 ### 2026-12-24 — Sessão 130, P-26 (iii): fixtures do desktop passam pelo parser do núcleo (#754)
 
 - **Sessão individual** (continuação; o dono disse "bora continuar"). Manutenção de testes: **não aproxima o produto da vez** (anchor; `docs/produto-da-vez.md`).
