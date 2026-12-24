@@ -106,7 +106,8 @@ fn resolve_secret_dir(path: &Path) -> Result<Option<PathBuf>> {
             } else {
                 parent_real.join(target)
             };
-            resolve_secret_dir(&target)
+            drop(target);
+            Ok(Some(candidate))
         }
         Ok(_) => Ok(Some(candidate)),
         Err(e)
