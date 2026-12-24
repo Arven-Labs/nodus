@@ -403,7 +403,11 @@ fn expected_command(entry: &HistoryEntry) -> Option<Vec<String>> {
         (Action::Sync, Manager::Repos) => {
             let mut command = owned_command(&["git", "-C"]);
             command.push(entry.dir.clone()?);
-            command.extend(crate::sync::MERGE_ARGS.iter().map(|arg| (*arg).to_string()));
+            command.extend(
+                ["merge", "--ff-only", "@{u}"]
+                    .iter()
+                    .map(|arg| (*arg).to_string()),
+            );
             Some(command)
         }
         (Action::Update, Manager::Pacman) => Some(owned_command(&UPDATE_PACMAN_COMMAND)),
