@@ -121,7 +121,7 @@ pub fn append(path: &Path, entry: &HistoryEntry) -> Result<()> {
         .metadata()
         .with_context(|| format!("examinando {}", path.display()))?
         .len();
-    if tamanho.saturating_add(line.len() as u64) > MAX_HISTORY_BYTES {
+    if tamanho.saturating_add(line.len() as u64) >= MAX_HISTORY_BYTES {
         return Err(erro_de_limite(path));
     }
     write_line(&mut file, line.as_bytes(), |f, b| f.write(b))
