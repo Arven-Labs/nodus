@@ -564,7 +564,9 @@ pub fn parse_line(line: &str) -> Result<HistoryEntry, HistoryError> {
             return Err(HistoryError::InvalidPackageName(name.clone()));
         }
     }
-    if expected_command(&entry).as_deref() != Some(entry.command.as_slice()) {
+    if entry.action == Action::Update
+        && expected_command(&entry).as_deref() != Some(entry.command.as_slice())
+    {
         let why = if entry.action == Action::Update {
             "`update` registra em `command` o argv fixo do gerenciador (`sudo pacman -Syu` ou `flatpak update`)"
         } else {
