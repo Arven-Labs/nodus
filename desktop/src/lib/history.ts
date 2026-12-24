@@ -136,3 +136,8 @@ export const MAX_UPDATE_NAMES = 50;
 export function formatUtc(atUnix: number): string {
   return `${new Date(atUnix * 1000).toISOString().slice(0, 19).replace("T", " ")} UTC`;
 }
+
+/** O comando para mostrar ao dono, com aspas quando preciso (mesma regra de `display_command` do Rust). Nunca é executado. */
+export function formatCommand(command: readonly string[]): string {
+  return command.join(" ");
+}

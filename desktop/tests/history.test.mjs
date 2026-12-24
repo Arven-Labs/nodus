@@ -5,7 +5,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { canUndo, formatUtc, hasPackageEntry, hasUpdateEntry, MAX_UPDATE_NAMES, parseHistory } from "../src/lib/history.ts";
+import { canUndo, formatCommand, formatUtc, hasPackageEntry, hasUpdateEntry, MAX_UPDATE_NAMES, parseHistory } from "../src/lib/history.ts";
 
 const fixture = () => JSON.parse(readFileSync(new URL("./fixtures/history.json", import.meta.url), "utf8"));
 const parse = (value) => parseHistory(typeof value === "string" ? value : JSON.stringify(value));
@@ -273,4 +273,15 @@ test("hasPackageEntry: uma entrada pacman ou flatpak basta, em qualquer posiçã
 test("hasPackageEntry: o desfazer de pacote conta pelo manager, e a lista vazia não tem pacote", () => {
   assert.equal(hasPackageEntry([dotfile({}), flatpakRemove(1)]), true);
   assert.equal(hasPackageEntry([]), false);
+});
+
+test("formatCommand cita para o shell só quando precisa (mesma fixture do `display_command` do Rust)", () => {
+  // O mesmo arquivo que o teste `display_command_confere_a_fixture_compartilhada_com_a_gui` do `actions.rs` lê: assim as duas
+  // regras (a do Tauri e a da tela) não divergem sem o CI acusar.
+  const casos = JSON.parse(readFileSync(new URL("./fixtures/display-command.json", import.meta.url), "utf8"));
+  const errados = casos
+    .map((caso) => ({ ...caso, obtido: formatCommand(caso.parts) }))
+    .filter((caso) => caso.obtido !== caso.display)
+    .map((caso) => `${JSON.stringify(caso.parts)} => ${JSON.stringify(caso.obtido)} (esperado ${JSON.stringify(caso.display)})`);
+  assert.deepEqual(errados, []);
 });

@@ -1,0 +1,38 @@
+[
+  {
+    "parts": ["/usr/bin/nodusctl", "preset", "apply", "/tmp/p.toml"],
+    "display": "/usr/bin/nodusctl preset apply /tmp/p.toml"
+  },
+  {
+    "parts": ["sudo", "pacman", "-S", "--needed", "--", "sl", "tree"],
+    "display": "sudo pacman -S --needed -- sl tree"
+  },
+  {
+    "parts": ["nodusctl", "dotfiles", "adopt", "--", "/tmp/minha pasta/p.toml"],
+    "display": "nodusctl dotfiles adopt -- '/tmp/minha pasta/p.toml'"
+  },
+  {
+    "parts": ["nodusctl", "a'b"],
+    "display": "nodusctl 'a'\\''b'"
+  },
+  {
+    "parts": ["nodusctl", "x;y", "$HOME", "`ls`", "a&b", "", "*"],
+    "display": "nodusctl 'x;y' '$HOME' '`ls`' 'a&b' '' '*'"
+  },
+  {
+    "parts": ["nodusctl", "dotfiles", "adopt", "--", "meus docs/a;b|c"],
+    "display": "nodusctl dotfiles adopt -- 'meus docs/a;b|c'"
+  },
+  {
+    "parts": ["git", "-C", "/home/u/ws/repo", "-c", "submodule.recurse=false", "-c", "merge.verifySignatures=false", "merge", "--ff-only", "--no-edit", "--no-verify-signatures", "@{u}"],
+    "display": "git -C /home/u/ws/repo -c submodule.recurse=false -c merge.verifySignatures=false merge --ff-only --no-edit --no-verify-signatures '@{u}'"
+  },
+  {
+    "parts": ["nodusctl", "café/arquivo"],
+    "display": "nodusctl 'café/arquivo'"
+  },
+  {
+    "parts": ["nodusctl", "a=b", "a\\b", "a\"b", "a,b", "a:b", "a%2Fb", "a+b", "a@b", "a.b", "a_b"],
+    "display": "nodusctl a=b 'a\\b' 'a\"b' a,b a:b a%2Fb a+b a@b a.b a_b"
+  }
+]
