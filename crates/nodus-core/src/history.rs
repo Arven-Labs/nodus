@@ -565,11 +565,7 @@ pub fn parse_line(line: &str) -> Result<HistoryEntry, HistoryError> {
         }
     }
     if expected_command(&entry).as_deref() != Some(entry.command.as_slice()) {
-        let why = if entry.action == Action::Update {
-            "`update` registra em `command` o argv fixo do gerenciador (`sudo pacman -Syu` ou `flatpak update`)"
-        } else {
-            "`command` não é o argv fixo que o nodus grava para esta entrada"
-        };
+        let why = "`command` não é o argv fixo que o nodus grava para esta entrada";
         return Err(invalid(why));
     }
     Ok(entry)
