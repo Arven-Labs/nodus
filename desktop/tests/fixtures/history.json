@@ -36,11 +36,11 @@
   {
     "version": 4,
     "at_unix": 1700010800,
-    "command": ["nodusctl", "dotfiles", "adopt", ".exemplo"],
+    "command": ["nodusctl", "dotfiles", "adopt", "--", ".exemplo"],
     "requested": [".exemplo"],
-    "installed": [],
+    "installed": [".exemplo"],
     "still_missing": [],
-    "result": { "status": "failed", "code": null },
+    "result": { "status": "ok" },
     "action": "adopt",
     "manager": "dotfiles",
     "dir": "/home/exemplo/dotfiles"
@@ -48,9 +48,9 @@
   {
     "version": 4,
     "at_unix": 1700014400,
-    "command": ["nodusctl", "dotfiles", "link", ".exemplo"],
+    "command": ["nodusctl", "dotfiles", "link", "--", ".exemplo"],
     "requested": [".exemplo"],
-    "installed": [],
+    "installed": [".exemplo"],
     "still_missing": [],
     "result": { "status": "ok" },
     "action": "link",

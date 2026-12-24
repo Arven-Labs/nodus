@@ -19,7 +19,7 @@ test("histórico válido: ação, gerenciador, resultado, reversão e pasta-font
   assert.deepEqual(h[0].command.slice(0, 2), ["sudo", "pacman"]);
   assert.deepEqual(h[0].result, { status: "ok" });
   assert.deepEqual(h[1].result, { status: "failed", code: 1 });
-  assert.deepEqual(h[3].result, { status: "failed", code: null });
+  assert.deepEqual(h[3].result, { status: "ok" });
   assert.equal(h[2].undoes, 1);
   assert.equal(h[0].undoes, null, "ausente é null");
   assert.equal(h[3].dir, "/home/exemplo/dotfiles");
@@ -98,7 +98,7 @@ test("formatUtc: mesma forma do `nodusctl history` (UTC, sem fuso local)", () =>
 const entry = (over) => ({
   version: 3,
   atUnix: 1700000000,
-  command: [],
+  command: ["flatpak", "install", "--user", "--", "flathub", "org.exemplo.App"],
   requested: ["org.exemplo.App"],
   installed: ["org.exemplo.App"],
   stillMissing: [],
@@ -109,7 +109,8 @@ const entry = (over) => ({
   dir: null,
   ...over,
 });
-const flatpakRemove = (undoes, result = { status: "ok" }) => entry({ action: "remove", undoes, result, installed: [] });
+const flatpakRemove = (undoes, result = { status: "ok" }) =>
+  entry({ action: "remove", undoes, result, installed: [], command: ["flatpak", "uninstall", "--user", "--", "org.exemplo.App"] });
 
 test("canUndo: instalação Flatpak ainda não desfeita tem o botão", () => {
   assert.equal(canUndo([entry({})], 1), true);
@@ -125,7 +126,7 @@ test("canUndo: Flatpak já desfeito com sucesso perde o botão; reversão que fa
 const syncJson = (over = {}) => ({
   version: 5,
   at_unix: 1700000200,
-  command: ["git", "-C", "/home/exemplo/ws/repo", "merge", "--ff-only", "@{u}"],
+  command: ["git", "-C", "/home/exemplo/ws/repo", "-c", "submodule.recurse=false", "-c", "merge.verifySignatures=false", "merge", "--ff-only", "--no-edit", "--no-verify-signatures", "@{u}"],
   requested: ["1a2b3c4"],
   installed: ["def5678"],
   still_missing: [],
