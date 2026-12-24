@@ -91,7 +91,7 @@ pub fn check_writable(path: &Path, bytes: u64) -> Result<()> {
         .metadata()
         .with_context(|| format!("examinando {}", path.display()))?
         .len();
-    if tamanho.saturating_add(bytes) > MAX_HISTORY_BYTES {
+    if tamanho.saturating_add(bytes) >= MAX_HISTORY_BYTES {
         return Err(erro_de_limite(path));
     }
     Ok(())
