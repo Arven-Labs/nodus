@@ -2,6 +2,16 @@
 
 Mais recente no topo.
 
+### 2026-12-23 — Sessão 124, P-20: `git lfs pull` com objeto real e o `status` isolado com LFS materializado
+
+- **Sessão individual, sem plan mode** (o dono escolheu a medição que não depende do PC dele: "nada no meu PC, faz as parada sozinho"). Manutenção: **não aproxima o produto da vez** (anchor; `docs/produto-da-vez.md`).
+- **Ambiente:** contêiner Arch descartável (Git 2.98.0) e VM Arch (Git 2.56.1), `git-lfs 3.8.1`, HOME temporário e remoto `bare` local (transporte de arquivo). O binário `nodusctl 0.1.0` foi um build local de 2026-12-11 (posterior à última mudança de `sync.rs`/`repos_sync.rs`, 2026-11-29), não o de `main` em `f8b9cb5`; não é o PC do dono nem remoto HTTP/SSH/GitHub.
+- **Medido (`git lfs pull` depois do sync):** com o clone em ponteiro (`GIT_LFS_SKIP_SMUDGE=1`), o plano diz `advance` (behind 1); o `sync` avança, deixa `grande.bin` como o ponteiro do objeto v2 (131 bytes, `-` no `git lfs ls-files`; objeto v2 ausente de `.git/lfs/objects`) e o `status`/`diff --stat` do dono ficam vazios. O `git lfs pull` do dono sai 0, baixa o objeto v2, `grande.bin` vira o conteúdo real de 262144 bytes com o sha256 do remoto, o objeto está em `.git/lfs/objects`, o `status`/`diff --stat` do dono seguem vazios e o `git lfs ls-files` mostra `*`. Repetido com sucesso na VM (Git 2.56.1) e no contêiner (Git 2.98.0).
+- **Achado novo (LFS materializado):** em clone normal com o LFS só no global, ou logo depois do `git lfs pull`, o `status` isolado vê ` M grande.bin` e o `nodusctl repos sync --json` dá `skip` / `dirty_tree`. Depois de o `git status` do dono gravar no índice o `stat` do arquivo real com `mtime` anterior ao índice, o `status` isolado confia no cache e devolve vazio, e o plano muda para `advance`; com o `git status` do dono no mesmo segundo do arquivo, o `status` isolado ainda vê ` M`. Nesse `advance`, quando o remoto avança o `*.bin` (v4), o `sync` grava o ponteiro novo por cima do conteúdo real, `status`/`diff` do dono seguem vazios e `git lfs pull` restaura o objeto real. Com o remoto avançando só outro arquivo (v3), o `merge` preserva o conteúdo real.
+- **Mudança:** só docs (`PENDING.md` P-20 e P-23, `project/adr/0034-repos-sync-gate-de-filtro-e-ff-only.md` com a Atualização desta sessão, esta entrada). Sem código, teste ou mutação.
+- **Não verificado:** PC do dono, remoto HTTP/SSH/GitHub, GUI, outras versões do Git além de 2.56.1 e 2.98.0; só um repositório e Linux. **Em aberto, do dono (sem código):** o comportamento depender do cache de `stat` do índice (pular `dirty_tree` ou avançar) e o `dirty_tree` em clone com LFS materializado.
+- **Próximo:** não escrevi.
+
 ### 2026-12-13 — Sessão 123, P-13: a tag `v0.1.0` confere com a chave publicada
 
 - **Sessão individual, sem plan mode** (fecha o achado e o "não verificado" da Sessão 122; só texto, sem decisão de produto). Manutenção, **não aproxima o produto da vez** (anchor).
