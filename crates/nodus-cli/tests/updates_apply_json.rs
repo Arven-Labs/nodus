@@ -152,11 +152,13 @@ fn json_nos_dois_lugares_so_mostra_o_plano() {
 #[test]
 fn json_sem_home_nem_xdg_so_mostra_o_plano() {
     let c = cenario();
-    confere_so_o_plano(&rodar_sem_estado(
-        "json-sem-estado",
-        &c.bin,
-        &["--json", "apply"],
-    ));
+    for (nome, args) in [
+        ("json-pai-sem-estado", vec!["--json", "apply"]),
+        ("json-apply-sem-estado", vec!["apply", "--json"]),
+        ("json-dois-sem-estado", vec!["--json", "apply", "--json"]),
+    ] {
+        confere_so_o_plano(&rodar_sem_estado(nome, &c.bin, &args));
+    }
 }
 
 #[test]

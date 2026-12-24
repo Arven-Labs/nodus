@@ -914,6 +914,9 @@ mod tests {
         );
         let erro = format!("{:#}", r.unwrap_err());
         assert!(erro.contains("sem histórico no teste"), "{erro}");
+        let texto = String::from_utf8_lossy(&saida);
+        assert!(!texto.contains("Executar? [s/N]"), "{texto}");
+        assert!(texto.contains("Pacman (1):"), "{texto}");
     }
 
     #[test]

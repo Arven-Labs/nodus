@@ -183,8 +183,9 @@ fn emit_machine_notes(notes: Option<&MachineNotes>) -> Result<()> {
     Ok(())
 }
 
-/// Onde fica o histórico, a partir do ambiente. Resolvido antes de qualquer execução: sem lugar
-/// para registrar, o `apply` nem começa.
+/// Onde fica o histórico, a partir do ambiente. Resolvido antes de perguntar ou de executar: sem
+/// lugar para registrar, o `apply` nem começa. No `updates apply`, só depois das saídas sem efeito
+/// (`--json`, "nada a atualizar", sem terminal); ver `updates_apply::run` (P-26 S5).
 fn history_file() -> Result<std::path::PathBuf> {
     history::history_path(
         std::env::var("XDG_STATE_HOME").ok().as_deref(),
