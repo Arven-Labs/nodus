@@ -183,8 +183,9 @@ fn emit_machine_notes(notes: Option<&MachineNotes>) -> Result<()> {
     Ok(())
 }
 
-/// Onde fica o histórico, a partir do ambiente. Resolvido antes de qualquer execução: sem lugar
-/// para registrar, o `apply` nem começa.
+/// Onde fica o histórico, a partir do ambiente. Resolvido antes de perguntar ou de executar: sem
+/// lugar para registrar, o `apply` nem começa. No `updates apply`, só depois das saídas sem efeito
+/// (`--json`, "nada a atualizar", sem terminal); ver `updates_apply::run` (P-26 S5).
 fn history_file() -> Result<std::path::PathBuf> {
     history::history_path(
         std::env::var("XDG_STATE_HOME").ok().as_deref(),
@@ -859,7 +860,6 @@ fn updates(json: bool) -> Result<()> {
 fn updates_apply_command(json: bool) -> Result<()> {
     use std::io::IsTerminal;
     let updates = nodus_core::updates::collect_updates(&process::RealRunner)?;
-    let history_path = history_file()?;
     let now_unix = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .context("o relógio do sistema está antes de 1970")?
@@ -868,7 +868,6 @@ fn updates_apply_command(json: bool) -> Result<()> {
     let request = updates_apply::Request {
         interactive: stdin.is_terminal(),
         json,
-        history_path: &history_path,
         now_unix,
     };
     updates_apply::run(
@@ -876,6 +875,7 @@ fn updates_apply_command(json: bool) -> Result<()> {
         &request,
         &mut stdin.lock(),
         &mut std::io::stdout(),
+        history_file,
         |command| {
             let Some((program, args)) = command.split_first() else {
                 return Err(nodus_core::runner::RunnerError::Spawn {

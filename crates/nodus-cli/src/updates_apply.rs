@@ -12,15 +12,14 @@ use nodus_core::history::{
 use nodus_core::runner::RunnerError;
 use nodus_core::updates::{PacmanSource, Updates};
 use std::io::{BufRead, Write};
+use std::path::{Path, PathBuf};
 
 /// Tudo o que o `apply` precisa saber, já resolvido pelo `main`.
-pub struct Request<'a> {
+pub struct Request {
     /// A entrada é um terminal: sem ele não há confirmação possível.
     pub interactive: bool,
     /// Só mostra o plano em JSON; não pergunta nem executa.
     pub json: bool,
-    /// Onde gravar o histórico (v6): uma entrada por passo que rodou.
-    pub history_path: &'a std::path::Path,
     /// Hora da execução, em segundos desde 1970 (UTC), para a entrada do histórico.
     pub now_unix: u64,
 }
@@ -44,12 +43,15 @@ const FLATPAK_COMMAND: [&str; 2] = ["flatpak", "update"];
 
 /// Mostra o plano e, com terminal, pergunta e roda um passo por vez: pacman, depois Flatpak. Recusar
 /// um passo não impede o outro; a falha do pacman interrompe tudo (o Flatpak nem é perguntado).
-/// `exec` recebe o comando exato; no programa real ele herda o terminal.
+/// `resolve_history` só é chamado depois do `--json`, do "nada a atualizar" e da recusa sem
+/// terminal: nada disso grava histórico e não depende de onde ele mora (P-26 S5). `exec` recebe o
+/// comando exato; no programa real ele herda o terminal.
 pub fn run(
     updates: &Updates,
     req: &Request,
     input: &mut impl BufRead,
     output: &mut impl Write,
+    resolve_history: impl FnOnce() -> Result<PathBuf>,
     mut exec: impl FnMut(&[String]) -> Result<(), RunnerError>,
 ) -> Result<Outcome> {
     if req.json {
@@ -78,9 +80,10 @@ pub fn run(
             "`updates apply` precisa de terminal interativo para confirmar (não há modo automático)"
         );
     }
+    let history_path = resolve_history()?;
     // Descobre agora, antes de qualquer pergunta, o que a gravação descobriria depois de o sistema
     // já ter mudado (permissão larga, symlink, pasta sem escrita).
-    crate::history::check_writable(req.history_path).map_err(|erro| {
+    crate::history::check_writable(&history_path).map_err(|erro| {
         anyhow!(
             "`updates apply` registra cada passo no histórico e ele não pode ser gravado: {erro:#}. Nada foi executado."
         )
@@ -103,6 +106,7 @@ pub fn run(
             };
             run_step(
                 req,
+                &history_path,
                 Manager::Pacman,
                 planned,
                 &PACMAN_COMMAND,
@@ -135,6 +139,7 @@ pub fn run(
             };
             run_step(
                 req,
+                &history_path,
                 Manager::Flatpak,
                 planned,
                 &FLATPAK_COMMAND,
@@ -187,6 +192,7 @@ fn names_for_history(
 /// ou já tinha feito).
 fn run_step(
     req: &Request,
+    history_path: &Path,
     manager: Manager,
     planned: Vec<String>,
     command: &[&str],
@@ -204,7 +210,7 @@ fn run_step(
         Ok(())
     } else {
         let entry = entry_from_update(manager, &planned, &owned(command), result, req.now_unix);
-        record(req, &entry)
+        record(history_path, &entry)
     };
     match (ran, recorded) {
         (Ok(()), Ok(())) => Ok(()),
@@ -219,9 +225,9 @@ fn run_step(
 }
 
 /// Confere que a leitura estrita aceitaria a linha e só então a grava.
-fn record(req: &Request, entry: &HistoryEntry) -> Result<()> {
+fn record(history_path: &Path, entry: &HistoryEntry) -> Result<()> {
     parse_line(&to_line(entry))?;
-    crate::history::append(req.history_path, entry)
+    crate::history::append(history_path, entry)
 }
 
 fn owned(command: &[&str]) -> Vec<String> {
@@ -350,7 +356,6 @@ mod tests {
         let req = Request {
             interactive: modo.interactive,
             json: modo.json,
-            history_path: &caminho,
             now_unix: AGORA,
         };
         let mut comandos: Vec<Vec<String>> = Vec::new();
@@ -360,6 +365,7 @@ mod tests {
             &req,
             &mut entrada.as_bytes(),
             &mut saida,
+            || Ok(caminho.clone()),
             |comando| {
                 comandos.push(comando.to_vec());
                 if historico == Historico::EstragadoPeloComando {
@@ -836,13 +842,90 @@ mod tests {
     }
 
     #[test]
+    fn resolver_do_historico_so_e_chamado_com_terminal_e_o_que_executar() {
+        // P-26 S5: `--json`, "nada a atualizar" e a recusa sem terminal não resolvem nem leem o
+        // histórico; com terminal e pendência, o erro do resolvedor sobe antes de perguntar.
+        fn sem_historico() -> Result<PathBuf> {
+            Err(anyhow::anyhow!("sem histórico no teste"))
+        }
+        let nada = Updates {
+            pacman_source: PacmanSource::Checkupdates,
+            pacman: vec![],
+            flatpak: Some(vec![]),
+        };
+        let json = Request {
+            interactive: true,
+            json: true,
+            now_unix: AGORA,
+        };
+        let mut saida = Vec::new();
+        let r = run(
+            &so_pacman(),
+            &json,
+            &mut "".as_bytes(),
+            &mut saida,
+            sem_historico,
+            |_| panic!("o plano em JSON não executa"),
+        );
+        assert_eq!(r.unwrap(), Outcome::PlanOnly);
+
+        let com_terminal = Request {
+            interactive: true,
+            json: false,
+            now_unix: AGORA,
+        };
+        let mut saida = Vec::new();
+        let r = run(
+            &nada,
+            &com_terminal,
+            &mut "".as_bytes(),
+            &mut saida,
+            sem_historico,
+            |_| panic!("nada a atualizar não executa"),
+        );
+        assert_eq!(r.unwrap(), Outcome::NothingToDo);
+
+        let sem_terminal = Request {
+            interactive: false,
+            json: false,
+            now_unix: AGORA,
+        };
+        let mut saida = Vec::new();
+        let r = run(
+            &so_pacman(),
+            &sem_terminal,
+            &mut "".as_bytes(),
+            &mut saida,
+            sem_historico,
+            |_| panic!("sem terminal não executa"),
+        );
+        let erro = format!("{:#}", r.unwrap_err());
+        assert!(erro.contains("precisa de terminal interativo"), "{erro}");
+        assert!(!erro.contains("sem histórico no teste"), "{erro}");
+
+        let mut saida = Vec::new();
+        let r = run(
+            &so_pacman(),
+            &com_terminal,
+            &mut "s\n".as_bytes(),
+            &mut saida,
+            sem_historico,
+            |_| panic!("sem histórico não chega ao exec"),
+        );
+        let erro = format!("{:#}", r.unwrap_err());
+        assert!(erro.contains("sem histórico no teste"), "{erro}");
+        let texto = String::from_utf8_lossy(&saida);
+        assert!(!texto.contains("Executar? [s/N]"), "{texto}");
+        assert!(texto.contains("Pacman (1):"), "{texto}");
+    }
+
+    #[test]
     fn programa_que_nao_inicia_grava_falha_sem_codigo_e_diz_que_nao_encontrou() {
         let tmp = TmpDir::novo();
         let caminho = tmp.path().join("history.jsonl");
         let req = Request {
             interactive: true,
             json: false,
-            history_path: &caminho,
             now_unix: AGORA,
         };
         let mut saida = Vec::new();
@@ -851,6 +934,7 @@ mod tests {
             &req,
             &mut "s\n".as_bytes(),
             &mut saida,
+            || Ok(caminho.clone()),
             |_| {
                 Err(RunnerError::NotFound {
                     program: "sudo".into(),
