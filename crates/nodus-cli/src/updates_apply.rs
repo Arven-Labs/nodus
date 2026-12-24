@@ -77,8 +77,27 @@ pub fn run(
     }
     let history_path = resolve_history()?;
     // Descobre agora, antes de qualquer pergunta, o que a gravação descobriria depois de o sistema
-    // já ter mudado (permissão larga, symlink, pasta sem escrita).
-    crate::history::check_writable(&history_path).map_err(|erro| {
+    // já ter mudado (permissão larga, symlink, pasta sem escrita, teto de 8 MiB). A reserva é o
+    // tamanho máximo que cada passo pode gravar em `append` (linha v6 + `\n`, no pior resultado).
+    let pacman_names: Vec<String> = updates.pacman.iter().map(|p| p.name.clone()).collect();
+    let flatpak_names: Vec<String> = updates
+        .flatpak
+        .iter()
+        .flatten()
+        .map(|app| app.application.clone())
+        .collect();
+    let reserva = reserva_do_passo(
+        Manager::Pacman,
+        &update_names_for_history(Manager::Pacman, &pacman_names).0,
+        &UPDATE_PACMAN_COMMAND,
+        req.now_unix,
+    ) + reserva_do_passo(
+        Manager::Flatpak,
+        &update_names_for_history(Manager::Flatpak, &flatpak_names).0,
+        &UPDATE_FLATPAK_COMMAND,
+        req.now_unix,
+    );
+    crate::history::check_writable(&history_path, reserva).map_err(|erro| {
         anyhow!(
             "`updates apply` registra cada passo no histórico e ele não pode ser gravado: {erro:#}. Nada foi executado."
         )
@@ -91,8 +110,7 @@ pub fn run(
     let mut flatpak_ran = false;
     if pacman_pending {
         writeln!(output, "Comando: {}", UPDATE_PACMAN_COMMAND.join(" "))?;
-        let names: Vec<String> = updates.pacman.iter().map(|p| p.name.clone()).collect();
-        let planned = names_for_history(output, Manager::Pacman, &names)?;
+        let planned = names_for_history(output, Manager::Pacman, &pacman_names)?;
         if crate::apply::confirm(input, output)? {
             let flatpak_nota = if flatpak_pending {
                 " O Flatpak não foi tocado."
@@ -119,13 +137,7 @@ pub fn run(
     }
     if flatpak_pending {
         writeln!(output, "Comando: {}", UPDATE_FLATPAK_COMMAND.join(" "))?;
-        let names: Vec<String> = updates
-            .flatpak
-            .iter()
-            .flatten()
-            .map(|app| app.application.clone())
-            .collect();
-        let planned = names_for_history(output, Manager::Flatpak, &names)?;
+        let planned = names_for_history(output, Manager::Flatpak, &flatpak_names)?;
         if crate::apply::confirm(input, output)? {
             let pacman_nota = if pacman_ran {
                 " O pacman já foi atualizado."
@@ -154,6 +166,32 @@ pub fn run(
     } else {
         Outcome::Declined
     })
+}
+
+/// Tamanho máximo em bytes (linha + `\n`) que a entrada v6 do passo pode ocupar: usa os nomes que
+/// `update_names_for_history` vai guardar e o pior resultado possível (falha com `i32::MIN`, o
+/// código mais longo). Serve para a pré-checagem do teto de 8 MiB antes de executar; o `append`
+/// depois do comando nunca precisa de mais do que isso.
+fn reserva_do_passo(manager: Manager, planned: &[String], command: &[&str], now_unix: u64) -> u64 {
+    if planned.is_empty() {
+        return 0;
+    }
+    let command: Vec<String> = command.iter().map(|part| (*part).to_string()).collect();
+    let resultados = [
+        ExecResult::Ok,
+        ExecResult::Failed { code: None },
+        ExecResult::Failed {
+            code: Some(i32::MIN),
+        },
+    ];
+    resultados
+        .iter()
+        .map(|resultado| {
+            let entry = entry_from_update(manager, planned, &command, resultado.clone(), now_unix);
+            to_line(&entry).len() as u64 + 1
+        })
+        .max()
+        .unwrap_or(0)
 }
 
 /// Os nomes do plano que a entrada v6 do passo vai guardar (os que a leitura estrita aceita, até
@@ -313,6 +351,9 @@ mod tests {
         PastaSemEscrita,
         /// Gravável na checagem; o `exec` o deixa com 0644, e só a gravação depois do comando falha.
         EstragadoPeloComando,
+        /// O arquivo existe com 8 MiB - 1 byte (0600): a reserva dos passos não cabe e a checagem
+        /// recusa antes de perguntar ou executar (P-26 I1).
+        QuaseNoTeto,
     }
 
     /// `falha_em`: o programa (`sudo` ou `flatpak`) cujo comando sai com erro (código 1); os outros
@@ -347,6 +388,14 @@ mod tests {
         if historico == Historico::PermissaoLarga {
             std::fs::write(&caminho, "").unwrap();
             std::fs::set_permissions(&caminho, std::fs::Permissions::from_mode(0o644)).unwrap();
+        }
+        if historico == Historico::QuaseNoTeto {
+            std::fs::write(
+                &caminho,
+                vec![b'#'; (crate::history::MAX_HISTORY_BYTES - 1) as usize],
+            )
+            .unwrap();
+            std::fs::set_permissions(&caminho, std::fs::Permissions::from_mode(0o600)).unwrap();
         }
         let req = Request {
             interactive: modo.interactive,
@@ -781,6 +830,7 @@ mod tests {
             (Historico::PermissaoLarga, "permissão"),
             (Historico::SoLeitura, "abrindo"),
             (Historico::PastaSemEscrita, "abrindo"),
+            (Historico::QuaseNoTeto, "passaria de 8 MiB"),
         ];
         for (estado, causa) in casos {
             let r = rodar_em(&os_dois(), &TERMINAL, "s\ns\n", None, estado);
