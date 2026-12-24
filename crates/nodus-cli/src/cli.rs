@@ -132,9 +132,11 @@ pub enum ReposAction {
     /// repositório com alteração local, divergido ou com filtro na config fica de fora (ADR 0034).
     /// Não há desfazer: o histórico guarda o commit de antes.
     /// O git roda isolado do `~/.gitconfig` (ADR 0009): quem tem Git LFS só na config global recebe
-    /// ponteiros, não o conteúdo, nos arquivos LFS que avançam. Com só `filter.*.required` na config
-    /// do repositório, o avanço acontece, mas o plano seguinte o deixa de fora ("não consegui ler o
-    /// estado") até o `required` sair.
+    /// ponteiros, não o conteúdo, nos arquivos LFS que avançam; num repositório com arquivos LFS já
+    /// materializados, o plano pode deixá-lo de fora como alteração local. Com só `filter.*.required`
+    /// na config do repositório, o avanço acontece, mas o plano seguinte o deixa de fora ("não
+    /// consegui ler o estado") até o `required` sair. `git lfs pull` baixa o conteúdo real dos
+    /// ponteiros.
     Sync {
         /// Pasta cujos filhos diretos são sincronizados (padrão: a de workspace).
         dir: Option<PathBuf>,
