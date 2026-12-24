@@ -353,6 +353,65 @@ pub fn to_line(entry: &HistoryEntry) -> String {
     serde_json::to_string(entry).expect("HistoryEntry sempre serializa")
 }
 
+fn owned_command(args: &[&str]) -> Vec<String> {
+    args.iter().map(|arg| (*arg).to_string()).collect()
+}
+
+fn command_with(args: &[&str], tail: &[String]) -> Vec<String> {
+    let mut command = owned_command(args);
+    command.extend(tail.iter().cloned());
+    command
+}
+
+/// O `command` que o nodus grava para a entrada: o argv que o escritor montou a partir da ação, do
+/// gerenciador e dos próprios campos da entrada. A leitura exige essa igualdade em todas as
+/// versões, inclusive as antigas (v1 a v5), porque a GUI exibe `command` sem outro filtro; o
+/// histórico é entrada externa (SECURITY.md T5).
+fn expected_command(entry: &HistoryEntry) -> Option<Vec<String>> {
+    match (entry.action, entry.manager) {
+        (Action::Install, Manager::Pacman) => Some(command_with(
+            &["sudo", "pacman", "-S", "--needed", "--"],
+            &entry.requested,
+        )),
+        (Action::Install, Manager::Flatpak) => Some(command_with(
+            &["flatpak", "install", "--user", "--", "flathub"],
+            &entry.requested,
+        )),
+        (Action::Remove, Manager::Pacman) => Some(command_with(
+            &["sudo", "pacman", "-Rs", "--"],
+            &entry.requested,
+        )),
+        (Action::Remove, Manager::Flatpak) => Some(command_with(
+            &["flatpak", "uninstall", "--user", "--"],
+            &entry.requested,
+        )),
+        (Action::Remove, Manager::Dotfiles) => {
+            let mut command = owned_command(&["nodusctl", "history", "undo"]);
+            command.push(entry.undoes?.to_string());
+            Some(command)
+        }
+        (Action::Adopt, Manager::Dotfiles) => {
+            let mut command = owned_command(&["nodusctl", "dotfiles", "adopt", "--"]);
+            command.push(entry.requested.first()?.clone());
+            Some(command)
+        }
+        (Action::Link, Manager::Dotfiles) => {
+            let mut command = owned_command(&["nodusctl", "dotfiles", "link", "--"]);
+            command.push(entry.requested.first()?.clone());
+            Some(command)
+        }
+        (Action::Sync, Manager::Repos) => {
+            let mut command = owned_command(&["git", "-C"]);
+            command.push(entry.dir.clone()?);
+            command.extend(crate::sync::MERGE_ARGS.iter().map(|arg| (*arg).to_string()));
+            Some(command)
+        }
+        (Action::Update, Manager::Pacman) => Some(owned_command(&UPDATE_PACMAN_COMMAND)),
+        (Action::Update, Manager::Flatpak) => Some(owned_command(&UPDATE_FLATPAK_COMMAND)),
+        _ => None,
+    }
+}
+
 pub fn parse_line(line: &str) -> Result<HistoryEntry, HistoryError> {
     let raw: RawEntry =
         serde_json::from_str(line).map_err(|e| HistoryError::Invalid(e.to_string()))?;
@@ -488,25 +547,6 @@ pub fn parse_line(line: &str) -> Result<HistoryEntry, HistoryError> {
             "`update` registra o plano em `requested` (de 1 a 50 nomes), sem `installed` nem `still_missing`",
         ));
     }
-    if entry.action == Action::Update {
-        let expected: &[&str] = match entry.manager {
-            Manager::Pacman => &UPDATE_PACMAN_COMMAND,
-            Manager::Flatpak => &UPDATE_FLATPAK_COMMAND,
-            Manager::Dotfiles | Manager::Repos => {
-                return Err(invalid("`update` exige `manager` pacman ou flatpak"));
-            }
-        };
-        if entry
-            .command
-            .iter()
-            .map(String::as_str)
-            .ne(expected.iter().copied())
-        {
-            return Err(invalid(
-                "`update` registra em `command` o argv fixo do gerenciador (`sudo pacman -Syu` ou `flatpak update`)",
-            ));
-        }
-    }
     // Os nomes vão para a tela: nada de escape de terminal nem de opção do gerenciador.
     let is_valid_name: fn(&str) -> bool = match entry.manager {
         Manager::Pacman => is_valid_pacman_name,
@@ -523,6 +563,11 @@ pub fn parse_line(line: &str) -> Result<HistoryEntry, HistoryError> {
         if !is_valid_name(name) {
             return Err(HistoryError::InvalidPackageName(name.clone()));
         }
+    }
+    if expected_command(&entry).as_deref() != Some(entry.command.as_slice()) {
+        return Err(invalid(
+            "`command` não é o argv fixo que o nodus executa para esta entrada",
+        ));
     }
     Ok(entry)
 }
