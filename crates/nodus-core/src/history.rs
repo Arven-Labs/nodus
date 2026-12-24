@@ -31,7 +31,7 @@ pub const UPDATE_ENTRY_VERSION: u32 = 6;
 /// inteiro: `-Sy` sozinho (ou com pacote) é atualização parcial; sem `--noconfirm`, o `[Y/n]` do
 /// próprio pacman fica com o usuário. A CLI executa este argv; a leitura da v6 usa a cópia
 /// congelada `UPDATE_PACMAN_COMMAND_V6`, presa a ele por teste (P-26 (ii)).
-pub const UPDATE_PACMAN_COMMAND: [&str; 3] = ["sudo", "pacman", "-Syu"];
+pub const UPDATE_PACMAN_COMMAND: [&str; 3] = ["sudo", "pacman", "-Syyu"];
 
 /// argv fixo do passo Flatpak em `updates apply` (ADR 0037): o mesmo que a CLI executa; a leitura
 /// da v6 usa a cópia congelada `UPDATE_FLATPAK_COMMAND_V6`, presa a ele por teste (P-26 (ii)).
