@@ -2,6 +2,18 @@
 
 Mais recente no topo.
 
+### 2026-12-24 — Sessão 127, P-26 S4: leitura da v6 exige o argv fixo em `command` (#740)
+
+- **Sessão individual** (continuação da 126; o dono disse "bora continuar"). Manutenção: **não aproxima o produto da vez** (anchor; `docs/produto-da-vez.md`).
+- **Premissa (lida no código):** `parse_line` copiava `raw.command` sem conferir na v6 (a v6 do histórico de `updates apply`, ADR 0037, promete o argv fixo); a GUI exibe `entry.command.join(" ")` para qualquer entrada (`desktop/src/App.tsx:509`). Os argv `["sudo","pacman","-Syu"]` e `["flatpak","update"]` eram constantes locais de `updates_apply.rs`.
+- **Mudança:** `UPDATE_PACMAN_COMMAND` e `UPDATE_FLATPAK_COMMAND` passaram a constantes públicas de `nodus-core::history`, usadas pela CLI (`updates_apply.rs`); `parse_line` recusa a v6 com `command` diferente do argv do gerenciador (erro `Invalid` com "argv fixo"; braço `Dotfiles | Repos` inalcançável pelo `match` de versão, mantido como defesa em profundidade); 1 teste novo (`update_recusa_command_diferente_do_argv_fixo_do_gerenciador`, 7 casos inválidos + controles pacman e Flatpak); fixtures v6 antigas corrigidas para o argv do próprio gerenciador (`history_undo_update.rs`, `undo.rs`, `render.rs`).
+- **Rodada vermelha (`572b20a`, run `51610777941`):** 1 teste falhou por asserção no passo Tests, `history::tests::update_recusa_command_diferente_do_argv_fixo_do_gerenciador` (os 7 casos "aceitou"). A implementação `20a5336` (run `51611032750`) ficou vermelha em 2 testes antigos (`atualizacao_do_flatpak_recusa_sem_chamar_o_flatpak`, `a_recusa_usa_o_numero_da_entrada_pedida`): a fixture `atualizacao()` usava argv do pacman para Flatpak — dado inválido que a validação nova passou a recusar; corrigida em `888731d`, **verde (`51611391486`, CI e CI Private Files)**.
+- **Revisor adversarial (1 leitura, sem crítico):** importantes: corpo do PR e registro (atualizados neste commit) e confirmar `PENDING`/`SESSIONS`; sugestão do ramo `Dotfiles | Repos` inalcançável não aplicada (comentada na sessão). Relatório literal em `/tmp/opencode/nodus-p26-s4-relatorio-adversarial.md`.
+- **`security-auditor` (PR em validação de entrada externa, §4, 1 leitura, sem crítico/alto/médio):** sugestão (baixa) registrada no PENDING: `command` de v1–v5 continua sem validação e aparece na GUI (mesma classe, formato antigo; `undo` regenerado, CLI não imprime `command`; formas históricas não medidas). Relatório literal em `/tmp/opencode/nodus-p26-s4-relatorio-security.md`.
+- **Mutações (base `888731d`, #741 e #742, fechadas, 2 de 2 caíram, previsão por nome bateu):** M1 (#741, compara só o primeiro elemento do argv, run `51612510002`) — `history::tests::update_recusa_command_diferente_do_argv_fixo_do_gerenciador`. M2 (#742, pula a validação quando `manager == Flatpak`, run `51612530650`) — o mesmo teste.
+- **Não verificado:** um `history.jsonl` real de versão anterior (compatibilidade conferida pela igualdade dos literais das constantes antigas e novas — leitura); execução real de `updates apply` com terminal; renderização real dos caracteres na GUI (o `security-auditor` não mediu o WebKitGTK); PC do dono não.
+- **Próximo:** não escrevi.
+
 ### 2026-12-24 — Sessão 126, P-26 S5: `updates apply` só resolve o histórico quando há terminal e o que executar (#736)
 
 - **Sessão individual, sem plan mode** (opção A da abertura). Quem usa: quem roda `nodusctl updates apply --json` (só o plano) ou `nodusctl updates apply` em ambiente sem `HOME`/`XDG_STATE_HOME` absolutos. Manutenção: **não aproxima o produto da vez** (anchor; `docs/produto-da-vez.md`).
