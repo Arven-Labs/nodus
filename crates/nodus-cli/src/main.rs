@@ -859,6 +859,7 @@ fn updates(json: bool) -> Result<()> {
 /// plano, pergunta e roda cada passo com o terminal herdado.
 fn updates_apply_command(json: bool) -> Result<()> {
     use std::io::IsTerminal;
+    let history_path = history_file()?;
     let updates = nodus_core::updates::collect_updates(&process::RealRunner)?;
     let now_unix = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -875,7 +876,7 @@ fn updates_apply_command(json: bool) -> Result<()> {
         &request,
         &mut stdin.lock(),
         &mut std::io::stdout(),
-        history_file,
+        || Ok(history_path),
         |command| {
             let Some((program, args)) = command.split_first() else {
                 return Err(nodus_core::runner::RunnerError::Spawn {
