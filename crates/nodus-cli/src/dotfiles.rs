@@ -89,7 +89,6 @@ fn resolve_secret_dir(path: &Path) -> Result<Option<PathBuf>> {
         return Ok(None);
     };
     match std::fs::symlink_metadata(&parent_real) {
-        Ok(meta) if !meta.is_dir() => return Ok(None),
         Ok(_) => {}
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
         Err(e) => {
