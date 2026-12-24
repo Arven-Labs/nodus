@@ -859,7 +859,6 @@ fn updates(json: bool) -> Result<()> {
 fn updates_apply_command(json: bool) -> Result<()> {
     use std::io::IsTerminal;
     let updates = nodus_core::updates::collect_updates(&process::RealRunner)?;
-    let history_path = history_file()?;
     let now_unix = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .context("o relógio do sistema está antes de 1970")?
@@ -868,7 +867,6 @@ fn updates_apply_command(json: bool) -> Result<()> {
     let request = updates_apply::Request {
         interactive: stdin.is_terminal(),
         json,
-        history_path: &history_path,
         now_unix,
     };
     updates_apply::run(
@@ -876,6 +874,7 @@ fn updates_apply_command(json: bool) -> Result<()> {
         &request,
         &mut stdin.lock(),
         &mut std::io::stdout(),
+        history_file,
         |command| {
             let Some((program, args)) = command.split_first() else {
                 return Err(nodus_core::runner::RunnerError::Spawn {
