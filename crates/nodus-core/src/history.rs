@@ -1670,6 +1670,69 @@ mod tests {
     }
 
     #[test]
+    fn update_recusa_command_diferente_do_argv_fixo_do_gerenciador() {
+        // Premissa: as duas linhas válidas passam; as recusas abaixo só podem vir do `command`.
+        let flatpak_valida = to_line(&entry_from_update(
+            Manager::Flatpak,
+            &v(&["org.example.App"]),
+            &v(&["flatpak", "update"]),
+            ExecResult::Ok,
+            1_700_000_400,
+        ));
+        assert!(parse_line(LINHA_V6).is_ok(), "linha pacman válida");
+        assert!(parse_line(&flatpak_valida).is_ok(), "linha flatpak válida");
+        let cmd_pacman = r#""command":["sudo","pacman","-Syu"]"#;
+        let cmd_flatpak = r#""command":["flatpak","update"]"#;
+        let casos = [
+            (
+                "pacman com argumento extra",
+                LINHA_V6.replacen(
+                    cmd_pacman,
+                    r#""command":["sudo","pacman","-Syu","--noconfirm"]"#,
+                    1,
+                ),
+            ),
+            (
+                "pacman com o comando do flatpak",
+                LINHA_V6.replacen(cmd_pacman, cmd_flatpak, 1),
+            ),
+            (
+                "pacman com comando vazio",
+                LINHA_V6.replacen(cmd_pacman, r#""command":[]"#, 1),
+            ),
+            (
+                "pacman sem `sudo`",
+                LINHA_V6.replacen(cmd_pacman, r#""command":["pacman","-Syu"]"#, 1),
+            ),
+            (
+                "flatpak com argumento extra",
+                flatpak_valida.replacen(
+                    cmd_flatpak,
+                    r#""command":["flatpak","update","--user"]"#,
+                    1,
+                ),
+            ),
+            (
+                "flatpak com o comando do pacman",
+                flatpak_valida.replacen(cmd_flatpak, cmd_pacman, 1),
+            ),
+            (
+                "flatpak com outro subcomando",
+                flatpak_valida.replacen(cmd_flatpak, r#""command":["flatpak","upgrade"]"#, 1),
+            ),
+        ];
+        let mut erros = Vec::new();
+        for (nome, linha) in casos {
+            match parse_line(&linha) {
+                Ok(_) => erros.push(format!("{nome}: aceitou {linha}")),
+                Err(HistoryError::Invalid(msg)) if msg.contains("argv fixo") => {}
+                Err(erro) => erros.push(format!("{nome}: outro erro: {erro}")),
+            }
+        }
+        assert!(erros.is_empty(), "{erros:#?}");
+    }
+
+    #[test]
     fn update_com_manager_repos_e_nomes_que_a_regra_dos_repos_aceitaria_so_cai_na_guarda_da_v6() {
         // `abcd` é um commit válido para `repos`: aqui só a guarda `Pacman | Flatpak` recusa.
         let linha = LINHA_V6
