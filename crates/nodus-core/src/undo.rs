@@ -789,10 +789,14 @@ mod tests {
     }
 
     fn atualizacao(manager: Manager, nome: &str) -> HistoryEntry {
+        let comando = match manager {
+            Manager::Flatpak => v(&["flatpak", "update"]),
+            _ => v(&["sudo", "pacman", "-Syu"]),
+        };
         crate::history::entry_from_update(
             manager,
             &v(&[nome]),
-            &v(&["sudo", "pacman", "-Syu"]),
+            &comando,
             ExecResult::Ok,
             1_700_000_000,
         )

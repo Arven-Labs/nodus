@@ -78,10 +78,14 @@ fn rodar(nome: &str, linhas: &[String], n: u32) -> Saida {
 }
 
 fn atualizacao(manager: Manager, nome: &str) -> String {
+    let command: Vec<String> = match manager {
+        Manager::Flatpak => ["flatpak", "update"].map(String::from).to_vec(),
+        _ => ["sudo", "pacman", "-Syu"].map(String::from).to_vec(),
+    };
     to_line(&entry_from_update(
         manager,
         &[nome.to_string()],
-        &["sudo".to_string(), "pacman".to_string(), "-Syu".to_string()],
+        &command,
         ExecResult::Ok,
         1_700_000_000,
     ))

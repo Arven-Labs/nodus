@@ -1768,7 +1768,7 @@ Informe a pasta: `nodusctl workspace <pasta>` ou a variável NODUS_WORKSPACE.\n"
         let atualizacao = nodus_core::history::entry_from_update(
             Manager::Pacman,
             &["bash".to_string()],
-            &["sudo".to_string()],
+            &["sudo".to_string(), "pacman".to_string(), "-Syu".to_string()],
             ExecResult::Ok,
             1_700_000_000,
         );
@@ -1790,7 +1790,7 @@ Informe a pasta: `nodusctl workspace <pasta>` ou a variável NODUS_WORKSPACE.\n"
             let entrada = nodus_core::history::entry_from_update(
                 Manager::Pacman,
                 &nomes,
-                &["sudo".to_string()],
+                &["sudo".to_string(), "pacman".to_string(), "-Syu".to_string()],
                 ExecResult::Ok,
                 1_700_000_000,
             );
