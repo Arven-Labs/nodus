@@ -11,6 +11,7 @@ import { launchBrowser, openApp, serveDist } from "./harness.mjs";
 
 const inventoryText = readFileSync(new URL("../tests/fixtures/inventory.json", import.meta.url), "utf8");
 const historyText = readFileSync(new URL("../tests/fixtures/history.json", import.meta.url), "utf8");
+const historyActionText = readFileSync(new URL("../tests/fixtures/history-action.json", import.meta.url), "utf8");
 
 let app;
 let browser;
@@ -23,63 +24,14 @@ after(async () => {
   await app?.stop();
 });
 
-const entrada = (over) => ({
-  version: 3,
-  at_unix: 1700000000,
-  command: ["sudo", "pacman", "-S", "--needed", "--", "sl"],
-  requested: ["sl"],
-  installed: ["sl"],
-  still_missing: [],
-  result: { status: "ok" },
-  action: "install",
-  manager: "pacman",
-  ...over,
-});
-const remocao = (undoes, result = { status: "ok" }) =>
-  entrada({ action: "remove", undoes, result, command: ["sudo", "pacman", "-Rs", "--", "sl"], installed: [] });
-const dotfile = (action, over = {}) => ({
-  version: 4,
-  at_unix: 1700000000,
-  command: ["nodusctl", "dotfiles", action, "--", ".exemplo"],
-  requested: [".exemplo"],
-  installed: [".exemplo"],
-  still_missing: [],
-  result: { status: "ok" },
-  action,
-  manager: "dotfiles",
-  dir: "/home/exemplo/dotfiles",
-  ...over,
-});
-const reversaoDotfile = (undoes, result = { status: "ok" }) => ({
-  version: 4,
-  at_unix: 1700000000,
-  command: ["nodusctl", "history", "undo", String(undoes)],
-  requested: [".exemplo"],
-  installed: [],
-  still_missing: [".exemplo"],
-  result,
-  action: "remove",
-  undoes,
-  manager: "dotfiles",
-  dir: "/home/exemplo/dotfiles",
-});
-
 /**
+ * Fixture do cenário da aba de ação (cada entrada passa pelo `parse_line` do núcleo; o teste Rust
+ * `fixtures_do_desktop_passam_pela_leitura_estrita` lê este mesmo arquivo).
  * #1 instalação já desfeita (pela #4) | #2 instalação que falhou | #3 Flatpak | #4 reversão | #5 instalação (a reversão #6 falhou) |
  * #6 reversão que falhou | #7 dotfile adotado | #8 dotfile ligado, já desfeito (pela #9) | #9 reversão de dotfile.
  * Desfazíveis: #2, #3 (Flatpak), #5, #7.
  */
-const cenario = () => [
-  entrada({}),
-  entrada({ result: { status: "failed", code: 1 }, installed: [], still_missing: ["sl"] }),
-  entrada({ manager: "flatpak", command: ["flatpak", "install", "--user", "--", "flathub", "org.exemplo.App"], requested: ["org.exemplo.App"], installed: ["org.exemplo.App"] }),
-  remocao(1),
-  entrada({}),
-  remocao(5, { status: "failed", code: 1 }),
-  dotfile("adopt"),
-  dotfile("link"),
-  reversaoDotfile(8),
-];
+const cenario = () => JSON.parse(historyActionText);
 
 const COMANDO = "/usr/bin/nodusctl history undo 5";
 
@@ -177,7 +129,21 @@ test("clique duplo abre uma janela só", async () => {
 });
 
 test("'Atualizar' relê o histórico, e a entrada já desfeita perde o botão", async () => {
-  const depois = [...cenario(), remocao(5)];
+  const depois = [
+    ...cenario(),
+    {
+      version: 3,
+      at_unix: 1700000000,
+      command: ["sudo", "pacman", "-Rs", "--", "sl"],
+      requested: ["sl"],
+      installed: [],
+      still_missing: [],
+      result: { status: "ok" },
+      action: "remove",
+      undoes: 5,
+      manager: "pacman",
+    },
+  ];
   const { page, calls, close } = await openApp(browser, app, {
     handlers: handlers({ histories: [JSON.stringify(cenario()), JSON.stringify(depois)] }),
   });
