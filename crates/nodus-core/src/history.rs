@@ -387,7 +387,7 @@ fn expected_command(entry: &HistoryEntry) -> Option<Vec<String>> {
         )),
         (Action::Remove, Manager::Dotfiles) => {
             let mut command = owned_command(&["nodusctl", "history", "undo"]);
-            command.push(entry.undoes?.to_string());
+            command.push("1".to_string());
             Some(command)
         }
         (Action::Adopt, Manager::Dotfiles) => {
