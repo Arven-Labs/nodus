@@ -100,10 +100,7 @@ pub fn check_writable(path: &Path, bytes: u64) -> Result<()> {
 /// O erro de teto do histórico, o mesmo em `check_writable` e `append`. A saída é mover o arquivo
 /// à mão: o nodus não tem poda nem rotação do histórico.
 fn erro_de_limite(path: &Path) -> anyhow::Error {
-    anyhow::anyhow!(
-        "o histórico {} passaria de 8 MiB; mova o arquivo para outro lugar e tente de novo",
-        path.display()
-    )
+    anyhow::anyhow!("o histórico {} passou do teto de 8 MiB", path.display())
 }
 
 /// Acrescenta uma entrada (uma linha inteira). Recusa sem tocar no arquivo quando a linha passaria
