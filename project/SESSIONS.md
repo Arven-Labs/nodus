@@ -2,6 +2,17 @@
 
 Mais recente no topo.
 
+### 2026-12-24 — Sessão 132, P-26 (ii): leitura do histórico congela o argv de v5 e v6 (#761)
+
+- **Sessão individual** (o dono disse "sim" ao plano proposto na abertura). Manutenção de contrato: **não aproxima o produto da vez** (anchor; `docs/produto-da-vez.md`).
+- **Premissa (lida no código):** `expected_command` usava as constantes vivas do escritor (`crate::sync::MERGE_ARGS` na v5 em `crates/nodus-core/src/history.rs:406`, `UPDATE_PACMAN_COMMAND`/`UPDATE_FLATPAK_COMMAND` na v6 em `:409-410`): mudar o escritor sem subir a versão do formato quebra a leitura de linhas antigas.
+- **Mudança:** `SYNC_MERGE_ARGS_V5`, `UPDATE_PACMAN_COMMAND_V6` e `UPDATE_FLATPAK_COMMAND_V6` (privadas, em `history.rs:45-61`) usadas por `expected_command` (`:431-438`); docstrings das constantes públicas e de `expected_command`; teste novo `argv_congelado_das_versoes_v5_e_v6_confere_com_o_escritor` (compara por slice, para o tamanho novo não virar erro de compilação). Sem mudança de formato, comportamento, JSON, CLI ou texto.
+- **Sem rodada vermelha (refatoração caracterizada pelos fixtures v5/v6 existentes):** `linha_de_sync_tem_o_formato_do_contrato`, `ida_e_volta_de_sync`, `linha_de_update_tem_o_formato_do_contrato` e `command_das_versoes_antigas_exige_o_argv_que_o_nodus_grava` seguem verdes. CI inicial verde (`c97f3cd`, CI 51652802010, CI Private Files 51652802022).
+- **Revisor adversarial (1 leitura, sem crítico nem importante):** sugestão 1 aplicada (asserts por slice; delta só de teste em `history.rs`, sem re-leitura exigida); sugestão 2 registrada como limite (trocar em `expected_command` a cópia congelada pela constante viva é equivalente hoje e sobrevive aos testes); sugestão 3 = esta atualização de registro. Relatório literal em `/tmp/opencode/nodus-p26-ii-relatorio-adversarial.md`.
+- **Mutações (base `c97f3cd`, #762 a #764, fechadas, `fechar-mutacoes.sh`; CI lido por nome com `ci-falhas.sh`):** 3 de 3 caíram em Tests — m1 (#762, `MERGE_ARGS` `--no-edit`→`--no-gpg-sign`, run 51654493758): novo teste + `command_das_versoes_antigas_exige_o_argv_que_o_nodus_grava`, `ida_e_volta_de_sync`, `linha_de_sync_tem_o_formato_do_contrato`, `repos_sync::git_real::avanca_de_verdade_e_registra_os_dois_commits`, `repos_sync::tests::confirmando_so_os_que_avancam_recebem_o_merge_e_o_historico`, `repos_sync::tests::merge_que_falha_para_no_primeiro_erro_e_diz_o_que_ja_avancou`; m2 (#763, `UPDATE_PACMAN_COMMAND` `-Syu`→`-Syyu`, run 51654506393): novo teste + 21 de `updates_apply` que fixam o argv; m3 (#764, `SYNC_MERGE_ARGS_V5` `@{u}`→`@{upstream}`, run 51654521367): novo teste + `aceita_commit_curto_e_completo_em_hexadecimal`, `command_das_versoes_antigas_exige_o_argv_que_o_nodus_grava`, `ida_e_volta_de_sync` e os 3 de `repos_sync`/git real. Nenhuma sobrevivente.
+- **Não verificado:** nenhuma execução com `history.jsonl` real de v5/v6 (formato e argv conferidos por leitura e pelos fixtures); `security-auditor` não rodou (refatoração sem mudança de comportamento, fora do §4).
+- **Próximo:** não escrevi; P-26 segue aberto por (a)/(b) (limites com decisão de ficar) e não verificados no PC; P-29 e P-25 inalterados.
+
 ### 2026-12-24 — Sessão 131, P-26 (c): aviso do histórico e checagem antecipada ficam como estão (decisão do dono)
 
 - **Sessão individual** (o dono disse "segue a recomendação", opções A/A marcadas como recomendadas). Decisão de texto/limite, sem código: **não aproxima o produto da vez** (anchor; `docs/produto-da-vez.md`).

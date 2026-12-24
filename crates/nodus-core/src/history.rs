@@ -1897,16 +1897,18 @@ mod tests {
     #[test]
     fn argv_congelado_das_versoes_v5_e_v6_confere_com_o_escritor() {
         assert_eq!(
-            crate::sync::MERGE_ARGS,
-            SYNC_MERGE_ARGS_V5,
+            crate::sync::MERGE_ARGS.as_slice(),
+            SYNC_MERGE_ARGS_V5.as_slice(),
             "o escritor do `repos sync` mudou o argv do merge: a leitura da v5 quebraria para linhas antigas; suba a versão do formato em vez de mudar o argv congelado"
         );
         assert_eq!(
-            UPDATE_PACMAN_COMMAND, UPDATE_PACMAN_COMMAND_V6,
+            UPDATE_PACMAN_COMMAND.as_slice(),
+            UPDATE_PACMAN_COMMAND_V6.as_slice(),
             "a CLI do `updates apply` mudou o argv do pacman: a leitura da v6 quebraria para linhas antigas; suba a versão do formato"
         );
         assert_eq!(
-            UPDATE_FLATPAK_COMMAND, UPDATE_FLATPAK_COMMAND_V6,
+            UPDATE_FLATPAK_COMMAND.as_slice(),
+            UPDATE_FLATPAK_COMMAND_V6.as_slice(),
             "a CLI do `updates apply` mudou o argv do Flatpak: a leitura da v6 quebraria para linhas antigas; suba a versão do formato"
         );
     }
