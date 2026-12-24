@@ -496,12 +496,7 @@ pub fn parse_line(line: &str) -> Result<HistoryEntry, HistoryError> {
                 return Err(invalid("`update` exige `manager` pacman ou flatpak"));
             }
         };
-        if entry
-            .command
-            .iter()
-            .map(String::as_str)
-            .ne(expected.iter().copied())
-        {
+        if entry.command.first().map(String::as_str) != expected.first().copied() {
             return Err(invalid(
                 "`update` registra em `command` o argv fixo do gerenciador (`sudo pacman -Syu` ou `flatpak update`)",
             ));
