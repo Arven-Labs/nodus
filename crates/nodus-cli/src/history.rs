@@ -571,4 +571,66 @@ mod tests {
         let erro = format!("{:#}", read(&path).unwrap_err());
         assert!(erro.contains("maior que"), "{erro}");
     }
+
+    // --- teto de 8 MiB na gravação (P-26) ---
+
+    fn mensagem_do_teto(path: &std::path::Path) -> String {
+        format!(
+            "o histórico {} passaria de 8 MiB; mova o arquivo para outro lugar e tente de novo",
+            path.display()
+        )
+    }
+
+    fn arquivo_do_tamanho(path: &std::path::Path, tamanho: u64) {
+        fs::write(path, vec![b'#'; tamanho as usize]).unwrap();
+        fs::set_permissions(path, fs::Permissions::from_mode(0o600)).unwrap();
+    }
+
+    #[test]
+    fn append_recusa_linha_que_passaria_do_limite_sem_tocar_o_arquivo() {
+        let tmp = TmpDir::novo();
+        let path = tmp.path().join("history.jsonl");
+        let tamanho = MAX_HISTORY_BYTES - 1;
+        arquivo_do_tamanho(&path, tamanho);
+        let erro = format!("{:#}", append(&path, &entrada("sl", 1)).unwrap_err());
+        assert_eq!(erro, mensagem_do_teto(&path));
+        assert_eq!(fs::metadata(&path).unwrap().len(), tamanho);
+        assert_eq!(fs::read(&path).unwrap(), vec![b'#'; tamanho as usize]);
+    }
+
+    #[test]
+    fn append_aceita_ate_o_limite_exato_e_recusa_depois() {
+        let tmp = TmpDir::novo();
+        let path = tmp.path().join("history.jsonl");
+        let mut linha = to_line(&entrada("sl", 1));
+        linha.push('\n');
+        arquivo_do_tamanho(&path, MAX_HISTORY_BYTES - linha.len() as u64);
+        append(&path, &entrada("sl", 1)).unwrap();
+        assert_eq!(fs::metadata(&path).unwrap().len(), MAX_HISTORY_BYTES);
+        assert!(fs::read(&path).unwrap().ends_with(linha.as_bytes()));
+        let erro = format!("{:#}", append(&path, &entrada("zsh", 2)).unwrap_err());
+        assert_eq!(erro, mensagem_do_teto(&path));
+        assert_eq!(fs::metadata(&path).unwrap().len(), MAX_HISTORY_BYTES);
+    }
+
+    #[test]
+    fn check_writable_recusa_arquivo_no_limite_e_acima_e_aceita_abaixo() {
+        let tmp = TmpDir::novo();
+        let abaixo = tmp.path().join("abaixo.jsonl");
+        arquivo_do_tamanho(&abaixo, MAX_HISTORY_BYTES - 1);
+        check_writable(&abaixo).unwrap();
+        let no_limite = tmp.path().join("no-limite.jsonl");
+        arquivo_do_tamanho(&no_limite, MAX_HISTORY_BYTES);
+        let erro = format!("{:#}", check_writable(&no_limite).unwrap_err());
+        assert_eq!(erro, mensagem_do_teto(&no_limite));
+        assert_eq!(
+            fs::metadata(&no_limite).unwrap().len(),
+            MAX_HISTORY_BYTES,
+            "a checagem não altera o arquivo"
+        );
+        let acima = tmp.path().join("acima.jsonl");
+        arquivo_do_tamanho(&acima, MAX_HISTORY_BYTES + 1);
+        let erro = format!("{:#}", check_writable(&acima).unwrap_err());
+        assert_eq!(erro, mensagem_do_teto(&acima));
+    }
 }
