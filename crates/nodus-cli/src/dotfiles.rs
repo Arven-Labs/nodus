@@ -101,7 +101,7 @@ fn resolve_secret_dir(path: &Path) -> Result<Option<PathBuf>> {
         Ok(meta) if meta.file_type().is_symlink() => {
             let target = std::fs::read_link(&candidate)
                 .with_context(|| format!("lendo o symlink {}", candidate.display()))?;
-            let target = if target.is_absolute() {
+            let target = if !target.is_absolute() {
                 target
             } else {
                 parent_real.join(target)
