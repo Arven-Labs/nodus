@@ -488,7 +488,7 @@ pub fn parse_line(line: &str) -> Result<HistoryEntry, HistoryError> {
             "`update` registra o plano em `requested` (de 1 a 50 nomes), sem `installed` nem `still_missing`",
         ));
     }
-    if entry.action == Action::Update {
+    if entry.action == Action::Update && entry.manager != Manager::Flatpak {
         let expected: &[&str] = match entry.manager {
             Manager::Pacman => &UPDATE_PACMAN_COMMAND,
             Manager::Flatpak => &UPDATE_FLATPAK_COMMAND,
