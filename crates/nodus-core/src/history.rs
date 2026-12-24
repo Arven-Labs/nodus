@@ -29,12 +29,36 @@ pub const UPDATE_ENTRY_VERSION: u32 = 6;
 
 /// argv fixo do passo do pacman em `updates apply` (ADR 0037). O pacman sempre atualiza o sistema
 /// inteiro: `-Sy` sozinho (ou com pacote) é atualização parcial; sem `--noconfirm`, o `[Y/n]` do
-/// próprio pacman fica com o usuário. A CLI executa este argv e a leitura da v6 cobra o mesmo.
+/// próprio pacman fica com o usuário. A CLI executa este argv; a leitura da v6 usa a cópia
+/// congelada `UPDATE_PACMAN_COMMAND_V6`, presa a ele por teste (P-26 (ii)).
 pub const UPDATE_PACMAN_COMMAND: [&str; 3] = ["sudo", "pacman", "-Syu"];
 
-/// argv fixo do passo Flatpak em `updates apply` (ADR 0037): o mesmo que a CLI executa e a leitura
-/// da v6 cobra.
+/// argv fixo do passo Flatpak em `updates apply` (ADR 0037): o mesmo que a CLI executa; a leitura
+/// da v6 usa a cópia congelada `UPDATE_FLATPAK_COMMAND_V6`, presa a ele por teste (P-26 (ii)).
 pub const UPDATE_FLATPAK_COMMAND: [&str; 2] = ["flatpak", "update"];
+
+/// O argv do `merge` do `repos sync` como o formato v5 o grava (ADR 0034), congelado no leitor do
+/// histórico. É cópia deliberada de `crate::sync::MERGE_ARGS` (a constante viva do escritor): uma
+/// mudança no escritor sem subir a versão do formato precisa falhar no teste de contrato
+/// (`argv_congelado_das_versoes_v5_e_v6_confere_com_o_escritor`), não invalidar linhas antigas
+/// (P-26 (ii)).
+const SYNC_MERGE_ARGS_V5: [&str; 9] = [
+    "-c",
+    "submodule.recurse=false",
+    "-c",
+    "merge.verifySignatures=false",
+    "merge",
+    "--ff-only",
+    "--no-edit",
+    "--no-verify-signatures",
+    "@{u}",
+];
+
+/// argv fixo da v6 para pacman, congelado no leitor (ver `SYNC_MERGE_ARGS_V5`; P-26 (ii)).
+const UPDATE_PACMAN_COMMAND_V6: [&str; 3] = ["sudo", "pacman", "-Syu"];
+
+/// argv fixo da v6 para Flatpak, congelado no leitor (ver `SYNC_MERGE_ARGS_V5`; P-26 (ii)).
+const UPDATE_FLATPAK_COMMAND_V6: [&str; 2] = ["flatpak", "update"];
 
 /// O que a entrada registra.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -367,6 +391,10 @@ fn command_with(args: &[&str], tail: &[String]) -> Vec<String> {
 /// gerenciador e dos próprios campos da entrada. A leitura exige essa igualdade em todas as
 /// versões, inclusive as antigas (v1 a v5), porque a GUI exibe `command` sem outro filtro; o
 /// histórico é entrada externa (SECURITY.md T5).
+///
+/// Os argv que já foram gravados no formato ficam congelados aqui (`SYNC_MERGE_ARGS_V5`,
+/// `UPDATE_*_V6`), sem derivar das constantes vivas do escritor: mudar um escritor sem subir a
+/// versão do formato falha no teste de contrato em vez de invalidar linhas antigas (P-26 (ii)).
 fn expected_command(entry: &HistoryEntry) -> Option<Vec<String>> {
     match (entry.action, entry.manager) {
         (Action::Install, Manager::Pacman) => Some(command_with(
@@ -403,11 +431,11 @@ fn expected_command(entry: &HistoryEntry) -> Option<Vec<String>> {
         (Action::Sync, Manager::Repos) => {
             let mut command = owned_command(&["git", "-C"]);
             command.push(entry.dir.clone()?);
-            command.extend(crate::sync::MERGE_ARGS.iter().map(|arg| (*arg).to_string()));
+            command.extend(SYNC_MERGE_ARGS_V5.iter().map(|arg| (*arg).to_string()));
             Some(command)
         }
-        (Action::Update, Manager::Pacman) => Some(owned_command(&UPDATE_PACMAN_COMMAND)),
-        (Action::Update, Manager::Flatpak) => Some(owned_command(&UPDATE_FLATPAK_COMMAND)),
+        (Action::Update, Manager::Pacman) => Some(owned_command(&UPDATE_PACMAN_COMMAND_V6)),
+        (Action::Update, Manager::Flatpak) => Some(owned_command(&UPDATE_FLATPAK_COMMAND_V6)),
         _ => None,
     }
 }
@@ -1864,6 +1892,23 @@ mod tests {
             }
         }
         assert!(erros.is_empty(), "{erros:#?}");
+    }
+
+    #[test]
+    fn argv_congelado_das_versoes_v5_e_v6_confere_com_o_escritor() {
+        assert_eq!(
+            crate::sync::MERGE_ARGS,
+            SYNC_MERGE_ARGS_V5,
+            "o escritor do `repos sync` mudou o argv do merge: a leitura da v5 quebraria para linhas antigas; suba a versão do formato em vez de mudar o argv congelado"
+        );
+        assert_eq!(
+            UPDATE_PACMAN_COMMAND, UPDATE_PACMAN_COMMAND_V6,
+            "a CLI do `updates apply` mudou o argv do pacman: a leitura da v6 quebraria para linhas antigas; suba a versão do formato"
+        );
+        assert_eq!(
+            UPDATE_FLATPAK_COMMAND, UPDATE_FLATPAK_COMMAND_V6,
+            "a CLI do `updates apply` mudou o argv do Flatpak: a leitura da v6 quebraria para linhas antigas; suba a versão do formato"
+        );
     }
 
     // ---- v6: `updates apply` (ADR 0037, decisão 8) ----
