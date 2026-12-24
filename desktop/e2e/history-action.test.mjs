@@ -35,10 +35,34 @@ const entrada = (over) => ({
   manager: "pacman",
   ...over,
 });
-const remocao = (undoes, result = { status: "ok" }, manager = "pacman") =>
-  entrada({ action: "remove", undoes, result, manager, command: ["sudo", "pacman", "-Rs", "--", "sl"], installed: [] });
-const dotfile = (action, over = {}) =>
-  entrada({ version: 4, action, manager: "dotfiles", dir: "/home/exemplo/dotfiles", command: ["nodusctl", "dotfiles", action, ".exemplo"], ...over });
+const remocao = (undoes, result = { status: "ok" }) =>
+  entrada({ action: "remove", undoes, result, command: ["sudo", "pacman", "-Rs", "--", "sl"], installed: [] });
+const dotfile = (action, over = {}) => ({
+  version: 4,
+  at_unix: 1700000000,
+  command: ["nodusctl", "dotfiles", action, "--", ".exemplo"],
+  requested: [".exemplo"],
+  installed: [".exemplo"],
+  still_missing: [],
+  result: { status: "ok" },
+  action,
+  manager: "dotfiles",
+  dir: "/home/exemplo/dotfiles",
+  ...over,
+});
+const reversaoDotfile = (undoes, result = { status: "ok" }) => ({
+  version: 4,
+  at_unix: 1700000000,
+  command: ["nodusctl", "history", "undo", String(undoes)],
+  requested: [".exemplo"],
+  installed: [],
+  still_missing: [".exemplo"],
+  result,
+  action: "remove",
+  undoes,
+  manager: "dotfiles",
+  dir: "/home/exemplo/dotfiles",
+});
 
 /**
  * #1 instalação já desfeita (pela #4) | #2 instalação que falhou | #3 Flatpak | #4 reversão | #5 instalação (a reversão #6 falhou) |
@@ -48,13 +72,13 @@ const dotfile = (action, over = {}) =>
 const cenario = () => [
   entrada({}),
   entrada({ result: { status: "failed", code: 1 }, installed: [], still_missing: ["sl"] }),
-  entrada({ manager: "flatpak", command: ["flatpak", "install", "--user", "--", "flathub", "org.exemplo.App"], requested: ["org.exemplo.App"] }),
+  entrada({ manager: "flatpak", command: ["flatpak", "install", "--user", "--", "flathub", "org.exemplo.App"], requested: ["org.exemplo.App"], installed: ["org.exemplo.App"] }),
   remocao(1),
   entrada({}),
   remocao(5, { status: "failed", code: 1 }),
   dotfile("adopt"),
   dotfile("link"),
-  remocao(8, { status: "ok" }, "dotfiles"),
+  reversaoDotfile(8),
 ];
 
 const COMANDO = "/usr/bin/nodusctl history undo 5";

@@ -49,6 +49,9 @@ test("`action`, `manager` e `result.status` desconhecidos são erro (o contrato 
 });
 
 test("`failed` exige `code` (número inteiro ou null)", () => {
+  const data = fixture();
+  data[1].result = { status: "failed", code: null };
+  assert.deepEqual(parse(data)[1].result, { status: "failed", code: null });
   for (const valor of ["1", 1.5, undefined]) {
     const data = fixture();
     data[1].result = valor === undefined ? { status: "failed" } : { status: "failed", code: valor };
