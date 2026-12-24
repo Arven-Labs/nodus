@@ -40,11 +40,14 @@ pub fn canonical_home(home: Option<&str>) -> Result<PathBuf> {
 /// "Dentro" só entra pelo destino que difere do caminho léxico: com a pasta de segredo comum o
 /// `validate_dir` recusa pelo texto (e no lote `link --all` isso vira "pulado", não erro). "Contém"
 /// vale também pelo caminho léxico, com a pasta de segredo comum ou ausente: um ancestral do HOME
-/// ou `~/.config` contém `~/.config/gh`. Pasta de segredo inexistente (ou com um componente que não
-/// é pasta, como um `~/.config` que é arquivo) não tem destino a resolver; qualquer outro erro ao
-/// resolvê-la (loop de symlink, permissão) falha fechado, dizendo qual pasta, e vale para todo
-/// comando que passa por aqui. A recusa diz qual pasta de segredo bateu. `dir` precisa já ser
-/// canônico. É para os comandos que ESCREVEM na pasta-fonte ou a escolhem.
+/// ou `~/.config` contém `~/.config/gh`. O destino da pasta de segredo é resolvido seguindo
+/// symlinks mesmo com cauda ainda inexistente (`~/.ssh -> ~/dotfiles/ssh` pendurado, ou `.config`
+/// symlink para pasta existente com `gh` ainda ausente, P-29): o caminho onde ela cairia já conta
+/// para "dentro" e "contém". Um componente existente que não é pasta (como `~/.config` arquivo
+/// comum) é "ausente"; qualquer outro erro ao resolvê-la (loop de symlink, permissão) falha
+/// fechado, dizendo qual pasta, e vale para todo comando que passa por aqui. A recusa diz qual
+/// pasta de segredo bateu. `dir` precisa já ser canônico. É para os comandos que ESCREVEM na
+/// pasta-fonte ou a escolhem.
 pub fn check_source_dir(home: &Path, dir: &Path) -> Result<()> {
     check_secret_dirs(home, dir, true)
 }
@@ -62,6 +65,62 @@ pub fn check_source_dir_inside(home: &Path, dir: &Path) -> Result<()> {
 const CONTAINS_HINT: &str = "Aponte `dotfiles_dir` para uma pasta que não o contenha (quem \
                              espelha o HOME inteiro precisa tirar o segredo da pasta-fonte)";
 
+/// Resolve uma pasta de segredo mesmo quando o destino ainda não existe (P-29): segue symlinks
+/// componente a componente, como o kernel faria, e devolve o caminho onde ela cairia. `None`
+/// quando um componente existente não é pasta (o segredo não pode existir ali, como `~/.config`
+/// arquivo comum). Erro de resolução (permissão, loop de symlink) sobe, fail closed.
+fn resolve_secret_dir(path: &Path) -> Result<Option<PathBuf>> {
+    match std::fs::canonicalize(path) {
+        Ok(real) => return Ok(Some(real)),
+        Err(e)
+            if matches!(
+                e.kind(),
+                std::io::ErrorKind::NotFound | std::io::ErrorKind::NotADirectory
+            ) => {}
+        Err(e) => return Err(e).with_context(|| format!("resolvendo {}", path.display())),
+    }
+    let Some(name) = path.file_name() else {
+        return Ok(None);
+    };
+    let Some(parent) = path.parent() else {
+        return Ok(None);
+    };
+    let Some(parent_real) = resolve_secret_dir(parent)? else {
+        return Ok(None);
+    };
+    match std::fs::symlink_metadata(&parent_real) {
+        Ok(meta) if !meta.is_dir() => return Ok(None),
+        Ok(_) => {}
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+        Err(e) => {
+            return Err(e).with_context(|| format!("resolvendo {}", parent_real.display()));
+        }
+    }
+    let candidate = parent_real.join(name);
+    match std::fs::symlink_metadata(&candidate) {
+        Ok(meta) if meta.file_type().is_symlink() => {
+            let target = std::fs::read_link(&candidate)
+                .with_context(|| format!("lendo o symlink {}", candidate.display()))?;
+            let target = if target.is_absolute() {
+                target
+            } else {
+                parent_real.join(target)
+            };
+            resolve_secret_dir(&target)
+        }
+        Ok(_) => Ok(Some(candidate)),
+        Err(e)
+            if matches!(
+                e.kind(),
+                std::io::ErrorKind::NotFound | std::io::ErrorKind::NotADirectory
+            ) =>
+        {
+            Ok(Some(candidate))
+        }
+        Err(e) => Err(e).with_context(|| format!("resolvendo {}", candidate.display())),
+    }
+}
+
 fn check_secret_dirs(home: &Path, dir: &Path, also_contains: bool) -> Result<()> {
     for denied in denied_dirs(home) {
         // `dir == denied` é "dentro" (o `validate_dir` recusa, ou o `link --all` pula o item), não
@@ -76,21 +135,12 @@ fn check_secret_dirs(home: &Path, dir: &Path, also_contains: bool) -> Result<()>
                 )
             })?;
         }
-        let real = match std::fs::canonicalize(&denied) {
-            Ok(real) if real != denied => real,
-            Ok(_) => continue,
-            Err(e)
-                if matches!(
-                    e.kind(),
-                    std::io::ErrorKind::NotFound | std::io::ErrorKind::NotADirectory
-                ) =>
-            {
-                continue;
-            }
-            Err(e) => {
-                return Err(e).with_context(|| format!("resolvendo {}", denied.display()));
-            }
+        let Some(real) = resolve_secret_dir(&denied)? else {
+            continue;
         };
+        if real == denied {
+            continue;
+        }
         check_dir_resolved(dir, std::slice::from_ref(&real)).map_err(|e| {
             anyhow::anyhow!(
                 "pasta-fonte {}: {e} (dentro do destino de {})",

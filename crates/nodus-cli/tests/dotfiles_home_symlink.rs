@@ -657,6 +657,226 @@ fn config_foi_escrito(c: &Cenario) -> bool {
     c.config_home.join("nodus/config.toml").exists()
 }
 
+// ---- P-29: pasta de segredo é symlink para destino ainda inexistente (pendurado) ----
+
+/// `~/.ssh -> <raiz>/dotfiles/ssh` (absoluto ou relativo a partir do HOME real), com o destino
+/// ainda inexistente; a pasta-fonte tem um `.bashrc`. O `~/.ssh` é o symlink pendurado.
+fn cenario_com_ssh_pendurado(nome: &str, relativo: bool) -> (Cenario, PathBuf) {
+    let c = cenario(nome);
+    let fonte = c.raiz.join("dotfiles");
+    std::fs::create_dir_all(&fonte).unwrap();
+    std::fs::write(fonte.join(".bashrc"), "# teste\n").unwrap();
+    let alvo = if relativo {
+        PathBuf::from("../../dotfiles/ssh")
+    } else {
+        fonte.join("ssh")
+    };
+    symlink(&alvo, c.real.join(".ssh")).unwrap();
+    assert_eq!(
+        std::fs::canonicalize(c.home.join(".ssh"))
+            .unwrap_err()
+            .kind(),
+        std::io::ErrorKind::NotFound,
+        "premissa: ~/.ssh pendurado não resolve"
+    );
+    if relativo {
+        assert_eq!(
+            std::fs::canonicalize(&fonte).unwrap(),
+            std::fs::canonicalize(c.real.join("../../dotfiles")).unwrap(),
+            "premissa: o alvo relativo cai na pasta-fonte"
+        );
+    }
+    (c, fonte)
+}
+
+/// `~/.config` é um symlink para `<fonte>/config` e `gh` ainda não existe; com `config_pendente`,
+/// o próprio `~/.config` aponta para uma pasta que ainda não existe.
+fn cenario_com_gh_pendurado(nome: &str, config_pendente: bool) -> (Cenario, PathBuf) {
+    let c = cenario(nome);
+    let fonte = c.raiz.join("dotfiles");
+    std::fs::create_dir_all(&fonte).unwrap();
+    std::fs::write(fonte.join(".bashrc"), "# teste\n").unwrap();
+    let destino = fonte.join("config");
+    if !config_pendente {
+        std::fs::create_dir_all(&destino).unwrap();
+    }
+    symlink(&destino, c.real.join(".config")).unwrap();
+    assert_eq!(
+        std::fs::canonicalize(c.home.join(".config/gh"))
+            .unwrap_err()
+            .kind(),
+        std::io::ErrorKind::NotFound,
+        "premissa: ~/.config/gh pendurado não resolve"
+    );
+    (c, fonte)
+}
+
+/// P-29. O destino de `~/.ssh` ou de `~/.config/gh` ainda não existe, mas o symlink aponta para
+/// dentro da pasta-fonte. O `dir set` recusa e não grava o config; o mesmo vale com alvo relativo.
+#[test]
+fn dir_set_recusa_pasta_que_contem_o_destino_pendurado_de_uma_pasta_de_segredo() {
+    let casos = vec![
+        (
+            "ssh-absoluto",
+            ".ssh",
+            cenario_com_ssh_pendurado("a4-dangling-ssh-abs", false),
+        ),
+        (
+            "ssh-relativo",
+            ".ssh",
+            cenario_com_ssh_pendurado("a4-dangling-ssh-rel", true),
+        ),
+        (
+            "config-pendente",
+            ".config/gh",
+            cenario_com_gh_pendurado("a4-dangling-config-pendente", true),
+        ),
+        (
+            "config-existente-gh-ausente",
+            ".config/gh",
+            cenario_com_gh_pendurado("a4-dangling-gh-ausente", false),
+        ),
+    ];
+    let errados: Vec<String> = casos
+        .into_iter()
+        .filter_map(|(rotulo, segredo, (c, fonte))| {
+            let r = rodar(
+                &c,
+                &c.home,
+                &["dotfiles", "dir", "set", fonte.to_str().unwrap()],
+            );
+            let frase = format!("contém o destino de {}", c.real.join(segredo).display());
+            let recusou = !r.sucesso
+                && r.stderr.contains(&frase)
+                && r.stderr.contains("Aponte `dotfiles_dir`")
+                && !config_foi_escrito(&c);
+            (!recusou).then(|| {
+                format!(
+                    "{rotulo}: sucesso={} config={} stderr={}",
+                    r.sucesso,
+                    config_foi_escrito(&c),
+                    r.stderr
+                )
+            })
+        })
+        .collect();
+    assert!(errados.is_empty(), "{errados:#?}");
+}
+
+/// P-29. `adopt`, `link` e `link --all` com o `dotfiles_dir` do config contendo o destino
+/// pendurado de `~/.ssh` também recusam, com a frase de "contém o destino".
+#[test]
+fn adopt_link_e_link_all_recusam_fonte_que_contem_destino_pendurado() {
+    let errados: Vec<String> = ["adopt", "link", "--all"]
+        .iter()
+        .filter_map(|comando| {
+            let nome = format!("a4-dangling-{}", comando.trim_start_matches('-'));
+            let (c, fonte) = cenario_com_ssh_pendurado(&nome, false);
+            config_com_dir(&c, &fonte);
+            if *comando == "adopt" {
+                std::fs::write(c.real.join(".bashrc"), "# no HOME\n").unwrap();
+            }
+            let args: Vec<&str> = match *comando {
+                "--all" => vec!["dotfiles", "link", "--all"],
+                cmd => vec!["dotfiles", cmd, ".bashrc"],
+            };
+            let r = rodar(&c, &c.home, &args);
+            let frase = format!("contém o destino de {}", c.real.join(".ssh").display());
+            let recusou = !r.sucesso
+                && r.stderr.contains(&frase)
+                && r.stderr.contains("Aponte `dotfiles_dir`");
+            (!recusou).then(|| format!("{comando}: sucesso={} stderr={}", r.sucesso, r.stderr))
+        })
+        .collect();
+    assert!(errados.is_empty(), "{errados:#?}");
+}
+
+/// P-29, cadeia de symlinks: `~/.ssh` aponta para um ponteiro que aponta para o destino pendurado
+/// na pasta-fonte. A resolução segue mais de um link antes de dar `NotFound`.
+#[test]
+fn dir_set_recusa_pasta_que_contem_destino_pendurado_por_cadeia_de_symlinks() {
+    let c = cenario("a4-dangling-cadeia");
+    let fonte = c.raiz.join("dotfiles");
+    std::fs::create_dir_all(&fonte).unwrap();
+    std::fs::write(fonte.join(".bashrc"), "# teste\n").unwrap();
+    let ponteiro = c.raiz.join("ponteiro");
+    symlink(fonte.join("ssh"), &ponteiro).unwrap();
+    symlink(&ponteiro, c.real.join(".ssh")).unwrap();
+    assert_eq!(
+        std::fs::canonicalize(c.home.join(".ssh"))
+            .unwrap_err()
+            .kind(),
+        std::io::ErrorKind::NotFound,
+        "premissa: a cadeia termina num destino inexistente"
+    );
+    let r = rodar(
+        &c,
+        &c.home,
+        &["dotfiles", "dir", "set", fonte.to_str().unwrap()],
+    );
+    let frase = format!("contém o destino de {}", c.real.join(".ssh").display());
+    assert!(
+        !r.sucesso && r.stderr.contains(&frase) && r.stderr.contains("Aponte `dotfiles_dir`"),
+        "sucesso={} stderr={}",
+        r.sucesso,
+        r.stderr
+    );
+    assert!(!config_foi_escrito(&c));
+}
+
+/// Controle: `~/.config` é um symlink para um arquivo comum dentro da pasta-fonte; `~/.config/gh`
+/// não pode existir (componente que não é pasta), então segue aceito, como antes.
+#[test]
+fn dir_set_aceita_config_symlink_para_arquivo_comum_na_fonte() {
+    let c = cenario("a4-dangling-config-arquivo");
+    let fonte = c.raiz.join("dotfiles");
+    std::fs::create_dir_all(&fonte).unwrap();
+    let arquivo = fonte.join("config");
+    std::fs::write(&arquivo, "não é pasta\n").unwrap();
+    symlink(&arquivo, c.real.join(".config")).unwrap();
+    assert_eq!(
+        std::fs::canonicalize(c.home.join(".config")).unwrap(),
+        arquivo,
+        "premissa: ~/.config resolve para o arquivo comum na pasta-fonte"
+    );
+    assert!(
+        std::fs::canonicalize(c.home.join(".config/gh")).is_err(),
+        "premissa: ~/.config/gh não resolve (componente não é pasta)"
+    );
+    let r = rodar(
+        &c,
+        &c.home,
+        &["dotfiles", "dir", "set", fonte.to_str().unwrap()],
+    );
+    assert!(r.sucesso, "stderr={}", r.stderr);
+    assert!(config_foi_escrito(&c), "o config devia ter sido gravado");
+}
+
+/// Controle: um symlink pendurado para um destino FORA da pasta-fonte continua aceito. Sem este
+/// caso, recusar todo symlink pendurado passaria nos testes de recusa.
+#[test]
+fn dir_set_aceita_fonte_com_destino_pendurado_fora_dela() {
+    let c = cenario("a4-dangling-fora");
+    let fonte = c.raiz.join("dotfiles");
+    std::fs::create_dir_all(&fonte).unwrap();
+    let alvo = c.raiz.join("cofre/ssh");
+    symlink(&alvo, c.real.join(".ssh")).unwrap();
+    assert_eq!(
+        std::fs::canonicalize(c.home.join(".ssh"))
+            .unwrap_err()
+            .kind(),
+        std::io::ErrorKind::NotFound,
+        "premissa: ~/.ssh pendurado não resolve"
+    );
+    let r = rodar(
+        &c,
+        &c.home,
+        &["dotfiles", "dir", "set", fonte.to_str().unwrap()],
+    );
+    assert!(r.sucesso, "stderr={}", r.stderr);
+    assert!(config_foi_escrito(&c), "o config devia ter sido gravado");
+}
+
 const SEGREDOS_QUE_CABEM_NA_FONTE: [&str; 2] = [".ssh", ".config/gh"];
 
 /// P-29 a4b. `dir set` recusa a pasta que contém o destino de uma pasta de segredo, e diz qual.
