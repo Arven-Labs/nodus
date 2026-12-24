@@ -1913,6 +1913,27 @@ mod tests {
         assert_eq!(parse_line(&to_line(&e)).unwrap(), e);
     }
 
+    /// O fixture do Histórico da GUI (`desktop/tests/fixtures/history.json`) tem entradas que o
+    /// `nodusctl history --json` poderia entregar: todas precisam passar pela leitura estrita do
+    /// núcleo (SECURITY.md T5). O desktop não depende de `nodus-core`, então o teste mora aqui.
+    #[test]
+    fn fixtures_do_desktop_passam_pela_leitura_estrita() {
+        let fixture: serde_json::Value =
+            serde_json::from_str(include_str!("../../../desktop/tests/fixtures/history.json"))
+                .expect("history.json válido");
+        let entradas = fixture.as_array().expect("array de entradas");
+        assert!(!entradas.is_empty(), "a fixture não pode ser vazia");
+        let erros: Vec<String> = entradas
+            .iter()
+            .enumerate()
+            .filter_map(|(i, entrada)| match parse_line(&entrada.to_string()) {
+                Ok(_) => None,
+                Err(erro) => Some(format!("history.json[{}]: {erro}: {entrada}", i + 1)),
+            })
+            .collect();
+        assert!(erros.is_empty(), "{erros:#?}");
+    }
+
     #[test]
     fn recusa_update_com_campo_fora_do_contrato() {
         // Premissa: a linha base é aceita; sem isto a recusa passaria sobre qualquer esqueleto.
