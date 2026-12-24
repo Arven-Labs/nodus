@@ -791,6 +791,67 @@ fn adopt_link_e_link_all_recusam_fonte_que_contem_destino_pendurado() {
     assert!(errados.is_empty(), "{errados:#?}");
 }
 
+/// P-29, cadeia de symlinks: `~/.ssh` aponta para um ponteiro que aponta para o destino pendurado
+/// na pasta-fonte. A resolução segue mais de um link antes de dar `NotFound`.
+#[test]
+fn dir_set_recusa_pasta_que_contem_destino_pendurado_por_cadeia_de_symlinks() {
+    let c = cenario("a4-dangling-cadeia");
+    let fonte = c.raiz.join("dotfiles");
+    std::fs::create_dir_all(&fonte).unwrap();
+    std::fs::write(fonte.join(".bashrc"), "# teste\n").unwrap();
+    let ponteiro = c.raiz.join("ponteiro");
+    symlink(fonte.join("ssh"), &ponteiro).unwrap();
+    symlink(&ponteiro, c.real.join(".ssh")).unwrap();
+    assert_eq!(
+        std::fs::canonicalize(c.home.join(".ssh"))
+            .unwrap_err()
+            .kind(),
+        std::io::ErrorKind::NotFound,
+        "premissa: a cadeia termina num destino inexistente"
+    );
+    let r = rodar(
+        &c,
+        &c.home,
+        &["dotfiles", "dir", "set", fonte.to_str().unwrap()],
+    );
+    let frase = format!("contém o destino de {}", c.real.join(".ssh").display());
+    assert!(
+        !r.sucesso && r.stderr.contains(&frase) && r.stderr.contains("Aponte `dotfiles_dir`"),
+        "sucesso={} stderr={}",
+        r.sucesso,
+        r.stderr
+    );
+    assert!(!config_foi_escrito(&c));
+}
+
+/// Controle: `~/.config` é um symlink para um arquivo comum dentro da pasta-fonte; `~/.config/gh`
+/// não pode existir (componente que não é pasta), então segue aceito, como antes.
+#[test]
+fn dir_set_aceita_config_symlink_para_arquivo_comum_na_fonte() {
+    let c = cenario("a4-dangling-config-arquivo");
+    let fonte = c.raiz.join("dotfiles");
+    std::fs::create_dir_all(&fonte).unwrap();
+    let arquivo = fonte.join("config");
+    std::fs::write(&arquivo, "não é pasta\n").unwrap();
+    symlink(&arquivo, c.real.join(".config")).unwrap();
+    assert_eq!(
+        std::fs::canonicalize(c.home.join(".config")).unwrap(),
+        arquivo,
+        "premissa: ~/.config resolve para o arquivo comum na pasta-fonte"
+    );
+    assert!(
+        std::fs::canonicalize(c.home.join(".config/gh")).is_err(),
+        "premissa: ~/.config/gh não resolve (componente não é pasta)"
+    );
+    let r = rodar(
+        &c,
+        &c.home,
+        &["dotfiles", "dir", "set", fonte.to_str().unwrap()],
+    );
+    assert!(r.sucesso, "stderr={}", r.stderr);
+    assert!(config_foi_escrito(&c), "o config devia ter sido gravado");
+}
+
 /// Controle: um symlink pendurado para um destino FORA da pasta-fonte continua aceito. Sem este
 /// caso, recusar todo symlink pendurado passaria nos testes de recusa.
 #[test]
