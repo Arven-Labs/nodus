@@ -10,7 +10,8 @@ use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 
 /// A maioria das linhas tem ~200 bytes; a v6 (`updates apply`) chega a ~2 a 3 KB com 50 nomes. 8 MiB
-/// cabem milhares de execuções e barram arquivo gigante.
+/// cabem milhares de execuções e barram arquivo gigante: `read` recusa arquivo maior, e `append` e
+/// `check_writable` recusam passar disso (P-26).
 pub const MAX_HISTORY_BYTES: u64 = 8 * 1024 * 1024;
 
 /// Onde fica o histórico. Função pura: as variáveis de ambiente entram como argumento. Só valem
@@ -52,9 +53,10 @@ pub(crate) fn check_file(path: &Path) -> Result<bool> {
     Ok(true)
 }
 
-/// Abre o histórico para acrescentar, criando a pasta (0700) e o arquivo (0600) se faltarem e
-/// recusando o que `check_file` recusa. É o que `append` faz antes de escrever; `check_writable`
-/// o usa para descobrir o problema antes de um comando que mexe no sistema.
+/// Abre o histórico para acrescentar, criando a pasta (0700) e o arquivo (0600) se faltarem,
+/// recusando o que `check_file` recusa e um arquivo que já está no teto de 8 MiB (nenhuma entrada
+/// caberia). É o que `append` faz antes de escrever; `check_writable` o usa para descobrir o
+/// problema antes de um comando que mexe no sistema.
 fn open_for_append(path: &Path) -> Result<File> {
     let dir = path.parent().context("caminho do histórico sem pasta")?;
     DirBuilder::new()
@@ -63,27 +65,65 @@ fn open_for_append(path: &Path) -> Result<File> {
         .create(dir)
         .with_context(|| format!("criando {}", dir.display()))?;
     check_file(path)?;
-    OpenOptions::new()
+    let file = OpenOptions::new()
         .create(true)
         .append(true)
         .mode(0o600)
         .open(path)
-        .with_context(|| format!("abrindo {}", path.display()))
+        .with_context(|| format!("abrindo {}", path.display()))?;
+    let tamanho = file
+        .metadata()
+        .with_context(|| format!("examinando {}", path.display()))?
+        .len();
+    if tamanho >= MAX_HISTORY_BYTES {
+        return Err(erro_de_limite(path));
+    }
+    Ok(file)
 }
 
-/// Confere, sem acrescentar linha nenhuma, que o histórico pode ser acrescentado (pasta, permissão,
-/// symlink, abertura para escrita). Cria a pasta e um arquivo vazio se faltarem, como o `append`
-/// criaria; o arquivo vazio é um histórico vazio válido.
-pub fn check_writable(path: &Path) -> Result<()> {
-    open_for_append(path).map(|_| ())
+/// Confere, sem acrescentar linha nenhuma, que o histórico pode receber mais `bytes` (linha +
+/// `\n`): pasta, permissão, symlink, abertura para escrita e teto de 8 MiB (`bytes` acima do
+/// espaço livre). Cria a pasta e um arquivo vazio se faltarem, como o `append` criaria; o arquivo
+/// vazio é um histórico vazio válido.
+pub fn check_writable(path: &Path, bytes: u64) -> Result<()> {
+    let file = open_for_append(path)?;
+    let tamanho = file
+        .metadata()
+        .with_context(|| format!("examinando {}", path.display()))?
+        .len();
+    if tamanho.saturating_add(bytes) > MAX_HISTORY_BYTES {
+        return Err(erro_de_limite(path));
+    }
+    Ok(())
 }
 
-/// Acrescenta uma entrada (uma linha inteira). Se a gravação falha no meio, `write_line` devolve o
-/// arquivo ao tamanho de antes quando consegue.
+/// O erro de teto do histórico, o mesmo em `check_writable` e `append`. A saída é mover o arquivo
+/// à mão: o nodus não tem poda nem rotação do histórico.
+fn erro_de_limite(path: &Path) -> anyhow::Error {
+    anyhow::anyhow!(
+        "o histórico {} passaria de 8 MiB; mova o arquivo para outro lugar e tente de novo",
+        path.display()
+    )
+}
+
+/// Acrescenta uma entrada (uma linha inteira). Recusa sem tocar no arquivo quando a linha passaria
+/// de 8 MiB (`MAX_HISTORY_BYTES`). Se a gravação falha no meio, `write_line` devolve o arquivo ao
+/// tamanho de antes quando consegue.
+///
+/// Limite: não há trava entre processos; dois `append` simultâneos perto do teto podem ambos ver
+/// espaço e estourá-lo (a conferência e a escrita não são atômicas, como no desfazer parcial de
+/// `write_line`).
 pub fn append(path: &Path, entry: &HistoryEntry) -> Result<()> {
     let mut file = open_for_append(path)?;
     let mut line = to_line(entry);
     line.push('\n');
+    let tamanho = file
+        .metadata()
+        .with_context(|| format!("examinando {}", path.display()))?
+        .len();
+    if tamanho.saturating_add(line.len() as u64) > MAX_HISTORY_BYTES {
+        return Err(erro_de_limite(path));
+    }
     write_line(&mut file, line.as_bytes(), |f, b| f.write(b))
         .with_context(|| format!("gravando em {}", path.display()))
 }
@@ -515,13 +555,13 @@ mod tests {
     fn check_writable_cria_pasta_0700_e_arquivo_vazio_0600_sem_acrescentar_linha() {
         let tmp = TmpDir::novo();
         let path = tmp.path().join("estado/nodus/history.jsonl");
-        check_writable(&path).unwrap();
+        check_writable(&path, 1).unwrap();
         assert_eq!(fs::read(&path).unwrap(), b"", "nenhum byte escrito");
         assert_eq!(modo(&path), 0o600);
         assert_eq!(modo(path.parent().unwrap()), 0o700);
         assert!(read(&path).unwrap().is_empty());
         // Repetir não muda nada.
-        check_writable(&path).unwrap();
+        check_writable(&path, 1).unwrap();
         assert_eq!(fs::read(&path).unwrap(), b"");
     }
 
@@ -531,11 +571,11 @@ mod tests {
         let larga = tmp.path().join("larga.jsonl");
         fs::write(&larga, "").unwrap();
         fs::set_permissions(&larga, fs::Permissions::from_mode(0o644)).unwrap();
-        assert!(format!("{:#}", check_writable(&larga).unwrap_err()).contains("permissão"));
+        assert!(format!("{:#}", check_writable(&larga, 1).unwrap_err()).contains("permissão"));
         let so_leitura = tmp.path().join("leitura.jsonl");
         fs::write(&so_leitura, "").unwrap();
         fs::set_permissions(&so_leitura, fs::Permissions::from_mode(0o400)).unwrap();
-        assert!(format!("{:#}", check_writable(&so_leitura).unwrap_err()).contains("abrindo"));
+        assert!(format!("{:#}", check_writable(&so_leitura, 1).unwrap_err()).contains("abrindo"));
     }
 
     // --- leitura ---
@@ -570,5 +610,88 @@ mod tests {
         fs::set_permissions(&path, fs::Permissions::from_mode(0o600)).unwrap();
         let erro = format!("{:#}", read(&path).unwrap_err());
         assert!(erro.contains("maior que"), "{erro}");
+    }
+
+    // --- teto de 8 MiB na gravação (P-26) ---
+
+    fn mensagem_do_teto(path: &std::path::Path) -> String {
+        format!(
+            "o histórico {} passaria de 8 MiB; mova o arquivo para outro lugar e tente de novo",
+            path.display()
+        )
+    }
+
+    fn arquivo_do_tamanho(path: &std::path::Path, tamanho: u64) {
+        fs::write(path, vec![b'#'; tamanho as usize]).unwrap();
+        fs::set_permissions(path, fs::Permissions::from_mode(0o600)).unwrap();
+    }
+
+    #[test]
+    fn append_recusa_linha_que_passaria_do_limite_sem_tocar_o_arquivo() {
+        let tmp = TmpDir::novo();
+        let path = tmp.path().join("history.jsonl");
+        let tamanho = MAX_HISTORY_BYTES - 1;
+        arquivo_do_tamanho(&path, tamanho);
+        let erro = format!("{:#}", append(&path, &entrada("sl", 1)).unwrap_err());
+        assert_eq!(erro, mensagem_do_teto(&path));
+        assert_eq!(fs::metadata(&path).unwrap().len(), tamanho);
+        assert_eq!(fs::read(&path).unwrap(), vec![b'#'; tamanho as usize]);
+    }
+
+    #[test]
+    fn append_aceita_ate_o_limite_exato_e_recusa_depois() {
+        let tmp = TmpDir::novo();
+        let path = tmp.path().join("history.jsonl");
+        let mut linha = to_line(&entrada("sl", 1));
+        linha.push('\n');
+        arquivo_do_tamanho(&path, MAX_HISTORY_BYTES - linha.len() as u64);
+        append(&path, &entrada("sl", 1)).unwrap();
+        assert_eq!(fs::metadata(&path).unwrap().len(), MAX_HISTORY_BYTES);
+        assert!(fs::read(&path).unwrap().ends_with(linha.as_bytes()));
+        let erro = format!("{:#}", append(&path, &entrada("zsh", 2)).unwrap_err());
+        assert_eq!(erro, mensagem_do_teto(&path));
+        assert_eq!(fs::metadata(&path).unwrap().len(), MAX_HISTORY_BYTES);
+    }
+
+    #[test]
+    fn append_recusa_linha_que_excede_o_teto_por_um_byte() {
+        let tmp = TmpDir::novo();
+        let path = tmp.path().join("history.jsonl");
+        let mut linha = to_line(&entrada("sl", 1));
+        linha.push('\n');
+        let tamanho = MAX_HISTORY_BYTES - linha.len() as u64 + 1;
+        arquivo_do_tamanho(&path, tamanho);
+        let erro = format!("{:#}", append(&path, &entrada("sl", 1)).unwrap_err());
+        assert_eq!(erro, mensagem_do_teto(&path));
+        assert_eq!(fs::metadata(&path).unwrap().len(), tamanho);
+        assert_eq!(fs::read(&path).unwrap(), vec![b'#'; tamanho as usize]);
+    }
+
+    #[test]
+    fn check_writable_recusa_quando_os_bytes_nao_cabem_no_teto() {
+        let tmp = TmpDir::novo();
+        let mut linha = to_line(&entrada("sl", 1));
+        linha.push('\n');
+        let bytes = linha.len() as u64;
+        let cabe = tmp.path().join("cabe.jsonl");
+        arquivo_do_tamanho(&cabe, MAX_HISTORY_BYTES - bytes);
+        check_writable(&cabe, bytes).unwrap();
+        let nao_cabe = tmp.path().join("nao-cabe.jsonl");
+        let tamanho = MAX_HISTORY_BYTES - bytes + 1;
+        arquivo_do_tamanho(&nao_cabe, tamanho);
+        let erro = format!("{:#}", check_writable(&nao_cabe, bytes).unwrap_err());
+        assert_eq!(erro, mensagem_do_teto(&nao_cabe));
+        assert_eq!(
+            fs::metadata(&nao_cabe).unwrap().len(),
+            tamanho,
+            "a checagem não altera o arquivo"
+        );
+        for tamanho in [MAX_HISTORY_BYTES, MAX_HISTORY_BYTES + 1] {
+            let path = tmp.path().join(format!("limite-{tamanho}.jsonl"));
+            arquivo_do_tamanho(&path, tamanho);
+            let erro = format!("{:#}", check_writable(&path, 0).unwrap_err());
+            assert_eq!(erro, mensagem_do_teto(&path));
+            assert_eq!(fs::metadata(&path).unwrap().len(), tamanho);
+        }
     }
 }
