@@ -131,7 +131,7 @@ pub fn apply_with_history(
         let result = crate::history::longest_result();
         expected.push(entry_from_flatpak(plan, plan, &command, result, now_unix));
     }
-    if interactive && !expected.is_empty() {
+    if interactive {
         crate::history::check_before(
             history_path,
             "preset apply",
