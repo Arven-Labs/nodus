@@ -2,6 +2,17 @@
 
 Mais recente no topo.
 
+### 2026-12-26 — Sessão 136, P-26: recusar `adopt`/`link` do próprio arquivo de histórico (#803)
+
+- **Sessão individual**, plano aprovado pelo dono; texto da recusa escolhido pelo dono. Manutenção: **não aproxima o produto da vez** (anchor).
+- **Mudança:** `dotfiles adopt`, `link` e `link --all` recusam o arquivo de histórico (`check_not_history`, resolvendo symlinks dos dois lados); no lote o item é pulado. Emendas nos ADRs 0022 e 0030; limites no P-26.
+- **Rodada vermelha (`aa1228b`, run 51954577913):** 5 testes. Mostrou o que o código fazia: no `adopt` a adoção era feita e o histórico virava symlink; no `link` em HOME novo, "o destino apareceu"; no lote, parava depois de ligar o `.bashrc`.
+- **Revisores:** `security-auditor` e `adversarial-reviewer` acharam dois médios na 1ª correção (`link` sobre histórico existente mandava apagá-lo; `link --all` saía com código 0 quando o histórico não resolvia) e a releitura achou um baixo (destino em laço trocava de texto). Os três corrigidos com rodada vermelha: `6f4ffee` (3 testes) e `4e45fba` (1 teste; o segundo que caiu ali foi erro do próprio teste e não conta). As duas últimas releituras sem achado crítico ou importante.
+- **Testes:** 12 novos, 9 com queda válida antes da correção e 3 verdes de primeira (os dois de vizinho e o do HOME novo por symlink).
+- **CI verde em `f93257c`** (run 51956116949), base das mutações.
+- **Mutações (#804 a #810, fechadas):** 7 de 7 caíram exatamente nos testes previstos.
+- **Não verificado:** o binário num terminal real e no PC do dono; destino ou histórico sem permissão (só o caso de laço tem teste).
+
 ### 2026-12-26 — Sessão 135, P-26: conferir o histórico antes de mexer no sistema ou no HOME (#780)
 
 - **Sessão individual**, plano aprovado pelo dono. Manutenção/robustez: **não aproxima o produto da vez** (anchor).
