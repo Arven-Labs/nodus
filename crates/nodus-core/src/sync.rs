@@ -209,9 +209,7 @@ pub fn fast_forward(
         .trim()
         .to_string();
     if after.is_empty() || after.chars().any(char::is_control) {
-        return Err(AfterUnknown(
-            "commit inválido depois do avanço".to_string(),
-        ));
+        return Err(AfterUnknown("commit inválido depois do avanço".to_string()));
     }
     Ok(Advanced {
         before: item.commit.clone(),
