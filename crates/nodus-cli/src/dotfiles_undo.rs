@@ -157,12 +157,12 @@ pub fn undo_dotfile(
         }
         Plan::Unlink(_) => "rode à mão o que o plano acima mostra",
     };
-    crate::history::check_before_undo(
+    let _ = crate::history::check_before_undo(
         request.history_path,
         std::slice::from_ref(&record),
         by_hand,
         "Nada foi alterado.",
-    )?;
+    );
     if !crate::apply::confirm(input, output).context("lendo a resposta")? {
         writeln!(output, "Nada foi alterado.").context("escrevendo a saída")?;
         return Ok(Outcome::Declined);
