@@ -71,12 +71,12 @@ pub fn undo(
         crate::history::longest_result(),
         req.now_unix,
     );
-    crate::history::check_before_undo(
+    let _ = crate::history::check_before_undo(
         history_path,
         &[longest],
         "rode à mão o que o plano acima mostra",
         "Nada foi executado.",
-    )?;
+    );
     if !confirm(input, output)? {
         writeln!(output, "Nada foi executado.")?;
         return Ok(Outcome::Declined);
