@@ -117,8 +117,8 @@ pub fn undo(
 mod tests {
     use super::*;
     use crate::testutil::{
-        TmpDir, bytes_das_linhas, confere_recusa, historico_com_espaco, historico_impossivel,
-        linhas_depois_do_enchimento, recusa_do_undo_pelo_teto,
+        TmpDir, bytes_das_linhas, confere_causa_sem_teto, confere_recusa, historico_com_espaco,
+        historico_impossivel, linhas_depois_do_enchimento, recusa_do_undo_pelo_teto,
     };
     use crate::undo::Outcome;
     use nodus_core::history::{Action, ExecResult, HistoryEntry, Manager};
@@ -270,11 +270,9 @@ mod tests {
         let path = historico_impossivel(tmp.path());
         let r = rodar_em(cenario(), &path);
         assert!(r.executou.is_empty());
-        confere_recusa(
-            &format!("{:#}", r.resultado.unwrap_err()),
-            "history undo",
-            "Nada foi executado.",
-        );
+        let erro = format!("{:#}", r.resultado.unwrap_err());
+        confere_recusa(&erro, "history undo", "Nada foi executado.");
+        confere_causa_sem_teto(&erro, "criando");
         assert!(!r.texto.contains("Executar?"), "{}", r.texto);
     }
 

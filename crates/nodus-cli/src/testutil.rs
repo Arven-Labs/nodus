@@ -73,6 +73,12 @@ pub fn confere_recusa(erro: &str, comando: &str, fecho: &str) {
     assert!(erro.ends_with(&format!(". {fecho}")), "{erro}");
 }
 
+/// Outra causa que não o teto: o texto do teto do `history undo` não pode aparecer.
+pub fn confere_causa_sem_teto(erro: &str, causa: &str) {
+    assert!(erro.contains(causa), "{erro}");
+    assert!(!erro.contains("8 MiB"), "{erro}");
+}
+
 /// Entrada do usuário que, ao ser lida (depois da checagem do histórico), põe uma pasta no lugar
 /// do arquivo: o `append` de depois falha.
 pub struct RespondeEEstraga {

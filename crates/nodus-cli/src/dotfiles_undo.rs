@@ -294,8 +294,9 @@ mod tests {
     use super::*;
     use crate::dotfiles_adopt;
     use crate::testutil::{
-        RespondeEEstraga, TmpDir, bytes_das_linhas, confere_recusa, historico_com_espaco,
-        linhas_depois_do_enchimento, recusa_do_undo_de_adocao_pelo_teto, recusa_do_undo_pelo_teto,
+        RespondeEEstraga, TmpDir, bytes_das_linhas, confere_causa_sem_teto, confere_recusa,
+        historico_com_espaco, linhas_depois_do_enchimento, recusa_do_undo_de_adocao_pelo_teto,
+        recusa_do_undo_pelo_teto,
     };
     use nodus_core::history::{Action, HistoryEntry, Manager, entry_from_adopt};
     use std::fs;
@@ -992,11 +993,9 @@ mod tests {
             return;
         };
         continua_symlink(&c);
-        confere_recusa(
-            &format!("{:#}", resultado.unwrap_err()),
-            "history undo",
-            "Nada foi alterado.",
-        );
+        let erro = format!("{:#}", resultado.unwrap_err());
+        confere_recusa(&erro, "history undo", "Nada foi alterado.");
+        confere_causa_sem_teto(&erro, "abrindo");
         assert!(!saida.contains("Executar?"), "{saida}");
     }
 
@@ -1007,11 +1006,9 @@ mod tests {
             return;
         };
         continua_ligado(&c, ".bashrc");
-        confere_recusa(
-            &format!("{:#}", resultado.unwrap_err()),
-            "history undo",
-            "Nada foi alterado.",
-        );
+        let erro = format!("{:#}", resultado.unwrap_err());
+        confere_recusa(&erro, "history undo", "Nada foi alterado.");
+        confere_causa_sem_teto(&erro, "abrindo");
         assert!(!saida.contains("Executar?"), "{saida}");
     }
 
