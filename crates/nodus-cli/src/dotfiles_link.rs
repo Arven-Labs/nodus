@@ -418,12 +418,8 @@ mod tests {
         fs::create_dir_all(c.dir.join(alvo).parent().unwrap()).unwrap();
         fs::write(c.dir.join(alvo), b"").unwrap();
         c.history = c.home.join(alvo);
-        let entrada = entry_from_link(
-            ".profile",
-            "/tmp/dot",
-            &["nodusctl".to_string()],
-            1_700_000_000,
-        );
+        let comando = ["nodusctl", "dotfiles", "link", "--", ".profile"].map(String::from);
+        let entrada = entry_from_link(".profile", "/tmp/dot", &comando, 1_700_000_000);
         crate::history::append(&c.history, &entrada).unwrap();
         let antes = fs::read(&c.history).unwrap();
         let (resultado, _) = roda(&c, alvo, true, "s\n");
@@ -944,12 +940,8 @@ mod tests_lote {
         fs::create_dir_all(c.dir.join(alvo).parent().unwrap()).unwrap();
         fs::write(c.dir.join(alvo), b"").unwrap();
         c.history = c.home.join(alvo);
-        let entrada = entry_from_link(
-            ".profile",
-            "/tmp/dot",
-            &["nodusctl".to_string()],
-            1_700_000_000,
-        );
+        let comando = ["nodusctl", "dotfiles", "link", "--", ".profile"].map(String::from);
+        let entrada = entry_from_link(".profile", "/tmp/dot", &comando, 1_700_000_000);
         crate::history::append(&c.history, &entrada).unwrap();
         c.paths = [".bashrc", alvo].map(String::from).to_vec();
         let (resultado, saida) = roda(&c, true, "s\n");
