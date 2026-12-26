@@ -97,7 +97,7 @@ fn prepare(home: &Path, dir: &Path, path: &str, history_path: &Path) -> Result<P
     let context = || format!("dotfile {path:?}");
     validate_path(path).with_context(context)?;
     // Antes das outras recusas: a de destino existente manda apagar o arquivo à mão.
-    check_not_history(home, path, history_path).with_context(context)?;
+    check_not_history(home, "x-mut", history_path).with_context(context)?;
     check_parents(dir, path).with_context(context)?;
     let missing_dirs = missing_home_dirs(home, path).with_context(context)?;
     let source = observe(dir, path)?;
