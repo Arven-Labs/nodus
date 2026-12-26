@@ -220,6 +220,7 @@ pub fn run(
         // saída pode falhar (`| head`) e o histórico também, e cada um guarda os commits.
         let recorded = crate::history::append(req.history_path, &entry);
         let printed = writeln!(output, "  {}: {before} -> {}", item.name, done.after);
+        advanced.push(&item.name);
         recorded.with_context(|| {
             format!(
                 "{} avançou, mas não consegui gravar o histórico. {}",
@@ -227,7 +228,6 @@ pub fn run(
                 already_advanced(&advanced)
             )
         })?;
-        advanced.push(&item.name);
         printed.map_err(|erro| output_failed(&erro, &advanced))?;
     }
     writeln!(output, "Avançaram {} repositório(s).", advanced.len())
