@@ -366,10 +366,12 @@ mod tests {
 
     #[test]
     fn ajuda_do_updates_apply_diz_que_registra_no_historico() {
-        confere_ajuda(
-            &["updates", "apply"],
-            "Mostra o que há para atualizar e, depois de um `[s/N]` por passo, roda `sudo pacman -Syu` e `flatpak update`. O `-Syu` é sempre completo (nunca `-Sy` sozinho) e o `[Y/n]` do pacman continua sendo seu: o nodus não passa `--noconfirm` e não reinicia. O passo que rodar, com sucesso ou não, é registrado no histórico (`nodusctl history`) com até 50 nomes do plano; sem nome registrável, ele avisa antes e não grava (ADR 0037). Uma atualização feita não se desfaz por aqui.",
+        // O teto de nomes vem da constante: subir o valor sem mexer na ajuda derruba este teste.
+        let esperado = format!(
+            "Mostra o que há para atualizar e, depois de um `[s/N]` por passo, roda `sudo pacman -Syu` e `flatpak update`. O `-Syu` é sempre completo (nunca `-Sy` sozinho) e o `[Y/n]` do pacman continua sendo seu: o nodus não passa `--noconfirm` e não reinicia. O passo que rodar, com sucesso ou não, é registrado no histórico (`nodusctl history`) com até {} nomes do plano; sem nome registrável, ele avisa antes e não grava (ADR 0037). Uma atualização feita não se desfaz por aqui.",
+            nodus_core::history::MAX_UPDATE_NAMES
         );
+        confere_ajuda(&["updates", "apply"], &esperado);
     }
 
     #[test]
