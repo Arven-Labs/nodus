@@ -60,7 +60,7 @@ pub fn adopt(
         .unwrap_or(0);
     let plan = plan_adopt(request.home, request.dir, request.path, &observed, mode)
         .with_context(|| format!("dotfile {:?}", request.path))?;
-    crate::dotfiles::check_not_history(request.home, request.path, request.history_path)
+    crate::dotfiles::check_not_history(request.home, "x-mut", request.history_path)
         .with_context(|| format!("dotfile {:?}", request.path))?;
     let dir_text = request
         .dir
