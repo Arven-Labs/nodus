@@ -143,12 +143,12 @@ fn check(
         .map(|entry| to_line(entry).len() as u64 + 1)
         .sum();
     check_writable(path, bytes).map_err(|erro| {
-        let cause = match (erro.downcast_ref::<HistoryFull>(), by_hand) {
-            (Some(HistoryFull(file)), Some(by_hand)) => format!(
+        let cause = match by_hand {
+            Some(by_hand) => format!(
                 "o histórico {} passaria de 8 MiB. Mover o arquivo libera espaço, mas o `history undo` deixa de achar as entradas dele; para desfazer esta, {by_hand}",
-                file.display()
+                path.display()
             ),
-            _ => format!("{erro:#}"),
+            None => format!("{erro:#}"),
         };
         anyhow::anyhow!(
             "`{command}` registra o que faz no histórico e ele não pode ser gravado: {cause}. {outcome}"
