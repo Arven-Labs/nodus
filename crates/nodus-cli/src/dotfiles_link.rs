@@ -436,6 +436,16 @@ mod tests {
     }
 
     #[test]
+    fn destino_que_e_symlink_em_laco_continua_dizendo_que_ja_existe() {
+        let mut c = cenario();
+        c.history = c.home.join(".local/state/nodus/history.jsonl");
+        symlink(c.home.join(".bashrc"), c.home.join(".bashrc")).unwrap();
+        let (resultado, _) = roda(&c, ".bashrc", true, "s\n");
+        let erro = format!("{:#}", resultado.unwrap_err());
+        assert!(erro.contains("o destino já existe no HOME"), "{erro}");
+    }
+
+    #[test]
     fn ligar_o_historico_num_home_novo_alcancado_por_symlink_de_pasta_e_recusado() {
         let mut c = cenario();
         let alvo = ".local/state/nodus/history.jsonl";
@@ -942,9 +952,13 @@ mod tests_lote {
         );
         crate::history::append(&c.history, &entrada).unwrap();
         c.paths = [".bashrc", alvo].map(String::from).to_vec();
-        let (_, saida) = roda(&c, true, "s\n");
+        let (resultado, saida) = roda(&c, true, "s\n");
         let pulado = format!("  {alvo}: pulado: {}\n", recusa_do_proprio_historico(alvo));
         assert!(saida.contains(&pulado), "{saida}");
+        assert_eq!(resultado.unwrap(), BatchOutcome::Linked(1));
+        let historico = crate::history::read(&c.history).unwrap();
+        let pedidos: Vec<_> = historico.iter().map(|e| e.requested[0].as_str()).collect();
+        assert_eq!(pedidos, [".profile", ".bashrc"]);
     }
 
     #[test]
