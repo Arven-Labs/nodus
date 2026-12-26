@@ -2,6 +2,17 @@
 
 Mais recente no topo.
 
+### 2026-12-26 — Sessão 137, P-26: `repos sync` não diz "o avanço falhou" quando o merge concluiu (#811)
+
+- **Sessão individual**, plano aprovado pelo dono; os dois textos foram escolhidos por ele. Manutenção: **não aproxima o produto da vez** (anchor).
+- **Mudança:** `fast_forward` devolve `FastForwardError::{Merge, AfterUnknown}`. No segundo caso a CLI diz "o merge de X concluiu, mas não consegui ler o commit novo; o histórico de X não foi gravado", com o commit de antes. Emenda no ADR 0034.
+- **Fora do plano, com aprovação do dono:** o histórico passa a ser gravado antes de a linha do avanço ser impressa (com a saída fechada, o avanço ficava sem registro). A primeira versão dessa troca escondia os commits quando o histórico não gravava; o revisor achou e as duas ações passaram a ser tentadas antes de propagar erro.
+- **Rodadas vermelhas:** `be907aa` (run 51968668105), 4 testes; `4e53e1d` (run 51970303177), 2; `6c37a48` (run 51970882736), 1. Os testes do caractere de controle e do texto do erro de `merge` entraram verdes (caracterização, provados só por mutação).
+- **Revisor adversarial:** sem crítico nem importante aberto em `cc2cbac`.
+- **CI verde em `cc2cbac`** (run 51971041826), base das mutações.
+- **Mutações (#812 a #818, fechadas):** previsão gravada antes de publicar; 7 de 7 caíram exatamente nos testes previstos.
+- **Não verificado:** falha real do `rev-parse` (só com `git` falso), pipe fechado real, disco cheio e o PC do dono.
+
 ### 2026-12-26 — Sessão 136, P-26: recusar `adopt`/`link` do próprio arquivo de histórico (#803)
 
 - **Sessão individual**, plano aprovado pelo dono; texto da recusa escolhido pelo dono. Manutenção: **não aproxima o produto da vez** (anchor).

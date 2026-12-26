@@ -1,14 +1,16 @@
 //! `nodusctl repos sync` (ADR 0034): fetch, plano por repositório, uma confirmação e `merge
 //! --ff-only` só nos que só estão atrás do upstream. A decisão de cada repositório (o gate de filtro,
 //! a árvore suja, o divergido) está em `nodus_core::sync`; aqui ficam o plano na tela, a pergunta, a
-//! execução em ordem e o histórico (uma linha v5 por repositório que avançou).
+//! execução em ordem e o histórico (uma linha v5 por repositório cujo commit novo foi lido).
 
 use crate::discovery::RepoDir;
 use anyhow::{Context, Result, bail};
 use nodus_core::history::{HistoryEntry, entry_from_sync};
 use nodus_core::repos::inspect_repo;
 use nodus_core::runner::CommandRunner;
-use nodus_core::sync::{MERGE_ARGS, SkipReason, SyncDecision, SyncItem, fast_forward, plan_item};
+use nodus_core::sync::{
+    FastForwardError, MERGE_ARGS, SkipReason, SyncDecision, SyncItem, fast_forward, plan_item,
+};
 use std::fmt::Write as _;
 use std::io::{BufRead, Write};
 use std::path::Path;
@@ -115,7 +117,8 @@ fn render_plan(items: &[SyncItem]) -> String {
 /// Plano, confirmação, avanço e histórico. Cada repositório é lido e classificado (com `fetch`); só
 /// os classificados como `avança` recebem o `merge --ff-only`, depois de **um** `[s/N]` para o plano
 /// todo. A falha de um avanço interrompe os seguintes e diz o que já avançou. O histórico ganha uma
-/// linha v5 por repositório que avançou, gravada logo depois do avanço.
+/// linha v5 por repositório que avançou, gravada logo depois do avanço e antes de imprimir; quando o
+/// commit novo não pode ser lido, o avanço fica sem linha e o erro diz isso.
 pub fn run(
     req: &Request<'_>,
     runner: &dyn CommandRunner,
@@ -183,7 +186,24 @@ pub fn run(
                 } else {
                     format!("Já avançaram: {}.", advanced.join(", "))
                 };
-                bail!("o avanço de {} falhou: {erro}. {already}", item.name);
+                match erro {
+                    FastForwardError::Merge(erro) => {
+                        bail!("o avanço de {} falhou: {erro}. {already}", item.name)
+                    }
+                    FastForwardError::AfterUnknown(erro) => {
+                        let before = item
+                            .commit
+                            .as_deref()
+                            .map(|commit| format!(" Commit de antes: {commit}."))
+                            .unwrap_or_default();
+                        bail!(
+                            "o merge de {} concluiu, mas não consegui ler o commit novo; o \
+                             histórico de {} não foi gravado.{before} {erro}. {already}",
+                            item.name,
+                            item.name
+                        )
+                    }
+                }
             }
         };
         let before = done.before.as_deref().with_context(|| {
@@ -192,7 +212,6 @@ pub fn run(
                 item.name, done.after
             )
         })?;
-        writeln!(output, "  {}: {before} -> {}", item.name, done.after)?;
         let entry = entry_from_sync(
             &item.path,
             before,
@@ -200,9 +219,14 @@ pub fn run(
             &merge_command(&item.path),
             req.now_unix,
         );
-        crate::history::append(req.history_path, &entry).with_context(|| {
+        // As duas coisas são tentadas antes de propagar erro, porque o repositório já avançou: a
+        // saída pode falhar (`| head`) e o histórico também, e cada um guarda os commits.
+        let recorded = crate::history::append(req.history_path, &entry);
+        let printed = writeln!(output, "  {}: {before} -> {}", item.name, done.after);
+        recorded.with_context(|| {
             format!("{} avançou, mas não consegui gravar o histórico", item.name)
         })?;
+        printed?;
         advanced.push(&item.name);
     }
     writeln!(output, "Avançaram {} repositório(s).", advanced.len())?;
@@ -262,7 +286,7 @@ mod tests {
         status: String,
         fetch: Result<String, RunnerError>,
         merge: Result<String, RunnerError>,
-        depois: String,
+        depois: Result<String, RunnerError>,
     }
 
     fn falhou() -> RunnerError {
@@ -281,7 +305,7 @@ mod tests {
                 status: String::new(),
                 fetch: Ok(String::new()),
                 merge: Ok(String::new()),
-                depois: "def5678\n".into(),
+                depois: Ok("def5678\n".into()),
             }
         }
         fn suja(mut self) -> Self {
@@ -298,6 +322,10 @@ mod tests {
         }
         fn merge_falha(mut self) -> Self {
             self.merge = Err(falhou());
+            self
+        }
+        fn rev_parse_falha(mut self) -> Self {
+            self.depois = Err(falhou());
             self
         }
         fn fetch_falha(mut self) -> Self {
@@ -359,7 +387,7 @@ mod tests {
                 "config" => Ok("git@github.com:exemplo/repo.git\n".into()),
                 "fetch" => cfg.fetch.clone(),
                 "for-each-ref" => Ok(cfg.for_each_ref.clone()),
-                "rev-parse" => Ok(cfg.depois.clone()),
+                "rev-parse" => cfg.depois.clone(),
                 "status" => Ok(cfg.status.clone()),
                 _ => cfg.merge.clone(),
             }
@@ -642,8 +670,10 @@ mod tests {
         let h = tmp.path().join("history.jsonl");
         let r = rodar(&falso, &["alfa", "beta", "gama"], true, false, "s\n", &h);
         let erro = r.resultado.unwrap_err().to_string();
-        assert!(erro.contains("beta"), "{erro}");
-        assert!(erro.contains("alfa"), "diz o que já avançou: {erro}");
+        assert_eq!(
+            erro,
+            "o avanço de beta falhou: git terminou com erro (código 128). Já avançaram: alfa."
+        );
         assert_eq!(
             falso.merges(),
             ["/ws/alfa", "/ws/beta"],
@@ -651,6 +681,86 @@ mod tests {
         );
         let entradas = crate::history::read(&h).unwrap();
         assert_eq!(entradas.len(), 1, "só o alfa avançou e foi registrado");
+        assert_eq!(entradas[0].dir.as_deref(), Some("/ws/alfa"));
+    }
+
+    #[test]
+    fn rev_parse_que_falha_diz_que_o_merge_concluiu_e_o_que_ja_avancou() {
+        let falso = Falso::novo(vec![
+            ("alfa", Cfg::avanca()),
+            ("beta", Cfg::avanca().rev_parse_falha()),
+            ("gama", Cfg::avanca()),
+        ]);
+        let tmp = TmpDir::novo();
+        let h = tmp.path().join("history.jsonl");
+        let r = rodar(&falso, &["alfa", "beta", "gama"], true, false, "s\n", &h);
+        let erro = r.resultado.unwrap_err().to_string();
+        assert_eq!(
+            erro,
+            "o merge de beta concluiu, mas não consegui ler o commit novo; o histórico de beta \
+             não foi gravado. Commit de antes: 1a2b3c4. git terminou com erro (código 128). Já \
+             avançaram: alfa."
+        );
+        assert_eq!(
+            falso.merges(),
+            ["/ws/alfa", "/ws/beta"],
+            "gama não foi tentado"
+        );
+        let entradas = crate::history::read(&h).unwrap();
+        assert_eq!(entradas.len(), 1, "só o alfa foi registrado");
+        assert_eq!(entradas[0].dir.as_deref(), Some("/ws/alfa"));
+    }
+
+    #[test]
+    fn rev_parse_que_falha_no_primeiro_diz_que_nenhum_avancou_antes() {
+        let falso = Falso::novo(vec![("alfa", Cfg::avanca().rev_parse_falha())]);
+        let tmp = TmpDir::novo();
+        let h = tmp.path().join("history.jsonl");
+        let r = rodar(&falso, &["alfa"], true, false, "s\n", &h);
+        let erro = r.resultado.unwrap_err().to_string();
+        assert!(erro.starts_with("o merge de alfa concluiu"), "{erro}");
+        assert!(
+            erro.ends_with(". Nenhum repositório avançou antes."),
+            "{erro}"
+        );
+        assert!(crate::history::read(&h).unwrap().is_empty());
+    }
+
+    /// Saída que aceita tudo até a pergunta e falha depois dela, como um `| head` que já saiu.
+    struct SaidaQueFecha(Vec<u8>);
+
+    impl Write for SaidaQueFecha {
+        fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+            if String::from_utf8_lossy(&self.0).contains("[s/N]") {
+                return Err(std::io::ErrorKind::BrokenPipe.into());
+            }
+            self.0.extend_from_slice(buf);
+            Ok(buf.len())
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn saida_que_falha_depois_do_avanco_nao_perde_o_historico() {
+        let falso = Falso::novo(vec![("alfa", Cfg::avanca()), ("beta", Cfg::avanca())]);
+        let tmp = TmpDir::novo();
+        let h = tmp.path().join("history.jsonl");
+        let repos = dirs(&["alfa", "beta"]);
+        let req = Request {
+            repos: &repos,
+            interactive: true,
+            json: false,
+            history_path: &h,
+            now_unix: 1_700_000_000,
+        };
+        let mut input = Cursor::new(b"s\n".to_vec());
+        let mut output = SaidaQueFecha(Vec::new());
+        assert!(run(&req, &falso, &mut input, &mut output).is_err());
+        assert_eq!(falso.merges(), ["/ws/alfa"], "para no primeiro erro");
+        let entradas = crate::history::read(&h).unwrap();
+        assert_eq!(entradas.len(), 1, "o alfa avançou: tem de estar registrado");
         assert_eq!(entradas[0].dir.as_deref(), Some("/ws/alfa"));
     }
 
@@ -679,11 +789,15 @@ mod tests {
             now_unix: 1_700_000_000,
         };
         let mut input = RespondeEEstraga::novo("s\n", &h);
-        let resultado = run(&req, &falso, &mut input, &mut Vec::new());
+        let mut output = Vec::new();
+        let resultado = run(&req, &falso, &mut input, &mut output);
         let erro = format!("{:#}", resultado.unwrap_err());
         assert!(erro.contains("avançou"), "{erro}");
         assert!(erro.contains("histórico"), "{erro}");
         assert_eq!(falso.merges(), ["/ws/alfa"]);
+        // Sem histórico, a tela é o único lugar onde ficam os dois commits.
+        let saida = String::from_utf8(output).unwrap();
+        assert!(saida.contains("alfa: 1a2b3c4 -> def5678"), "{saida}");
     }
 
     // --- --json ---
