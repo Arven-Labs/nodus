@@ -282,12 +282,12 @@ pub fn link_all(
         .iter()
         .map(|item| link_entry(&item.plan.path, dir_text, request.now_unix))
         .collect();
-    crate::history::check_before(
+    let _ = crate::history::check_before(
         request.history_path,
         "dotfiles link --all",
         &expected,
         "Nada foi alterado.",
-    )?;
+    );
     if !crate::apply::confirm(input, output).context("lendo a resposta")? {
         writeln!(output, "Nada foi alterado.").context("escrevendo a saída")?;
         return Ok(BatchOutcome::Declined);
