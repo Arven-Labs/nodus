@@ -535,7 +535,10 @@ mod tests {
 
     // --- apply_with_history: registra o que de fato foi executado (SECURITY.md T5) ---
 
-    use crate::testutil::TmpDir;
+    use crate::testutil::{
+        RespondeEEstraga, TmpDir, bytes_das_linhas, confere_recusa, historico_com_espaco,
+        historico_impossivel, linhas_depois_do_enchimento, recusa_pelo_teto,
+    };
     use nodus_core::history::{ExecResult, HistoryEntry, Manager};
     use nodus_core::runner::RunnerError;
     use std::cell::Cell;
@@ -843,22 +846,110 @@ mod tests {
 
     #[test]
     fn falha_ao_gravar_avisa_que_a_instalacao_aconteceu() {
-        // O pai do arquivo de histórico é um arquivo comum: criar o diretório falha.
+        // O histórico estraga depois da checagem, na hora da resposta.
         let tmp = TmpDir::novo();
-        let bloqueio = tmp.path().join("bloqueio");
-        std::fs::write(&bloqueio, "").unwrap();
-        let path = bloqueio.join("nodus/history.jsonl");
-        let (r, execs, _) = chamar(
+        let path = tmp.path().join("nodus/history.jsonl");
+        let execs = Cell::new(0);
+        let r = apply_with_history(
             &plano(&["sl"], &[]),
             true,
-            "s\n",
-            None,
-            vec![plano(&[], &[])],
+            &mut RespondeEEstraga::novo("s\n", &path),
+            &mut Vec::new(),
+            || Ok(true),
+            |_| {
+                execs.set(execs.get() + 1);
+                Ok(())
+            },
+            || Ok(plano(&[], &[])),
             &path,
+            AGORA,
         );
-        assert_eq!(execs, 1);
+        assert_eq!(execs.get(), 1);
         let erro = format!("{:#}", r.unwrap_err());
         assert!(erro.contains("instalação foi feita"), "{erro}");
         assert!(erro.contains("histórico"), "{erro}");
+    }
+
+    // --- o histórico é conferido antes da pergunta (P-26) ---
+
+    /// Roda o `preset apply` contra um histórico já preparado. Devolve o resultado, quantos
+    /// comandos rodaram e o texto mostrado.
+    fn aplicar_com(
+        plan: &Plan,
+        path: &std::path::Path,
+    ) -> (anyhow::Result<Applied>, usize, String) {
+        let execs = Cell::new(0);
+        let mut output = Vec::new();
+        let r = apply_with_history(
+            plan,
+            true,
+            &mut Cursor::new(b"s\ns\n".to_vec()),
+            &mut output,
+            || Ok(true),
+            |_| {
+                execs.set(execs.get() + 1);
+                Ok(())
+            },
+            || Ok(plano(&[], &[])),
+            path,
+            AGORA,
+        );
+        (r, execs.get(), String::from_utf8(output).unwrap())
+    }
+
+    /// As duas linhas mais longas que o plano com os dois passos pode gravar: nada instalado e o
+    /// código de saída mais comprido.
+    fn pior_caso_dos_dois_passos(plan: &Plan) -> u64 {
+        let falhou = ExecResult::Failed {
+            code: Some(i32::MIN),
+        };
+        let pacman = pacman_install_command(plan).unwrap();
+        let flatpak = flatpak_install_command(plan).unwrap();
+        bytes_das_linhas(&[
+            entry_from(plan, plan, &pacman, falhou.clone(), AGORA),
+            entry_from_flatpak(plan, plan, &flatpak, falhou, AGORA),
+        ])
+    }
+
+    #[test]
+    fn historico_que_nao_grava_recusa_antes_da_pergunta_e_nada_roda() {
+        let tmp = TmpDir::novo();
+        let path = historico_impossivel(tmp.path());
+        let (r, execs, saida) = aplicar_com(&plano(&["sl"], &[]), &path);
+        assert_eq!(execs, 0);
+        confere_recusa(
+            &format!("{:#}", r.unwrap_err()),
+            "preset apply",
+            "Nada foi executado.",
+        );
+        assert!(!saida.contains("Executar?"), "{saida}");
+    }
+
+    #[test]
+    fn falta_um_byte_para_os_dois_passos_recusa_antes_do_primeiro() {
+        let plan = plano(&["sl"], &["org.a.B"]);
+        let tmp = TmpDir::novo();
+        let path = tmp.path().join("nodus/history.jsonl");
+        historico_com_espaco(&path, pior_caso_dos_dois_passos(&plan) - 1);
+        let (r, execs, saida) = aplicar_com(&plan, &path);
+        assert_eq!(execs, 0);
+        assert_eq!(
+            format!("{:#}", r.unwrap_err()),
+            recusa_pelo_teto("preset apply", &path, "Nada foi executado.")
+        );
+        assert!(!saida.contains("Executar?"), "{saida}");
+    }
+
+    #[test]
+    fn espaco_exato_para_os_dois_passos_roda_e_grava() {
+        let plan = plano(&["sl"], &["org.a.B"]);
+        let livre = pior_caso_dos_dois_passos(&plan);
+        let tmp = TmpDir::novo();
+        let path = tmp.path().join("nodus/history.jsonl");
+        historico_com_espaco(&path, livre);
+        let (r, execs, _) = aplicar_com(&plan, &path);
+        r.unwrap();
+        assert_eq!(execs, 2);
+        assert_eq!(linhas_depois_do_enchimento(&path, livre).len(), 2);
     }
 }

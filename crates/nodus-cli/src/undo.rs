@@ -131,7 +131,10 @@ pub fn undo(
 mod tests {
     use super::*;
     use crate::process::Capture;
-    use crate::testutil::TmpDir;
+    use crate::testutil::{
+        TmpDir, bytes_das_linhas, confere_recusa, historico_com_espaco, historico_impossivel,
+        linhas_depois_do_enchimento, recusa_pelo_teto,
+    };
     use nodus_core::history::{Action, ExecResult, HistoryEntry, Manager};
     use nodus_core::runner::RunnerError;
     use std::io::Cursor;
@@ -215,6 +218,26 @@ mod tests {
     fn rodar(c: Cenario) -> Saida {
         let tmp = TmpDir::novo();
         let path = tmp.path().join("nodus/history.jsonl");
+        let r = rodar_em(c, &path);
+        Saida {
+            resultado: r.resultado,
+            texto: r.texto,
+            simulou: r.simulou,
+            executou: r.executou,
+            arquivo_existe: path.exists(),
+            gravadas: crate::history::read(&path).unwrap(),
+        }
+    }
+
+    struct Rodada {
+        resultado: anyhow::Result<Outcome>,
+        texto: String,
+        simulou: Vec<Vec<String>>,
+        executou: Vec<Vec<String>>,
+    }
+
+    /// Como `rodar`, contra um histórico que o teste preparou.
+    fn rodar_em(c: Cenario, path: &std::path::Path) -> Rodada {
         let req = Request {
             entries: &c.entradas,
             n: c.n,
@@ -251,16 +274,72 @@ mod tests {
                     .clone()
                     .ok_or_else(|| anyhow::anyhow!("pacman -Q falhou"))
             },
-            &path,
+            path,
         );
-        Saida {
+        Rodada {
             resultado,
             texto: String::from_utf8(output).unwrap(),
             simulou,
             executou,
-            arquivo_existe: path.exists(),
-            gravadas: crate::history::read(&path).unwrap(),
         }
+    }
+
+    // --- o histórico é conferido antes da pergunta (P-26) ---
+
+    fn pior_caso_do_undo() -> u64 {
+        let pacotes = v(&["abi-dumper"]);
+        let comando = remove_command(&pacotes).unwrap();
+        let falhou = ExecResult::Failed {
+            code: Some(i32::MIN),
+        };
+        bytes_das_linhas(&[entry_for_undo(
+            1,
+            &pacotes,
+            &[],
+            &comando,
+            falhou,
+            1_794_626_444,
+        )])
+    }
+
+    #[test]
+    fn historico_que_nao_grava_recusa_antes_da_pergunta_sem_remover() {
+        let tmp = TmpDir::novo();
+        let path = historico_impossivel(tmp.path());
+        let r = rodar_em(cenario(), &path);
+        assert!(r.executou.is_empty());
+        confere_recusa(
+            &format!("{:#}", r.resultado.unwrap_err()),
+            "history undo",
+            "Nada foi executado.",
+        );
+        assert!(!r.texto.contains("Executar?"), "{}", r.texto);
+    }
+
+    #[test]
+    fn falta_um_byte_para_o_pior_caso_recusa_sem_remover() {
+        let tmp = TmpDir::novo();
+        let path = tmp.path().join("nodus/history.jsonl");
+        historico_com_espaco(&path, pior_caso_do_undo() - 1);
+        let r = rodar_em(cenario(), &path);
+        assert!(r.executou.is_empty());
+        assert_eq!(
+            format!("{:#}", r.resultado.unwrap_err()),
+            recusa_pelo_teto("history undo", &path, "Nada foi executado.")
+        );
+        assert!(!r.texto.contains("Executar?"), "{}", r.texto);
+    }
+
+    #[test]
+    fn espaco_exato_para_o_pior_caso_remove_e_grava() {
+        let livre = pior_caso_do_undo();
+        let tmp = TmpDir::novo();
+        let path = tmp.path().join("nodus/history.jsonl");
+        historico_com_espaco(&path, livre);
+        let r = rodar_em(cenario(), &path);
+        assert_eq!(r.resultado.unwrap(), Outcome::Executed);
+        assert_eq!(r.executou.len(), 1);
+        assert_eq!(linhas_depois_do_enchimento(&path, livre).len(), 1);
     }
 
     fn erro(s: &Saida) -> String {
@@ -446,7 +525,7 @@ mod tests {
                 "{resposta:?}"
             );
             assert!(s.executou.is_empty(), "{resposta:?}");
-            assert!(!s.arquivo_existe, "{resposta:?}");
+            assert!(s.gravadas.is_empty(), "{resposta:?}");
             assert!(s.texto.contains("Nada foi executado."), "{resposta:?}");
         }
     }

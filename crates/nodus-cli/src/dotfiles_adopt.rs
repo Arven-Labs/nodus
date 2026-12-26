@@ -294,9 +294,11 @@ fn copy_verify_swap(
 mod fluxo_tests {
     //! O fluxo inteiro (plano, pergunta, troca, histórico) com entrada e saída injetadas.
     use super::*;
-    use crate::testutil::TmpDir;
+    use crate::testutil::{
+        RespondeEEstraga, TmpDir, bytes_das_linhas, confere_recusa, historico_com_espaco,
+        historico_impossivel, linhas_depois_do_enchimento, recusa_pelo_teto,
+    };
     use nodus_core::history::{Action, Manager};
-    use std::os::unix::fs::PermissionsExt;
 
     struct Cenario {
         _tmp: TmpDir,
@@ -352,7 +354,63 @@ mod fluxo_tests {
         assert!(meta.file_type().is_file());
         assert_eq!(fs::read(c.home.join(".bashrc")).unwrap(), b"alias x=y\n");
         assert!(!c.dir.join(".bashrc").exists());
-        assert!(!c.history.exists());
+        // O histórico pode ter sido criado vazio pela checagem (P-26).
+        assert!(crate::history::read(&c.history).unwrap().is_empty());
+    }
+
+    // --- o histórico é conferido antes da pergunta (P-26) ---
+
+    fn pior_caso_da_adocao(c: &Cenario) -> u64 {
+        let comando = ["nodusctl", "dotfiles", "adopt", "--", ".bashrc"].map(String::from);
+        bytes_das_linhas(&[entry_from_adopt(
+            ".bashrc",
+            c.dir.to_str().unwrap(),
+            &comando,
+            1_700_000_300,
+        )])
+    }
+
+    fn continua_arquivo_comum(c: &Cenario) {
+        let meta = fs::symlink_metadata(c.home.join(".bashrc")).unwrap();
+        assert!(meta.file_type().is_file());
+        assert!(!c.dir.join(".bashrc").exists());
+    }
+
+    #[test]
+    fn historico_que_nao_grava_recusa_antes_da_pergunta_e_o_original_fica() {
+        let mut c = cenario();
+        c.history = historico_impossivel(c._tmp.path());
+        let (resultado, saida) = roda(&c, ".bashrc", true, "s\n");
+        continua_arquivo_comum(&c);
+        confere_recusa(
+            &format!("{:#}", resultado.unwrap_err()),
+            "dotfiles adopt",
+            "Nada foi alterado.",
+        );
+        assert!(!saida.contains("Executar?"), "{saida}");
+    }
+
+    #[test]
+    fn falta_um_byte_para_a_linha_da_adocao_recusa_e_o_original_fica() {
+        let c = cenario();
+        historico_com_espaco(&c.history, pior_caso_da_adocao(&c) - 1);
+        let (resultado, saida) = roda(&c, ".bashrc", true, "s\n");
+        continua_arquivo_comum(&c);
+        assert_eq!(
+            format!("{:#}", resultado.unwrap_err()),
+            recusa_pelo_teto("dotfiles adopt", &c.history, "Nada foi alterado.")
+        );
+        assert!(!saida.contains("Executar?"), "{saida}");
+    }
+
+    #[test]
+    fn espaco_exato_para_a_linha_da_adocao_adota_e_grava() {
+        let c = cenario();
+        let livre = pior_caso_da_adocao(&c);
+        historico_com_espaco(&c.history, livre);
+        let (resultado, _) = roda(&c, ".bashrc", true, "s\n");
+        assert_eq!(resultado.unwrap(), Outcome::Adopted);
+        assert_eq!(linhas_depois_do_enchimento(&c.history, livre).len(), 1);
     }
 
     #[test]
@@ -413,6 +471,7 @@ mod fluxo_tests {
         assert!(erro.contains("terminal"), "{erro}");
         assert!(!saida.contains("Executar?"), "{saida}");
         original_intacto(&c);
+        assert!(!c.history.exists());
     }
 
     #[test]
@@ -443,23 +502,18 @@ mod fluxo_tests {
         assert!(format!("{erro:#}").contains("pasta-fonte"), "{erro:#}");
         assert!(!String::from_utf8(saida).unwrap().contains("Executar?"));
         original_intacto(&c);
+        assert!(!c.history.exists());
     }
 
     #[test]
     fn falha_ao_gravar_o_historico_diz_que_a_adocao_ja_foi_feita() {
         let c = cenario();
-        let pasta_historico = c.history.parent().unwrap().to_path_buf();
-        fs::create_dir_all(&pasta_historico).unwrap();
-        fs::set_permissions(&pasta_historico, fs::Permissions::from_mode(0o500)).unwrap();
-        // Como root a escrita passaria; nesse caso não há o que testar.
-        if fs::write(pasta_historico.join("probe"), b"").is_ok() {
-            fs::remove_file(pasta_historico.join("probe")).unwrap();
-            fs::set_permissions(&pasta_historico, fs::Permissions::from_mode(0o700)).unwrap();
-            return;
-        }
-
-        let (resultado, _) = roda(&c, ".bashrc", true, "s\n");
-        fs::set_permissions(&pasta_historico, fs::Permissions::from_mode(0o700)).unwrap();
+        // O histórico estraga depois da checagem, na hora da resposta.
+        let resultado = adopt(
+            &pedido(&c, ".bashrc", true),
+            &mut RespondeEEstraga::novo("s\n", &c.history),
+            &mut Vec::new(),
+        );
 
         let erro = format!("{:#}", resultado.unwrap_err());
         assert!(erro.contains("a adoção foi feita"), "{erro}");

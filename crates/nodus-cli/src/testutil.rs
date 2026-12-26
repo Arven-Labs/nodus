@@ -1,7 +1,101 @@
 //! Apoio aos testes: diretório temporário único, apagado no fim. Nunca toca no `$HOME` real.
 
+use std::io::{BufRead, Cursor, Read};
+use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
+
+use nodus_core::history::{HistoryEntry, parse_line, to_line};
+
+/// Bytes que as entradas ocupam no arquivo do histórico (linha + `\n`).
+pub fn bytes_das_linhas(entradas: &[HistoryEntry]) -> u64 {
+    entradas.iter().map(|e| to_line(e).len() as u64 + 1).sum()
+}
+
+/// Histórico 0600 com exatamente `livre` bytes até o teto. O enchimento não é JSON de propósito:
+/// a gravação só olha o tamanho.
+pub fn historico_com_espaco(path: &Path, livre: u64) {
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    let tamanho = crate::history::MAX_HISTORY_BYTES - livre;
+    std::fs::write(path, vec![b'#'; tamanho as usize]).unwrap();
+    std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600)).unwrap();
+}
+
+/// As entradas acrescentadas depois do enchimento de `historico_com_espaco(path, livre)`.
+pub fn linhas_depois_do_enchimento(path: &Path, livre: u64) -> Vec<HistoryEntry> {
+    let bytes = std::fs::read(path).unwrap();
+    let inicio = (crate::history::MAX_HISTORY_BYTES - livre) as usize;
+    std::str::from_utf8(&bytes[inicio..])
+        .unwrap()
+        .lines()
+        .map(|linha| parse_line(linha).unwrap())
+        .collect()
+}
+
+/// Um histórico que não pode ser criado: o pai dele é um arquivo comum.
+pub fn historico_impossivel(dir: &Path) -> PathBuf {
+    let arquivo = dir.join("arquivo-no-lugar-da-pasta");
+    std::fs::write(&arquivo, "x").unwrap();
+    arquivo.join("history.jsonl")
+}
+
+/// A recusa antes da pergunta quando a causa é o teto de 8 MiB.
+pub fn recusa_pelo_teto(comando: &str, path: &Path, fecho: &str) -> String {
+    format!(
+        "`{comando}` registra o que faz no histórico e ele não pode ser gravado: o histórico {} passaria de 8 MiB; mova o arquivo para outro lugar e tente de novo. {fecho}",
+        path.display()
+    )
+}
+
+/// A recusa antes da pergunta, qualquer que seja a causa: confere o começo e o fecho.
+pub fn confere_recusa(erro: &str, comando: &str, fecho: &str) {
+    let comeco =
+        format!("`{comando}` registra o que faz no histórico e ele não pode ser gravado: ");
+    assert!(erro.starts_with(&comeco), "{erro}");
+    assert!(erro.ends_with(&format!(". {fecho}")), "{erro}");
+}
+
+/// Entrada do usuário que, ao ser lida (depois da checagem do histórico), põe uma pasta no lugar
+/// do arquivo: o `append` de depois falha.
+pub struct RespondeEEstraga {
+    resposta: Cursor<Vec<u8>>,
+    historico: Option<PathBuf>,
+}
+
+impl RespondeEEstraga {
+    pub fn novo(resposta: &str, historico: &Path) -> Self {
+        Self {
+            resposta: Cursor::new(resposta.as_bytes().to_vec()),
+            historico: Some(historico.to_path_buf()),
+        }
+    }
+
+    fn estraga(&mut self) {
+        if let Some(path) = self.historico.take() {
+            // O arquivo pode ainda não existir.
+            let _ = std::fs::remove_file(&path);
+            std::fs::create_dir_all(&path).unwrap();
+        }
+    }
+}
+
+impl Read for RespondeEEstraga {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        self.estraga();
+        self.resposta.read(buf)
+    }
+}
+
+impl BufRead for RespondeEEstraga {
+    fn fill_buf(&mut self) -> std::io::Result<&[u8]> {
+        self.estraga();
+        self.resposta.fill_buf()
+    }
+
+    fn consume(&mut self, amt: usize) {
+        self.resposta.consume(amt);
+    }
+}
 
 static CONTADOR: AtomicUsize = AtomicUsize::new(0);
 
