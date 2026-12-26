@@ -116,9 +116,10 @@ fn render_plan(items: &[SyncItem]) -> String {
 
 /// Plano, confirmação, avanço e histórico. Cada repositório é lido e classificado (com `fetch`); só
 /// os classificados como `avança` recebem o `merge --ff-only`, depois de **um** `[s/N]` para o plano
-/// todo. A falha de um avanço interrompe os seguintes e diz o que já avançou. O histórico ganha uma
-/// linha v5 por repositório que avançou, gravada logo depois do avanço e antes de imprimir; quando o
-/// commit novo não pode ser lido, o avanço fica sem linha e o erro diz isso.
+/// todo. A falha de um avanço, do histórico ou da saída interrompe os seguintes e diz o que já
+/// avançou. O histórico ganha uma linha v5 por repositório que avançou, gravada logo depois do
+/// avanço e antes de imprimir; quando o commit novo não pode ser lido, o avanço fica sem linha e o
+/// erro diz isso.
 pub fn run(
     req: &Request<'_>,
     runner: &dyn CommandRunner,
@@ -181,11 +182,7 @@ pub fn run(
         let done = match fast_forward(runner, item) {
             Ok(done) => done,
             Err(erro) => {
-                let already = if advanced.is_empty() {
-                    "Nenhum repositório avançou antes.".to_string()
-                } else {
-                    format!("Já avançaram: {}.", advanced.join(", "))
-                };
+                let already = already_advanced(&advanced);
                 match erro {
                     FastForwardError::Merge(erro) => {
                         bail!("o avanço de {} falhou: {erro}. {already}", item.name)
@@ -224,13 +221,35 @@ pub fn run(
         let recorded = crate::history::append(req.history_path, &entry);
         let printed = writeln!(output, "  {}: {before} -> {}", item.name, done.after);
         recorded.with_context(|| {
-            format!("{} avançou, mas não consegui gravar o histórico", item.name)
+            format!(
+                "{} avançou, mas não consegui gravar o histórico. {}",
+                item.name,
+                already_advanced(&advanced)
+            )
         })?;
-        printed?;
         advanced.push(&item.name);
+        printed.map_err(|erro| output_failed(&erro, &advanced))?;
     }
-    writeln!(output, "Avançaram {} repositório(s).", advanced.len())?;
+    writeln!(output, "Avançaram {} repositório(s).", advanced.len())
+        .map_err(|erro| output_failed(&erro, &advanced))?;
     Ok(Outcome::Advanced(advanced.len()))
+}
+
+/// O que já mudou antes do repositório em que o `sync` parou.
+fn already_advanced(advanced: &[&str]) -> String {
+    if advanced.is_empty() {
+        "Nenhum repositório avançou antes.".to_string()
+    } else {
+        format!("Já avançaram: {}.", advanced.join(", "))
+    }
+}
+
+/// Saída que falha depois de um avanço: o erro vai para o stderr e diz o que mudou.
+fn output_failed(erro: &std::io::Error, advanced: &[&str]) -> anyhow::Error {
+    anyhow::anyhow!(
+        "a saída falhou ({erro}). Já avançaram e estão no histórico: {}.",
+        advanced.join(", ")
+    )
 }
 
 /// Cita para o shell só se precisar (o comando é para o dono colar; o nodus não o executa).
@@ -726,15 +745,38 @@ mod tests {
         assert!(crate::history::read(&h).unwrap().is_empty());
     }
 
-    /// Saída que aceita tudo até a pergunta e falha depois dela, como um `| head` que já saiu.
-    struct SaidaQueFecha(Vec<u8>);
+    /// Saída que, depois da pergunta, age quando o texto escrito passa a conter uma marca: falha,
+    /// como um `| head` que já saiu, ou estraga o histórico entre um repositório e o seguinte.
+    #[derive(Default)]
+    struct SaidaRoteirizada {
+        visto: Vec<u8>,
+        falha_na: Option<&'static str>,
+        estraga_na: Option<(&'static str, PathBuf)>,
+        /// O tipo do erro devolvido; sem valor, pipe fechado.
+        tipo: Option<std::io::ErrorKind>,
+        falhou: bool,
+    }
 
-    impl Write for SaidaQueFecha {
+    impl Write for SaidaRoteirizada {
         fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
-            if String::from_utf8_lossy(&self.0).contains("[s/N]") {
-                return Err(std::io::ErrorKind::BrokenPipe.into());
+            self.visto.extend_from_slice(buf);
+            let texto = String::from_utf8_lossy(&self.visto);
+            let Some((_, depois)) = texto.split_once("[s/N]") else {
+                return Ok(buf.len());
+            };
+            if self.falha_na.is_some_and(|marca| depois.contains(marca)) {
+                self.falhou = true;
+                return Err(self.tipo.unwrap_or(std::io::ErrorKind::BrokenPipe).into());
             }
-            self.0.extend_from_slice(buf);
+            if self
+                .estraga_na
+                .as_ref()
+                .is_some_and(|(marca, _)| depois.contains(marca))
+                && let Some((_, historico)) = self.estraga_na.take()
+            {
+                std::fs::remove_file(&historico).unwrap();
+                std::fs::create_dir_all(&historico).unwrap();
+            }
             Ok(buf.len())
         }
         fn flush(&mut self) -> std::io::Result<()> {
@@ -742,26 +784,132 @@ mod tests {
         }
     }
 
-    #[test]
-    fn saida_que_falha_depois_do_avanco_nao_perde_o_historico() {
-        let falso = Falso::novo(vec![("alfa", Cfg::avanca()), ("beta", Cfg::avanca())]);
-        let tmp = TmpDir::novo();
-        let h = tmp.path().join("history.jsonl");
+    fn roda_alfa_e_beta(
+        falso: &Falso,
+        input: &mut impl BufRead,
+        output: &mut impl Write,
+        historico: &Path,
+    ) -> Result<Outcome> {
         let repos = dirs(&["alfa", "beta"]);
         let req = Request {
             repos: &repos,
             interactive: true,
             json: false,
-            history_path: &h,
+            history_path: historico,
             now_unix: 1_700_000_000,
         };
+        run(&req, falso, input, output)
+    }
+
+    fn dois_que_avancam() -> Falso {
+        Falso::novo(vec![("alfa", Cfg::avanca()), ("beta", Cfg::avanca())])
+    }
+
+    fn saida_falhou(tipo: std::io::ErrorKind, avancados: &str) -> String {
+        format!(
+            "a saída falhou ({}). Já avançaram e estão no histórico: {avancados}.",
+            std::io::Error::from(tipo)
+        )
+    }
+
+    #[test]
+    fn saida_que_falha_depois_do_avanco_nao_perde_o_historico() {
+        let falso = dois_que_avancam();
+        let tmp = TmpDir::novo();
+        let h = tmp.path().join("history.jsonl");
         let mut input = Cursor::new(b"s\n".to_vec());
-        let mut output = SaidaQueFecha(Vec::new());
-        assert!(run(&req, &falso, &mut input, &mut output).is_err());
+        let mut output = SaidaRoteirizada {
+            falha_na: Some("alfa"),
+            ..Default::default()
+        };
+        let erro = roda_alfa_e_beta(&falso, &mut input, &mut output, &h).unwrap_err();
+        assert_eq!(
+            erro.to_string(),
+            saida_falhou(std::io::ErrorKind::BrokenPipe, "alfa")
+        );
         assert_eq!(falso.merges(), ["/ws/alfa"], "para no primeiro erro");
         let entradas = crate::history::read(&h).unwrap();
         assert_eq!(entradas.len(), 1, "o alfa avançou: tem de estar registrado");
         assert_eq!(entradas[0].dir.as_deref(), Some("/ws/alfa"));
+    }
+
+    #[test]
+    fn saida_que_falha_no_segundo_lista_os_dois() {
+        let falso = dois_que_avancam();
+        let tmp = TmpDir::novo();
+        let h = tmp.path().join("history.jsonl");
+        let mut input = Cursor::new(b"s\n".to_vec());
+        let mut output = SaidaRoteirizada {
+            falha_na: Some("beta"),
+            ..Default::default()
+        };
+        let erro = roda_alfa_e_beta(&falso, &mut input, &mut output, &h).unwrap_err();
+        assert_eq!(
+            erro.to_string(),
+            saida_falhou(std::io::ErrorKind::BrokenPipe, "alfa, beta")
+        );
+        assert_eq!(crate::history::read(&h).unwrap().len(), 2);
+    }
+
+    #[test]
+    fn saida_que_falha_na_linha_final_lista_quem_avancou() {
+        let falso = dois_que_avancam();
+        let tmp = TmpDir::novo();
+        let h = tmp.path().join("history.jsonl");
+        let mut input = Cursor::new(b"s\n".to_vec());
+        let mut output = SaidaRoteirizada {
+            falha_na: Some("Avançaram"),
+            tipo: Some(std::io::ErrorKind::StorageFull),
+            ..Default::default()
+        };
+        let erro = roda_alfa_e_beta(&falso, &mut input, &mut output, &h).unwrap_err();
+        assert_eq!(
+            erro.to_string(),
+            saida_falhou(std::io::ErrorKind::StorageFull, "alfa, beta")
+        );
+        assert_eq!(falso.merges(), ["/ws/alfa", "/ws/beta"]);
+        assert_eq!(crate::history::read(&h).unwrap().len(), 2);
+    }
+
+    #[test]
+    fn historico_que_nao_grava_no_segundo_diz_quem_ja_avancou() {
+        let falso = dois_que_avancam();
+        let tmp = TmpDir::novo();
+        let h = tmp.path().join("history.jsonl");
+        let mut input = Cursor::new(b"s\n".to_vec());
+        let mut output = SaidaRoteirizada {
+            estraga_na: Some(("alfa: ", h.clone())),
+            ..Default::default()
+        };
+        let erro = roda_alfa_e_beta(&falso, &mut input, &mut output, &h).unwrap_err();
+        assert_eq!(
+            erro.to_string(),
+            "beta avançou, mas não consegui gravar o histórico. Já avançaram: alfa."
+        );
+        // A causa chega ao terminal pelo `Debug`, que é o que o `main` imprime.
+        let completo = format!("{erro:?}");
+        assert!(completo.contains("Caused by"), "{completo}");
+        assert!(completo.contains("não é um arquivo comum"), "{completo}");
+        assert_eq!(falso.merges(), ["/ws/alfa", "/ws/beta"]);
+    }
+
+    #[test]
+    fn historico_e_saida_que_falham_juntos_avisam_do_historico() {
+        let falso = dois_que_avancam();
+        let tmp = TmpDir::novo();
+        let h = tmp.path().join("history.jsonl");
+        let mut input = RespondeEEstraga::novo("s\n", &h);
+        let mut output = SaidaRoteirizada {
+            falha_na: Some("alfa"),
+            ..Default::default()
+        };
+        let erro = roda_alfa_e_beta(&falso, &mut input, &mut output, &h).unwrap_err();
+        assert_eq!(
+            erro.to_string(),
+            "alfa avançou, mas não consegui gravar o histórico. Nenhum repositório avançou antes."
+        );
+        assert!(output.falhou, "a saída também tinha de falhar");
+        assert_eq!(falso.merges(), ["/ws/alfa"]);
     }
 
     #[test]
@@ -791,9 +939,10 @@ mod tests {
         let mut input = RespondeEEstraga::novo("s\n", &h);
         let mut output = Vec::new();
         let resultado = run(&req, &falso, &mut input, &mut output);
-        let erro = format!("{:#}", resultado.unwrap_err());
-        assert!(erro.contains("avançou"), "{erro}");
-        assert!(erro.contains("histórico"), "{erro}");
+        assert_eq!(
+            resultado.unwrap_err().to_string(),
+            "alfa avançou, mas não consegui gravar o histórico. Nenhum repositório avançou antes."
+        );
         assert_eq!(falso.merges(), ["/ws/alfa"]);
         // Sem histórico, a tela é o único lugar onde ficam os dois commits.
         let saida = String::from_utf8(output).unwrap();

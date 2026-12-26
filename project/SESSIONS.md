@@ -2,6 +2,16 @@
 
 Mais recente no topo.
 
+### 2026-12-26 — Sessão 138, P-26: `repos sync` diz o que já avançou quando o histórico ou a saída falham (#819)
+
+- **Sessão individual**, plano aprovado pelo dono; o comportamento e os dois textos foram escolhidos por ele. Manutenção: **não aproxima o produto da vez** (anchor).
+- **Mudança:** saída que falha depois de um avanço diz "a saída falhou (…). Já avançaram e estão no histórico: …" e sai com 1 (não segue o "calado, 141" do P-19, decisão do dono); o erro de histórico que não grava lista quem já tinha avançado.
+- **Rodada vermelha:** `c2ed1f2` (run 51980297035), 6 testes (4 novos e 2 reforçados), os previstos.
+- **Revisor adversarial:** sem crítico; 3 importantes, todos de prova (causa do erro de histórico sem asserção, teste "falham juntos" sem conferir que a saída falhou, mutação mal prevista no plano). Aplicados em `5b99ac5`, **sem rodada vermelha para as asserções novas**, provadas só pelas mutações.
+- **CI verde em `5b99ac5`** (run 51980953995), base das mutações.
+- **Mutações (#820 a #826, fechadas):** previsão gravada antes de publicar; 7 de 7 caíram exatamente nos testes previstos.
+- **Não verificado:** pipe fechado e disco cheio reais no binário, e o PC do dono.
+
 ### 2026-12-26 — Sessão 137, P-26: `repos sync` não diz "o avanço falhou" quando o merge concluiu (#811)
 
 - **Sessão individual**, plano aprovado pelo dono; os dois textos foram escolhidos por ele. Manutenção: **não aproxima o produto da vez** (anchor).
