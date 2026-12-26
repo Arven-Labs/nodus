@@ -288,7 +288,7 @@ mod tests {
     use crate::dotfiles_adopt;
     use crate::testutil::{
         RespondeEEstraga, TmpDir, bytes_das_linhas, confere_recusa, historico_com_espaco,
-        linhas_depois_do_enchimento, recusa_do_undo_pelo_teto,
+        linhas_depois_do_enchimento, recusa_do_undo_de_adocao_pelo_teto, recusa_do_undo_pelo_teto,
     };
     use nodus_core::history::{Action, HistoryEntry, Manager, entry_from_adopt};
     use std::fs;
@@ -1020,9 +1020,22 @@ mod tests {
         );
         assert_eq!(
             format!("{:#}", resultado.unwrap_err()),
-            recusa_do_undo_pelo_teto(&c.history, "Nada foi alterado.")
+            recusa_do_undo_de_adocao_pelo_teto(&c.history, "Nada foi alterado.")
         );
         assert!(!saida.contains("Executar?"), "{saida}");
+    }
+
+    #[test]
+    fn ligacao_com_o_historico_cheio_manda_fazer_o_que_o_plano_mostra() {
+        let c = ligado(".bashrc");
+        let entradas = historico(&c);
+        historico_com_espaco(&c.history, pior_caso_da_reversao(&c) - 1);
+        let (resultado, _) = roda_com(&c, &entradas, 1, true, "s\n");
+        continua_ligado(&c, ".bashrc");
+        assert_eq!(
+            format!("{:#}", resultado.unwrap_err()),
+            recusa_do_undo_pelo_teto(&c.history, "Nada foi alterado.")
+        );
     }
 
     #[test]

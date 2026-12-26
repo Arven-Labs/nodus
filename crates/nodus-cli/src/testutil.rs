@@ -49,8 +49,18 @@ pub fn recusa_pelo_teto(comando: &str, path: &Path, fecho: &str) -> String {
 
 /// A mesma recusa no `history undo`: mover o arquivo tiraria a entrada do alcance do undo.
 pub fn recusa_do_undo_pelo_teto(path: &Path, fecho: &str) -> String {
+    undo_pelo_teto(path, "rode à mão o que o plano acima mostra", fecho)
+}
+
+/// Na adoção de dotfile o destino ainda é um symlink para a fonte: a ordem importa.
+pub fn recusa_do_undo_de_adocao_pelo_teto(path: &Path, fecho: &str) -> String {
+    let saida = "remova o symlink no HOME e só depois copie para lá o arquivo da pasta-fonte";
+    undo_pelo_teto(path, saida, fecho)
+}
+
+fn undo_pelo_teto(path: &Path, saida: &str, fecho: &str) -> String {
     format!(
-        "`history undo` registra o que faz no histórico e ele não pode ser gravado: o histórico {} passaria de 8 MiB. Mover o arquivo libera espaço, mas o `history undo` deixa de achar as entradas dele; para desfazer esta, rode à mão o que o plano acima mostra. {fecho}",
+        "`history undo` registra o que faz no histórico e ele não pode ser gravado: o histórico {} passaria de 8 MiB. Mover o arquivo libera espaço, mas o `history undo` deixa de achar as entradas dele; para desfazer esta, {saida}. {fecho}",
         path.display()
     )
 }
