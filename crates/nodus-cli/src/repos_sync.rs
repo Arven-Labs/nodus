@@ -661,7 +661,7 @@ mod tests {
         let h = tmp.path().join("history.jsonl");
         let r = rodar(&falso, &["alfa"], true, false, "s\n", &h);
         assert!(r.resultado.is_err());
-        assert!(!h.exists());
+        assert!(crate::history::read(&h).unwrap().is_empty());
     }
 
     #[test]
@@ -920,7 +920,7 @@ mod git_real {
         let antes = head(&c);
         assert_eq!(sincronizar(&c, "n\n").unwrap(), Outcome::Declined);
         assert_eq!(head(&c), antes);
-        assert!(!c.historico.exists());
+        assert!(crate::history::read(&c.historico).unwrap().is_empty());
     }
 
     #[test]
