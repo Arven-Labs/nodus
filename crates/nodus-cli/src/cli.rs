@@ -36,7 +36,7 @@ pub enum Command {
         json: bool,
     },
     /// Grava um snapshot desta máquina (SO, capacidades, pacotes instalados de propósito, apps
-    /// Flatpak e o estado dos dotfiles da lista, nunca o conteúdo) em
+    /// Flatpak) em
     /// `<dotfiles_dir>/.nodus/snapshots/<rótulo>.json`, para versionar no seu repositório e
     /// comparar máquinas. Sem segredos, hora ou versões. O nodus não roda git: o commit é seu.
     /// Regravar substitui o arquivo do mesmo rótulo.
