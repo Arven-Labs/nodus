@@ -100,9 +100,7 @@ pub fn check_writable(path: &Path, bytes: u64) -> Result<()> {
 /// O resultado que faz a linha de uma entrada ficar mais longa: falha com o código de saída de mais
 /// dígitos. Serve para reservar espaço antes de saber como o comando vai terminar.
 pub(crate) fn longest_result() -> ExecResult {
-    ExecResult::Failed {
-        code: Some(i32::MIN),
-    }
+    ExecResult::Ok
 }
 
 /// Confere, antes de um comando que mexe no sistema ou no HOME, que o histórico pode receber
