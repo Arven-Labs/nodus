@@ -163,16 +163,16 @@ pub fn run(
             )
         })
         .collect();
+    if !crate::apply::confirm(input, output)? {
+        writeln!(output, "Nada foi executado.")?;
+        return Ok(Outcome::Declined);
+    }
     crate::history::check_before(
         req.history_path,
         "repos sync",
         &expected,
         "Nenhum repositório avançou.",
     )?;
-    if !crate::apply::confirm(input, output)? {
-        writeln!(output, "Nada foi executado.")?;
-        return Ok(Outcome::Declined);
-    }
     let mut advanced: Vec<&str> = Vec::new();
     for item in to_advance {
         let done = match fast_forward(runner, item) {
