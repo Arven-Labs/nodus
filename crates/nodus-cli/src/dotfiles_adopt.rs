@@ -66,9 +66,6 @@ pub fn adopt(
         .context("a pasta-fonte não é UTF-8; o histórico não consegue registrá-la")?;
 
     write!(output, "{}", render_plan(&plan)).context("escrevendo o plano")?;
-    if !request.interactive {
-        bail!("sem terminal interativo não há como confirmar; nada foi alterado");
-    }
     let command = ["nodusctl", "dotfiles", "adopt", "--", request.path].map(String::from);
     let entry = entry_from_adopt(request.path, dir_text, &command, request.now_unix);
     crate::history::check_before(
@@ -77,6 +74,9 @@ pub fn adopt(
         std::slice::from_ref(&entry),
         "Nada foi alterado.",
     )?;
+    if !request.interactive {
+        bail!("sem terminal interativo não há como confirmar; nada foi alterado");
+    }
     if !crate::apply::confirm(input, output).context("lendo a resposta")? {
         writeln!(output, "Nada foi alterado.").context("escrevendo a saída")?;
         return Ok(Outcome::Declined);
