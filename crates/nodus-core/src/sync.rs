@@ -209,7 +209,7 @@ pub fn fast_forward(
         .map_err(|e| AfterUnknown(git_error(&e)))?
         .trim()
         .to_string();
-    if after.is_empty() || after.chars().any(char::is_control) {
+    if after.is_empty() {
         return Err(AfterUnknown("commit inválido depois do avanço".to_string()));
     }
     Ok(Advanced {
