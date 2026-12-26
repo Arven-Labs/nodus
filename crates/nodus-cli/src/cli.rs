@@ -121,7 +121,7 @@ pub enum Command {
         action: Option<WorkspaceAction>,
     },
     /// Preset declarativo de pacotes. `apply` instala o que falta, com confirmação por passo; os
-    /// outros subcomandos não instalam nada.
+    /// outros subcomandos não executam nada.
     Preset {
         #[command(subcommand)]
         action: PresetAction,
