@@ -245,9 +245,9 @@ fn already_advanced(advanced: &[&str]) -> String {
 }
 
 /// Saída que falha depois de um avanço: o erro vai para o stderr e diz o que mudou.
-fn output_failed(erro: &std::io::Error, advanced: &[&str]) -> anyhow::Error {
+fn output_failed(_erro: &std::io::Error, advanced: &[&str]) -> anyhow::Error {
     anyhow::anyhow!(
-        "a saída falhou ({erro}). Já avançaram e estão no histórico: {}.",
+        "a saída falhou (broken pipe). Já avançaram e estão no histórico: {}.",
         advanced.join(", ")
     )
 }
