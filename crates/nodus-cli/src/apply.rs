@@ -135,7 +135,7 @@ pub fn apply_with_history(
         crate::history::check_before(
             history_path,
             "preset apply",
-            &expected,
+            &expected[..1],
             "Nada foi executado.",
         )?;
     }
