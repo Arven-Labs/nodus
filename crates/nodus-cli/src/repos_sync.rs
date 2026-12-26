@@ -215,7 +215,10 @@ pub fn undo_refusal(entry: &HistoryEntry, n: u32) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::testutil::TmpDir;
+    use crate::testutil::{
+        RespondeEEstraga, TmpDir, bytes_das_linhas, confere_recusa, historico_com_espaco,
+        historico_impossivel, linhas_depois_do_enchimento, recusa_pelo_teto,
+    };
     use nodus_core::history::{Action, Manager};
     use nodus_core::runner::RunnerError;
     use std::cell::RefCell;
