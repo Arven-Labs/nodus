@@ -194,7 +194,7 @@ pub fn run(
                         let before = item
                             .commit
                             .as_deref()
-                            .map(|commit| format!(" Commit de antes: {commit}."))
+                            .map(|commit| format!(" Antes: {commit}."))
                             .unwrap_or_default();
                         bail!(
                             "o merge de {} concluiu, mas não consegui ler o commit novo; o \
