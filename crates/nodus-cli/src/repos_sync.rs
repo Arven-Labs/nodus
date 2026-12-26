@@ -221,11 +221,7 @@ pub fn run(
         let recorded = crate::history::append(req.history_path, &entry);
         let printed = writeln!(output, "  {}: {before} -> {}", item.name, done.after);
         recorded.with_context(|| {
-            format!(
-                "{} avançou, mas não consegui gravar o histórico. {}",
-                item.name,
-                already_advanced(&advanced)
-            )
+            format!("{} avançou, mas não consegui gravar o histórico", item.name)
         })?;
         advanced.push(&item.name);
         printed.map_err(|erro| output_failed(&erro, &advanced))?;
