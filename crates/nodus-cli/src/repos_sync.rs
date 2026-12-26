@@ -664,8 +664,10 @@ mod tests {
         let h = tmp.path().join("history.jsonl");
         let r = rodar(&falso, &["alfa", "beta", "gama"], true, false, "s\n", &h);
         let erro = r.resultado.unwrap_err().to_string();
-        assert!(erro.contains("beta"), "{erro}");
-        assert!(erro.contains("alfa"), "diz o que já avançou: {erro}");
+        assert_eq!(
+            erro,
+            "o avanço de beta falhou: git terminou com erro (código 128). Já avançaram: alfa."
+        );
         assert_eq!(
             falso.merges(),
             ["/ws/alfa", "/ws/beta"],
@@ -687,15 +689,12 @@ mod tests {
         let h = tmp.path().join("history.jsonl");
         let r = rodar(&falso, &["alfa", "beta", "gama"], true, false, "s\n", &h);
         let erro = r.resultado.unwrap_err().to_string();
-        assert!(
-            erro.starts_with(
-                "o merge de beta concluiu, mas não consegui ler o commit novo; o histórico não \
-                 foi gravado. Commit de antes: 1a2b3c4. "
-            ),
-            "{erro}"
+        assert_eq!(
+            erro,
+            "o merge de beta concluiu, mas não consegui ler o commit novo; o histórico de beta \
+             não foi gravado. Commit de antes: 1a2b3c4. git terminou com erro (código 128). Já \
+             avançaram: alfa."
         );
-        assert!(erro.ends_with(". Já avançaram: alfa."), "{erro}");
-        assert!(!erro.contains("falhou:"), "{erro}");
         assert_eq!(
             falso.merges(),
             ["/ws/alfa", "/ws/beta"],
@@ -719,6 +718,44 @@ mod tests {
             "{erro}"
         );
         assert!(crate::history::read(&h).unwrap().is_empty());
+    }
+
+    /// Saída que aceita tudo até a pergunta e falha depois dela, como um `| head` que já saiu.
+    struct SaidaQueFecha(Vec<u8>);
+
+    impl Write for SaidaQueFecha {
+        fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+            if String::from_utf8_lossy(&self.0).contains("[s/N]") {
+                return Err(std::io::ErrorKind::BrokenPipe.into());
+            }
+            self.0.extend_from_slice(buf);
+            Ok(buf.len())
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn saida_que_falha_depois_do_avanco_nao_perde_o_historico() {
+        let falso = Falso::novo(vec![("alfa", Cfg::avanca()), ("beta", Cfg::avanca())]);
+        let tmp = TmpDir::novo();
+        let h = tmp.path().join("history.jsonl");
+        let repos = dirs(&["alfa", "beta"]);
+        let req = Request {
+            repos: &repos,
+            interactive: true,
+            json: false,
+            history_path: &h,
+            now_unix: 1_700_000_000,
+        };
+        let mut input = Cursor::new(b"s\n".to_vec());
+        let mut output = SaidaQueFecha(Vec::new());
+        assert!(run(&req, &falso, &mut input, &mut output).is_err());
+        assert_eq!(falso.merges(), ["/ws/alfa"], "para no primeiro erro");
+        let entradas = crate::history::read(&h).unwrap();
+        assert_eq!(entradas.len(), 1, "o alfa avançou: tem de estar registrado");
+        assert_eq!(entradas[0].dir.as_deref(), Some("/ws/alfa"));
     }
 
     #[test]

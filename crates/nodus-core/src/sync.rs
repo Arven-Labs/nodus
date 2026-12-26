@@ -578,6 +578,19 @@ mod tests {
     }
 
     #[test]
+    fn rev_parse_com_caractere_de_controle_diz_que_o_commit_e_desconhecido() {
+        let git = Git {
+            rev_parse: Ok("abc\u{1b}[31m\n".into()),
+            ..Git::limpo()
+        };
+        let erro = fast_forward(&git, &avanca()).unwrap_err();
+        assert!(
+            matches!(erro, FastForwardError::AfterUnknown(_)),
+            "{erro:?}"
+        );
+    }
+
+    #[test]
     fn rev_parse_vazio_depois_do_merge_diz_que_o_commit_e_desconhecido() {
         let git = Git {
             rev_parse: Ok("\n".into()),
