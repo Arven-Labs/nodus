@@ -147,7 +147,7 @@ pub enum ReposAction {
         /// Só este repositório (nome da pasta); pode repetir. Sem isso, todos os filhos diretos.
         #[arg(long = "only", value_name = "NOME")]
         only: Vec<String>,
-        /// Faz o `fetch` e mostra o plano em JSON; não avança nenhum repositório nem grava no
+        /// Mostra o plano em JSON; não avança nenhum repositório nem grava no
         /// histórico.
         #[arg(long)]
         json: bool,
