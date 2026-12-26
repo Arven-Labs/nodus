@@ -136,11 +136,7 @@ fn resolve_secret_dir(path: &Path) -> Result<Option<PathBuf>> {
 /// com o nome dela), nem pasta-fonte cujo arquivo de origem é o histórico. Só protege o histórico do
 /// ambiente atual.
 pub(crate) fn check_not_history(home: &Path, path: &str, history_path: &Path) -> Result<()> {
-    if let (Ok(Some(target)), Ok(Some(history))) = (
-        resolve_secret_dir(&home.join(path)),
-        resolve_secret_dir(history_path),
-    ) && target == history
-    {
+    if home.join(path).file_name() == history_path.file_name() {
         bail!("o nodus grava o próprio histórico neste arquivo, então não o adota nem liga");
     }
     Ok(())
