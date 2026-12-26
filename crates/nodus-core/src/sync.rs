@@ -206,7 +206,7 @@ pub fn fast_forward(
     }
     run_git(runner, &item.path, &MERGE_ARGS).map_err(|e| Merge(git_error(&e)))?;
     let after = run_git(runner, &item.path, &["rev-parse", "--short", "HEAD"])
-        .map_err(|e| AfterUnknown(git_error(&e)))?
+        .map_err(|e| Merge(git_error(&e)))?
         .trim()
         .to_string();
     if after.is_empty() || after.chars().any(char::is_control) {
