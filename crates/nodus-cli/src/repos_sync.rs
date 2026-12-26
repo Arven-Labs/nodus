@@ -752,6 +752,9 @@ mod tests {
         visto: Vec<u8>,
         falha_na: Option<&'static str>,
         estraga_na: Option<(&'static str, PathBuf)>,
+        /// O tipo do erro devolvido; sem valor, pipe fechado.
+        tipo: Option<std::io::ErrorKind>,
+        falhou: bool,
     }
 
     impl Write for SaidaRoteirizada {
@@ -762,7 +765,8 @@ mod tests {
                 return Ok(buf.len());
             };
             if self.falha_na.is_some_and(|marca| depois.contains(marca)) {
-                return Err(std::io::ErrorKind::BrokenPipe.into());
+                self.falhou = true;
+                return Err(self.tipo.unwrap_or(std::io::ErrorKind::BrokenPipe).into());
             }
             if self
                 .estraga_na
@@ -801,10 +805,10 @@ mod tests {
         Falso::novo(vec![("alfa", Cfg::avanca()), ("beta", Cfg::avanca())])
     }
 
-    fn saida_falhou(avancados: &str) -> String {
+    fn saida_falhou(tipo: std::io::ErrorKind, avancados: &str) -> String {
         format!(
             "a saída falhou ({}). Já avançaram e estão no histórico: {avancados}.",
-            std::io::Error::from(std::io::ErrorKind::BrokenPipe)
+            std::io::Error::from(tipo)
         )
     }
 
@@ -819,7 +823,10 @@ mod tests {
             ..Default::default()
         };
         let erro = roda_alfa_e_beta(&falso, &mut input, &mut output, &h).unwrap_err();
-        assert_eq!(erro.to_string(), saida_falhou("alfa"));
+        assert_eq!(
+            erro.to_string(),
+            saida_falhou(std::io::ErrorKind::BrokenPipe, "alfa")
+        );
         assert_eq!(falso.merges(), ["/ws/alfa"], "para no primeiro erro");
         let entradas = crate::history::read(&h).unwrap();
         assert_eq!(entradas.len(), 1, "o alfa avançou: tem de estar registrado");
@@ -837,7 +844,10 @@ mod tests {
             ..Default::default()
         };
         let erro = roda_alfa_e_beta(&falso, &mut input, &mut output, &h).unwrap_err();
-        assert_eq!(erro.to_string(), saida_falhou("alfa, beta"));
+        assert_eq!(
+            erro.to_string(),
+            saida_falhou(std::io::ErrorKind::BrokenPipe, "alfa, beta")
+        );
         assert_eq!(crate::history::read(&h).unwrap().len(), 2);
     }
 
@@ -849,11 +859,16 @@ mod tests {
         let mut input = Cursor::new(b"s\n".to_vec());
         let mut output = SaidaRoteirizada {
             falha_na: Some("Avançaram"),
+            tipo: Some(std::io::ErrorKind::StorageFull),
             ..Default::default()
         };
         let erro = roda_alfa_e_beta(&falso, &mut input, &mut output, &h).unwrap_err();
-        assert_eq!(erro.to_string(), saida_falhou("alfa, beta"));
+        assert_eq!(
+            erro.to_string(),
+            saida_falhou(std::io::ErrorKind::StorageFull, "alfa, beta")
+        );
         assert_eq!(falso.merges(), ["/ws/alfa", "/ws/beta"]);
+        assert_eq!(crate::history::read(&h).unwrap().len(), 2);
     }
 
     #[test]
@@ -871,6 +886,10 @@ mod tests {
             erro.to_string(),
             "beta avançou, mas não consegui gravar o histórico. Já avançaram: alfa."
         );
+        // A causa chega ao terminal pelo `Debug`, que é o que o `main` imprime.
+        let completo = format!("{erro:?}");
+        assert!(completo.contains("Caused by"), "{completo}");
+        assert!(completo.contains("não é um arquivo comum"), "{completo}");
         assert_eq!(falso.merges(), ["/ws/alfa", "/ws/beta"]);
     }
 
@@ -889,6 +908,8 @@ mod tests {
             erro.to_string(),
             "alfa avançou, mas não consegui gravar o histórico. Nenhum repositório avançou antes."
         );
+        assert!(output.falhou, "a saída também tinha de falhar");
+        assert_eq!(falso.merges(), ["/ws/alfa"]);
     }
 
     #[test]
