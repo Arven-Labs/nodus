@@ -367,8 +367,6 @@ mod fluxo_tests {
         assert!(crate::history::read(&c.history).unwrap().is_empty());
     }
 
-    // --- o histórico é conferido antes da pergunta (P-26) ---
-
     // --- o próprio histórico não é adotável (P-26) ---
 
     /// Grava uma linha válida no histórico, que fica dentro do HOME.
@@ -435,6 +433,8 @@ mod fluxo_tests {
             assert_eq!(crate::history::read(&c.history).unwrap().len(), 2, "{alvo}");
         }
     }
+
+    // --- o histórico é conferido antes da pergunta (P-26) ---
 
     fn pior_caso_da_adocao(c: &Cenario) -> u64 {
         let comando = ["nodusctl", "dotfiles", "adopt", "--", ".bashrc"].map(String::from);
