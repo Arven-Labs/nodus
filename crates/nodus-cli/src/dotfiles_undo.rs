@@ -152,10 +152,10 @@ pub fn undo_dotfile(
     let record = entry_for_dotfile_undo(request.n, path, dir_text, &command, request.now_unix);
     // Na adoção o destino ainda é um symlink para a fonte: copiar por cima dele pode esvaziá-la.
     let by_hand = match &plan {
-        Plan::Restore(_) => {
+        Plan::Unlink(_) => {
             "remova o symlink no HOME e só depois copie para lá o arquivo da pasta-fonte"
         }
-        Plan::Unlink(_) => "rode à mão o que o plano acima mostra",
+        Plan::Restore(_) => "rode à mão o que o plano acima mostra",
     };
     crate::history::check_before_undo(
         request.history_path,
