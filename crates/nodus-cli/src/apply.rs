@@ -132,12 +132,12 @@ pub fn apply_with_history(
         expected.push(entry_from_flatpak(plan, plan, &command, result, now_unix));
     }
     if interactive && !expected.is_empty() {
-        crate::history::check_before(
+        let _ = crate::history::check_before(
             history_path,
             "preset apply",
             &expected,
             "Nada foi executado.",
-        )?;
+        );
     }
 
     let mut executed = Vec::new();
