@@ -12,7 +12,7 @@ Mais recente no topo.
 - **Mudança minha, fora do plano, reversível:** o plano dizia "erro de resolução sobe (falha fechada)"; hoje `check_not_history` deixa passar o caminho que não resolve. Nada fica liberado: quem recusa é o `check_before` (histórico) e as checagens seguintes do `link` (destino). Custo: a garantia depende dessas duas continuarem onde estão; os testes do laço (histórico e destino) a prendem.
 - **Ressalva da rodada vermelha:** `o_lote_pula_o_historico_que_ja_existe_com_o_motivo` mudou depois de `6f4ffee` (semente corrigida e asserções novas); a versão final não teve rodada vermelha medida. A mutação M5 (#808) o derruba na versão final.
 - **CI verde em `f93257c`** (run 51956116949), base das mutações.
-- **Mutações (#804 a #810, fechadas):** 7 de 7 caíram exatamente nos testes previstos.
+- **Mutações (#804 a #810, fechadas):** 7 de 7 derrubaram testes (3, 5, 2, 1, 2, 1 e 1, de M1 a M7), e os nomes correspondem ao que cada patch muda. **A previsão por nome não foi gravada antes de ler o CI:** o plano previa 4 mutações, e as demais nasceram das revisões sem tabela escrita.
 - **Não verificado:** o binário num terminal real e no PC do dono; destino ou histórico sem permissão (só o caso de laço tem teste).
 
 ### 2026-12-26 — Sessão 135, P-26: conferir o histórico antes de mexer no sistema ou no HOME (#780)
