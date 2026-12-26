@@ -117,15 +117,35 @@ pub(crate) fn check_before(
     expected: &[HistoryEntry],
     outcome: &str,
 ) -> Result<()> {
+    check(path, command, expected, None, outcome)
+}
+
+/// O `check_before` do `history undo`. No teto, mover o arquivo levaria junto a entrada que seria
+/// desfeita, então o erro manda desfazer à mão, do jeito que `by_hand` diz.
+pub(crate) fn check_before_undo(
+    path: &Path,
+    expected: &[HistoryEntry],
+    by_hand: &str,
+    outcome: &str,
+) -> Result<()> {
+    check(path, "history undo", expected, Some(by_hand), outcome)
+}
+
+fn check(
+    path: &Path,
+    command: &str,
+    expected: &[HistoryEntry],
+    by_hand: Option<&str>,
+    outcome: &str,
+) -> Result<()> {
     let bytes = expected
         .iter()
         .map(|entry| to_line(entry).len() as u64 + 1)
         .sum();
     check_writable(path, bytes).map_err(|erro| {
-        // No `history undo`, mover o arquivo leva junto a entrada que seria desfeita.
-        let cause = match erro.downcast_ref::<HistoryFull>() {
-            Some(HistoryFull(file)) if command == "history undo" => format!(
-                "o histórico {} passaria de 8 MiB. Mover o arquivo libera espaço, mas o `history undo` deixa de achar as entradas dele; para desfazer esta, rode à mão o que o plano acima mostra",
+        let cause = match (erro.downcast_ref::<HistoryFull>(), by_hand) {
+            (Some(HistoryFull(file)), Some(by_hand)) => format!(
+                "o histórico {} passaria de 8 MiB. Mover o arquivo libera espaço, mas o `history undo` deixa de achar as entradas dele; para desfazer esta, {by_hand}",
                 file.display()
             ),
             _ => format!("{erro:#}"),
@@ -137,7 +157,8 @@ pub(crate) fn check_before(
 }
 
 /// O erro de teto do histórico, o mesmo em `check_writable` e `append`. A saída é mover o arquivo
-/// à mão: o nodus não tem poda nem rotação do histórico.
+/// à mão (menos no `history undo`, ver `check_before_undo`): o nodus não tem poda nem rotação do
+/// histórico.
 #[derive(Debug)]
 struct HistoryFull(PathBuf);
 

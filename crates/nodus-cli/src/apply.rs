@@ -108,7 +108,7 @@ pub struct Applied {
 /// antes da primeira pergunta, com espaço para todos os passos; se mesmo assim não der para gravar
 /// depois, o erro diz o que já aconteceu. A conferência vem antes das recusas do Flatpak em
 /// `apply`: com os dois problemas, o erro do histórico aparece primeiro, e a recusa por falta do
-/// `flathub` deixa o arquivo vazio criado.
+/// Flatpak ou do `flathub` deixa o arquivo vazio criado.
 #[allow(clippy::too_many_arguments)]
 pub fn apply_with_history(
     plan: &Plan,

@@ -150,10 +150,17 @@ pub fn undo_dotfile(
         request.n.to_string(),
     ];
     let record = entry_for_dotfile_undo(request.n, path, dir_text, &command, request.now_unix);
-    crate::history::check_before(
+    // Na adoção o destino ainda é um symlink para a fonte: copiar por cima dele pode esvaziá-la.
+    let by_hand = match &plan {
+        Plan::Restore(_) => {
+            "remova o symlink no HOME e só depois copie para lá o arquivo da pasta-fonte"
+        }
+        Plan::Unlink(_) => "rode à mão o que o plano acima mostra",
+    };
+    crate::history::check_before_undo(
         request.history_path,
-        "history undo",
         std::slice::from_ref(&record),
+        by_hand,
         "Nada foi alterado.",
     )?;
     if !crate::apply::confirm(input, output).context("lendo a resposta")? {
@@ -1031,7 +1038,10 @@ mod tests {
         let entradas = historico(&c);
         historico_com_espaco(&c.history, pior_caso_da_reversao(&c) - 1);
         let (resultado, _) = roda_com(&c, &entradas, 1, true, "s\n");
-        continua_ligado(&c, ".bashrc");
+        assert_eq!(
+            fs::read_link(c.home.join(".bashrc")).unwrap(),
+            c.dir.join(".bashrc")
+        );
         assert_eq!(
             format!("{:#}", resultado.unwrap_err()),
             recusa_do_undo_pelo_teto(&c.history, "Nada foi alterado.")
