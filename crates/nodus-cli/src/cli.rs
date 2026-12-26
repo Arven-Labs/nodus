@@ -70,7 +70,7 @@ pub enum Command {
         json: bool,
     },
     /// Mostra o que o nodus registrou (instalações e reversões, `dotfiles adopt` e `link`,
-    /// `repos sync` e `updates apply`), do mais antigo ao mais novo, com o número de cada entrada
+    /// `updates apply`), do mais antigo ao mais novo, com o número de cada entrada
     /// (a listagem é somente leitura). `undo <n>` desfaz instalação e `dotfiles adopt` ou `link`.
     History {
         /// Emite JSON em vez de texto (só vale para a listagem; o `undo` ignora).
