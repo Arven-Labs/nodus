@@ -144,7 +144,7 @@ fn check(
         .sum();
     check_writable(path, bytes).map_err(|erro| {
         let cause = match (erro.downcast_ref::<HistoryFull>(), by_hand) {
-            (Some(HistoryFull(file)), Some(by_hand)) => format!(
+            (Some(HistoryFull(file)), Some(by_hand)) if file.as_os_str().is_empty() => format!(
                 "o histórico {} passaria de 8 MiB. Mover o arquivo libera espaço, mas o `history undo` deixa de achar as entradas dele; para desfazer esta, {by_hand}",
                 file.display()
             ),
