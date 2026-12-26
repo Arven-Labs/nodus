@@ -196,7 +196,7 @@ pub fn fast_forward(
     runner: &dyn CommandRunner,
     item: &SyncItem,
 ) -> Result<Advanced, FastForwardError> {
-    use FastForwardError::Merge;
+    use FastForwardError::{AfterUnknown, Merge};
     if !matches!(item.decision, SyncDecision::Advance { .. }) {
         return Err(Merge(format!(
             "{} não foi planejado para avançar",
@@ -205,11 +205,13 @@ pub fn fast_forward(
     }
     run_git(runner, &item.path, &MERGE_ARGS).map_err(|e| Merge(git_error(&e)))?;
     let after = run_git(runner, &item.path, &["rev-parse", "--short", "HEAD"])
-        .map_err(|e| Merge(git_error(&e)))?
+        .map_err(|e| AfterUnknown(git_error(&e)))?
         .trim()
         .to_string();
     if after.is_empty() || after.chars().any(char::is_control) {
-        return Err(Merge("commit inválido depois do avanço".to_string()));
+        return Err(AfterUnknown(
+            "commit inválido depois do avanço".to_string(),
+        ));
     }
     Ok(Advanced {
         before: item.commit.clone(),

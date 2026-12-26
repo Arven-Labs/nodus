@@ -179,13 +179,29 @@ pub fn run(
     for item in to_advance {
         let done = match fast_forward(runner, item) {
             Ok(done) => done,
-            Err(FastForwardError::Merge(erro) | FastForwardError::AfterUnknown(erro)) => {
+            Err(erro) => {
                 let already = if advanced.is_empty() {
                     "Nenhum repositório avançou antes.".to_string()
                 } else {
                     format!("Já avançaram: {}.", advanced.join(", "))
                 };
-                bail!("o avanço de {} falhou: {erro}. {already}", item.name);
+                match erro {
+                    FastForwardError::Merge(erro) => {
+                        bail!("o avanço de {} falhou: {erro}. {already}", item.name)
+                    }
+                    FastForwardError::AfterUnknown(erro) => {
+                        let before = item
+                            .commit
+                            .as_deref()
+                            .map(|commit| format!(" Commit de antes: {commit}."))
+                            .unwrap_or_default();
+                        bail!(
+                            "o merge de {} concluiu, mas não consegui ler o commit novo; o \
+                             histórico não foi gravado.{before} {erro}. {already}",
+                            item.name
+                        )
+                    }
+                }
             }
         };
         let before = done.before.as_deref().with_context(|| {
