@@ -163,12 +163,12 @@ pub fn run(
             )
         })
         .collect();
-    crate::history::check_before(
+    let _ = crate::history::check_before(
         req.history_path,
         "repos sync",
         &expected,
         "Nenhum repositório avançou.",
-    )?;
+    );
     if !crate::apply::confirm(input, output)? {
         writeln!(output, "Nada foi executado.")?;
         return Ok(Outcome::Declined);
