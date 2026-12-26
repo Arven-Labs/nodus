@@ -334,7 +334,8 @@ mod tests {
     use super::*;
     use crate::testutil::{
         RespondeEEstraga, TmpDir, bytes_das_linhas, confere_recusa, historico_com_espaco,
-        historico_impossivel, linhas_depois_do_enchimento, recusa_pelo_teto,
+        historico_impossivel, linhas_depois_do_enchimento, recusa_do_proprio_historico,
+        recusa_pelo_teto,
     };
     use nodus_core::history::{Action, Manager};
     use std::fs;
@@ -402,6 +403,37 @@ mod tests {
     }
 
     // --- o histórico é conferido antes da pergunta (P-26) ---
+
+    // --- o próprio histórico não é ligável (P-26) ---
+
+    #[test]
+    fn ligar_o_proprio_historico_num_home_novo_e_recusado_sem_criar_nada() {
+        let mut c = cenario();
+        let alvo = ".local/state/nodus/history.jsonl";
+        fs::create_dir_all(c.dir.join(alvo).parent().unwrap()).unwrap();
+        fs::write(c.dir.join(alvo), b"").unwrap();
+        c.history = c.home.join(alvo);
+        let (resultado, saida) = roda(&c, alvo, true, "s\n");
+        let dito = match resultado {
+            Ok(outcome) => format!("{outcome:?}"),
+            Err(erro) => format!("{erro:#}"),
+        };
+        let criado = c.home.join(".local").exists();
+        assert_eq!((dito, criado), (recusa_do_proprio_historico(alvo), false));
+        assert!(!saida.contains("Executar?"), "{saida}");
+    }
+
+    #[test]
+    fn ligar_o_vizinho_do_historico_liga_e_grava() {
+        let mut c = cenario();
+        let alvo = ".local/state/nodus/outro.jsonl";
+        fs::create_dir_all(c.dir.join(alvo).parent().unwrap()).unwrap();
+        fs::write(c.dir.join(alvo), b"x\n").unwrap();
+        c.history = c.home.join(".local/state/nodus/history.jsonl");
+        let (resultado, _) = roda(&c, alvo, true, "s\n");
+        assert_eq!(resultado.unwrap(), Outcome::Linked);
+        assert_eq!(crate::history::read(&c.history).unwrap().len(), 1);
+    }
 
     fn pior_caso_da_ligacao(c: &Cenario, path: &str) -> u64 {
         let comando = ["nodusctl", "dotfiles", "link", "--", path].map(String::from);
@@ -743,7 +775,8 @@ mod tests_lote {
     use super::*;
     use crate::testutil::{
         RespondeEEstraga, TmpDir, bytes_das_linhas, confere_recusa, historico_com_espaco,
-        historico_impossivel, linhas_depois_do_enchimento, recusa_pelo_teto,
+        historico_impossivel, linhas_depois_do_enchimento, recusa_do_proprio_historico,
+        recusa_pelo_teto,
     };
     use nodus_core::history::{Action, Manager};
     use std::fs;
@@ -844,6 +877,29 @@ mod tests_lote {
     }
 
     // --- o histórico é conferido antes da pergunta (P-26) ---
+
+    #[test]
+    fn o_lote_pula_o_proprio_historico_e_liga_o_resto() {
+        let mut c = cenario();
+        let alvo = ".local/state/nodus/history.jsonl";
+        fs::create_dir_all(c.dir.join(alvo).parent().unwrap()).unwrap();
+        fs::write(c.dir.join(alvo), b"").unwrap();
+        c.history = c.home.join(alvo);
+        c.paths = [".bashrc", alvo].map(String::from).to_vec();
+        let (resultado, saida) = roda(&c, true, "s\n");
+        let dito = match resultado {
+            Ok(outcome) => format!("{outcome:?}"),
+            Err(erro) => format!("{erro:#}"),
+        };
+        assert_eq!(dito, "Linked(1)", "{saida}");
+        let pulado = format!("  {alvo}: pulado: {}\n", recusa_do_proprio_historico(alvo));
+        assert!(saida.contains(&pulado), "{saida}");
+        assert!(eh_link(&c, ".bashrc"));
+        assert!(!eh_link(&c, alvo));
+        let historico = crate::history::read(&c.history).unwrap();
+        assert_eq!(historico.len(), 1);
+        assert_eq!(historico[0].requested, [".bashrc"]);
+    }
 
     fn pior_caso_do_lote(c: &Cenario) -> u64 {
         let entradas: Vec<_> = [".bashrc", ".gitconfig", ".config/git/config"]

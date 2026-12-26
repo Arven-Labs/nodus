@@ -65,6 +65,13 @@ fn undo_pelo_teto(path: &Path, saida: &str, fecho: &str) -> String {
     )
 }
 
+/// Texto inteiro (`{:#}`) da recusa de `adopt`/`link` sobre o próprio histórico.
+pub fn recusa_do_proprio_historico(dotfile: &str) -> String {
+    format!(
+        "dotfile {dotfile:?}: o nodus grava o próprio histórico neste arquivo, então não o adota nem liga"
+    )
+}
+
 /// A recusa antes da pergunta, qualquer que seja a causa: confere o começo e o fecho.
 pub fn confere_recusa(erro: &str, comando: &str, fecho: &str) {
     let comeco =
