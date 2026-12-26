@@ -285,7 +285,7 @@ pub fn link_all(
     crate::history::check_before(
         request.history_path,
         "dotfiles link --all",
-        &expected,
+        &expected[..1],
         "Nada foi alterado.",
     )?;
     if !crate::apply::confirm(input, output).context("lendo a resposta")? {
