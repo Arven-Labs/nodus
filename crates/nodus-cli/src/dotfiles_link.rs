@@ -1,8 +1,9 @@
 //! `nodusctl dotfiles link <caminho>` (ADR 0024): cria no HOME o symlink para um arquivo que já está
 //! na pasta-fonte (máquina nova com o repo clonado). Nunca sobrescreve: o destino não pode existir
 //! e o `symlink(2)` direto falha com `EEXIST` se algo aparecer no meio (um `rename` sobrescreveria).
-//! Tudo o que pode ser recusado é recusado **antes** da pergunta; as pastas-pai só são criadas depois
-//! da confirmação.
+//! Tudo o que pode ser recusado é recusado **antes** da pergunta; as pastas-pai do link só são criadas
+//! depois da confirmação. A conferência do histórico, antes da pergunta, cria a pasta dele (no
+//! layout padrão, dentro de `~/.local/state`) e um arquivo vazio, mesmo que a resposta seja não.
 
 use crate::dotfiles::observe;
 use crate::dotfiles_adopt::{check_parents, ensure_dirs};

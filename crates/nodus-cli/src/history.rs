@@ -122,19 +122,39 @@ pub(crate) fn check_before(
         .map(|entry| to_line(entry).len() as u64 + 1)
         .sum();
     check_writable(path, bytes).map_err(|erro| {
+        // No `history undo`, mover o arquivo leva junto a entrada que seria desfeita.
+        let cause = match erro.downcast_ref::<HistoryFull>() {
+            Some(HistoryFull(file)) if command == "history undo" => format!(
+                "o histórico {} passaria de 8 MiB. Mover o arquivo libera espaço, mas o `history undo` deixa de achar as entradas dele; para desfazer esta, rode à mão o que o plano acima mostra",
+                file.display()
+            ),
+            _ => format!("{erro:#}"),
+        };
         anyhow::anyhow!(
-            "`{command}` registra o que faz no histórico e ele não pode ser gravado: {erro:#}. {outcome}"
+            "`{command}` registra o que faz no histórico e ele não pode ser gravado: {cause}. {outcome}"
         )
     })
 }
 
 /// O erro de teto do histórico, o mesmo em `check_writable` e `append`. A saída é mover o arquivo
 /// à mão: o nodus não tem poda nem rotação do histórico.
+#[derive(Debug)]
+struct HistoryFull(PathBuf);
+
+impl std::fmt::Display for HistoryFull {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "o histórico {} passaria de 8 MiB; mova o arquivo para outro lugar e tente de novo",
+            self.0.display()
+        )
+    }
+}
+
+impl std::error::Error for HistoryFull {}
+
 fn erro_de_limite(path: &Path) -> anyhow::Error {
-    anyhow::anyhow!(
-        "o histórico {} passaria de 8 MiB; mova o arquivo para outro lugar e tente de novo",
-        path.display()
-    )
+    HistoryFull(path.to_path_buf()).into()
 }
 
 /// Acrescenta uma entrada (uma linha inteira). Recusa sem tocar no arquivo quando a linha passaria
