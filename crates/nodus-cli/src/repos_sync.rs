@@ -166,7 +166,7 @@ pub fn run(
     crate::history::check_before(
         req.history_path,
         "repos sync",
-        &expected,
+        &expected[..1],
         "Nenhum repositório avançou.",
     )?;
     if !crate::apply::confirm(input, output)? {
