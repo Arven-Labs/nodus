@@ -328,6 +328,104 @@ mod tests {
         assert!(Cli::command().get_about().is_some());
     }
 
+    /// O subcomando no fim do caminho (`["history", "undo"]`).
+    fn subcomando(caminho: &[&str]) -> clap::Command {
+        let mut comando = Cli::command();
+        for nome in caminho {
+            comando = comando
+                .find_subcommand(nome)
+                .unwrap_or_else(|| panic!("sem o subcomando {nome}"))
+                .clone();
+        }
+        comando
+    }
+
+    /// O texto de ajuda do subcomando, sem o ponto final (o `clap` o tira do texto curto).
+    fn confere_ajuda(caminho: &[&str], esperado: &str) {
+        let comando = subcomando(caminho);
+        let texto = comando
+            .get_long_about()
+            .or_else(|| comando.get_about())
+            .map(ToString::to_string)
+            .unwrap_or_default();
+        assert_eq!(
+            texto.trim_end_matches('.'),
+            esperado.trim_end_matches('.'),
+            "{caminho:?}"
+        );
+    }
+
+    #[test]
+    fn ajuda_do_updates_apply_diz_que_registra_no_historico() {
+        confere_ajuda(
+            &["updates", "apply"],
+            "Mostra o que há para atualizar e, depois de um `[s/N]` por passo, roda `sudo pacman -Syu` e `flatpak update`. O `-Syu` é sempre completo (nunca `-Sy` sozinho) e o `[Y/n]` do pacman continua sendo seu: o nodus não passa `--noconfirm` e não reinicia. O passo que rodar, com sucesso ou não, é registrado no histórico (`nodusctl history`) com até 50 nomes do plano; sem nome registrável, ele avisa antes e não grava (ADR 0037). Uma atualização feita não se desfaz por aqui.",
+        );
+    }
+
+    #[test]
+    fn ajuda_do_preset_diz_que_o_apply_instala() {
+        confere_ajuda(
+            &["preset"],
+            "Preset declarativo de pacotes. `apply` instala o que falta, com confirmação por passo; os outros subcomandos não instalam nada.",
+        );
+    }
+
+    #[test]
+    fn ajuda_do_history_cita_updates_e_repos_sync() {
+        confere_ajuda(
+            &["history"],
+            "Mostra o que o nodus registrou (instalações e reversões, `dotfiles adopt` e `link`, `repos sync` e `updates apply`), do mais antigo ao mais novo, com o número de cada entrada (a listagem é somente leitura). `undo <n>` desfaz instalação e `dotfiles adopt` ou `link`.",
+        );
+    }
+
+    #[test]
+    fn ajuda_do_history_undo_cita_flatpak_e_dotfiles() {
+        confere_ajuda(
+            &["history", "undo"],
+            "Desfaz a entrada `n`, depois de mostrar o plano e pedir confirmação. Pacman: simula e roda `sudo pacman -Rs` no que ela instalou e segue instalado de propósito. Flatpak: `flatpak uninstall --user`. `dotfiles adopt`: devolve o arquivo ao HOME. `dotfiles link`: remove o symlink. `repos sync` e `updates apply` não têm desfazer.",
+        );
+    }
+
+    #[test]
+    fn ajuda_do_repos_sync_json_diz_que_faz_fetch() {
+        let comando = subcomando(&["repos", "sync"]);
+        let ajuda = comando
+            .get_arguments()
+            .find(|arg| arg.get_id() == "json")
+            .and_then(|arg| arg.get_help())
+            .map(ToString::to_string)
+            .unwrap_or_default();
+        assert_eq!(
+            ajuda.trim_end_matches('.'),
+            "Faz o `fetch` e mostra o plano em JSON; não avança nenhum repositório nem grava no histórico"
+        );
+    }
+
+    #[test]
+    fn ajuda_do_health_cita_pacnew() {
+        confere_ajuda(
+            &["health"],
+            "Saúde da máquina (somente leitura, sem rede): serviços systemd falhos, reinicialização pendente do kernel, pacotes órfãos e arquivos `.pacnew`/`.pacsave`. Só relata e não corrige nada: o código de saída diz se o nodus funcionou, não se a máquina está saudável.",
+        );
+    }
+
+    #[test]
+    fn ajuda_do_snapshot_cita_os_dotfiles() {
+        confere_ajuda(
+            &["snapshot"],
+            "Grava um snapshot desta máquina (SO, capacidades, pacotes instalados de propósito, apps Flatpak e o estado dos dotfiles da lista, nunca o conteúdo) em `<dotfiles_dir>/.nodus/snapshots/<rótulo>.json`, para versionar no seu repositório e comparar máquinas. Sem segredos, hora ou versões. O nodus não roda git: o commit é seu. Regravar substitui o arquivo do mesmo rótulo.",
+        );
+    }
+
+    #[test]
+    fn ajuda_do_repos_cita_o_workspace_gravado() {
+        confere_ajuda(
+            &["repos"],
+            "Lista os repositórios Git filhos diretos de uma pasta e o estado de cada um (somente leitura). Sem pasta: a de workspace (NODUS_WORKSPACE, a gravada com `workspace set` ou a detectada; ver `workspace`). `sync` avança os repositórios que só estão atrás do upstream (`merge --ff-only`, com plano e confirmação).",
+        );
+    }
+
     #[test]
     fn flag_desconhecida_e_erro_de_uso() {
         let erro = Cli::try_parse_from(["nodus", "--xyz"]).unwrap_err();
