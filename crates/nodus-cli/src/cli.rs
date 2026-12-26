@@ -28,7 +28,7 @@ pub enum Command {
         action: Option<UpdatesAction>,
     },
     /// Saúde da máquina (somente leitura, sem rede): serviços systemd falhos, reinicialização
-    /// pendente do kernel, pacotes órfãos e arquivos `.pacnew`/`.pacsave`. Só relata e não corrige
+    /// pendente do kernel, pacotes órfãos e arquivos `.pacnew`. Só relata e não corrige
     /// nada: o código de saída diz se o nodus funcionou, não se a máquina está saudável.
     Health {
         /// Emite JSON em vez de texto.
