@@ -140,9 +140,6 @@ pub fn undo_dotfile(
     let plan = make_plan(request, kind, path, Path::new(dir_text))?;
 
     write!(output, "{}", render_plan(&plan)).context("escrevendo o plano")?;
-    if !request.interactive {
-        bail!("sem terminal interativo não há como confirmar; nada foi alterado");
-    }
     let command = [
         "nodusctl".to_string(),
         "history".to_string(),
@@ -163,6 +160,9 @@ pub fn undo_dotfile(
         by_hand,
         "Nada foi alterado.",
     )?;
+    if !request.interactive {
+        bail!("sem terminal interativo não há como confirmar; nada foi alterado");
+    }
     if !crate::apply::confirm(input, output).context("lendo a resposta")? {
         writeln!(output, "Nada foi alterado.").context("escrevendo a saída")?;
         return Ok(Outcome::Declined);
