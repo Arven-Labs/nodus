@@ -116,9 +116,10 @@ fn render_plan(items: &[SyncItem]) -> String {
 
 /// Plano, confirmação, avanço e histórico. Cada repositório é lido e classificado (com `fetch`); só
 /// os classificados como `avança` recebem o `merge --ff-only`, depois de **um** `[s/N]` para o plano
-/// todo. A falha de um avanço interrompe os seguintes e diz o que já avançou. O histórico ganha uma
-/// linha v5 por repositório que avançou, gravada logo depois do avanço e antes de imprimir; quando o
-/// commit novo não pode ser lido, o avanço fica sem linha e o erro diz isso.
+/// todo. A falha de um avanço, do histórico ou da saída interrompe os seguintes e diz o que já
+/// avançou. O histórico ganha uma linha v5 por repositório que avançou, gravada logo depois do
+/// avanço e antes de imprimir; quando o commit novo não pode ser lido, o avanço fica sem linha e o
+/// erro diz isso.
 pub fn run(
     req: &Request<'_>,
     runner: &dyn CommandRunner,
@@ -181,11 +182,7 @@ pub fn run(
         let done = match fast_forward(runner, item) {
             Ok(done) => done,
             Err(erro) => {
-                let already = if advanced.is_empty() {
-                    "Nenhum repositório avançou antes.".to_string()
-                } else {
-                    format!("Já avançaram: {}.", advanced.join(", "))
-                };
+                let already = already_advanced(&advanced);
                 match erro {
                     FastForwardError::Merge(erro) => {
                         bail!("o avanço de {} falhou: {erro}. {already}", item.name)
@@ -224,13 +221,35 @@ pub fn run(
         let recorded = crate::history::append(req.history_path, &entry);
         let printed = writeln!(output, "  {}: {before} -> {}", item.name, done.after);
         recorded.with_context(|| {
-            format!("{} avançou, mas não consegui gravar o histórico", item.name)
+            format!(
+                "{} avançou, mas não consegui gravar o histórico. {}",
+                item.name,
+                already_advanced(&advanced)
+            )
         })?;
-        printed?;
         advanced.push(&item.name);
+        printed.map_err(|erro| output_failed(&erro, &advanced))?;
     }
-    writeln!(output, "Avançaram {} repositório(s).", advanced.len())?;
+    writeln!(output, "Avançaram {} repositório(s).", advanced.len())
+        .map_err(|erro| output_failed(&erro, &advanced))?;
     Ok(Outcome::Advanced(advanced.len()))
+}
+
+/// O que já mudou antes do repositório em que o `sync` parou.
+fn already_advanced(advanced: &[&str]) -> String {
+    if advanced.is_empty() {
+        "Nenhum repositório avançou antes.".to_string()
+    } else {
+        format!("Já avançaram: {}.", advanced.join(", "))
+    }
+}
+
+/// Saída que falha depois de um avanço: o erro vai para o stderr e diz o que mudou.
+fn output_failed(erro: &std::io::Error, advanced: &[&str]) -> anyhow::Error {
+    anyhow::anyhow!(
+        "a saída falhou ({erro}). Já avançaram e estão no histórico: {}.",
+        advanced.join(", ")
+    )
 }
 
 /// Cita para o shell só se precisar (o comando é para o dono colar; o nodus não o executa).
