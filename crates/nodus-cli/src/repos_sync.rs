@@ -117,7 +117,8 @@ fn render_plan(items: &[SyncItem]) -> String {
 /// Plano, confirmação, avanço e histórico. Cada repositório é lido e classificado (com `fetch`); só
 /// os classificados como `avança` recebem o `merge --ff-only`, depois de **um** `[s/N]` para o plano
 /// todo. A falha de um avanço interrompe os seguintes e diz o que já avançou. O histórico ganha uma
-/// linha v5 por repositório que avançou, gravada logo depois do avanço.
+/// linha v5 por repositório que avançou, gravada logo depois do avanço e antes de imprimir; quando o
+/// commit novo não pode ser lido, o avanço fica sem linha e o erro diz isso.
 pub fn run(
     req: &Request<'_>,
     runner: &dyn CommandRunner,
@@ -197,7 +198,8 @@ pub fn run(
                             .unwrap_or_default();
                         bail!(
                             "o merge de {} concluiu, mas não consegui ler o commit novo; o \
-                             histórico não foi gravado.{before} {erro}. {already}",
+                             histórico de {} não foi gravado.{before} {erro}. {already}",
+                            item.name,
                             item.name
                         )
                     }
@@ -210,7 +212,6 @@ pub fn run(
                 item.name, done.after
             )
         })?;
-        writeln!(output, "  {}: {before} -> {}", item.name, done.after)?;
         let entry = entry_from_sync(
             &item.path,
             before,
@@ -221,6 +222,8 @@ pub fn run(
         crate::history::append(req.history_path, &entry).with_context(|| {
             format!("{} avançou, mas não consegui gravar o histórico", item.name)
         })?;
+        // Só depois do histórico: a saída pode falhar (`| head`) e o repositório já avançou.
+        writeln!(output, "  {}: {before} -> {}", item.name, done.after)?;
         advanced.push(&item.name);
     }
     writeln!(output, "Avançaram {} repositório(s).", advanced.len())?;

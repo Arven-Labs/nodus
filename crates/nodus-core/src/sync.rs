@@ -181,7 +181,8 @@ fn is_clean(runner: &dyn CommandRunner, repo: &str) -> Result<bool, String> {
     Ok(saida.trim().is_empty())
 }
 
-/// Em que passo o avanço parou. A mensagem é para o usuário, sem o nome do programa auxiliar.
+/// Em que passo o avanço parou. A mensagem é para o usuário (ver `git_error`: só a falha com código
+/// ou sinal troca o nome do programa auxiliar por "git").
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum FastForwardError {
     /// Recusado antes do `merge`, ou o `merge` falhou.
