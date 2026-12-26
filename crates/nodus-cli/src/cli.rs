@@ -394,7 +394,7 @@ mod tests {
     fn ajuda_do_history_undo_cita_flatpak_e_dotfiles() {
         confere_ajuda(
             &["history", "undo"],
-            "Desfaz a entrada `n`, depois de mostrar o plano e pedir confirmação. Pacman: simula e roda `sudo pacman -Rs` no que ela instalou e segue instalado de propósito. Flatpak: `flatpak uninstall --user`. `dotfiles adopt`: devolve o arquivo ao HOME. `dotfiles link`: remove o symlink. `repos sync` e `updates apply` não têm desfazer.",
+            "Desfaz a entrada `n`, depois de mostrar o plano e pedir confirmação. Pacman: simula e roda `sudo pacman -Rs` no que ela instalou e segue instalado de propósito. Flatpak: `flatpak uninstall --user`. `dotfiles adopt`: devolve o arquivo ao HOME. `dotfiles link`: remove o symlink. Reversões, `repos sync` e `updates apply` não têm desfazer.",
         );
     }
 
