@@ -786,11 +786,15 @@ mod tests {
             now_unix: 1_700_000_000,
         };
         let mut input = RespondeEEstraga::novo("s\n", &h);
-        let resultado = run(&req, &falso, &mut input, &mut Vec::new());
+        let mut output = Vec::new();
+        let resultado = run(&req, &falso, &mut input, &mut output);
         let erro = format!("{:#}", resultado.unwrap_err());
         assert!(erro.contains("avançou"), "{erro}");
         assert!(erro.contains("histórico"), "{erro}");
         assert_eq!(falso.merges(), ["/ws/alfa"]);
+        // Sem histórico, a tela é o único lugar onde ficam os dois commits.
+        let saida = String::from_utf8(output).unwrap();
+        assert!(saida.contains("alfa: 1a2b3c4 -> def5678"), "{saida}");
     }
 
     // --- --json ---
