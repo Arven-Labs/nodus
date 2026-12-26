@@ -2,7 +2,11 @@
 
 Plataforma open source e extensível para conhecer, configurar, padronizar, monitorar e administrar computadores, servidores, VPS, ambientes de desenvolvimento e aplicações em um único lugar. Local-first, self-hostable e independente de fabricante.
 
-**Status:** em desenvolvimento; primeira versão `v0.1.0` (tag assinada, só código-fonte). Há uma CLI em Rust (`nodus`) para Arch Linux, sem GUI, com estes comandos:
+**Status:** em desenvolvimento; primeira versão `v0.1.0` (tag assinada, só código-fonte). Só Arch Linux. Há uma CLI em Rust (`nodusctl`) e, na `main`, uma interface gráfica ([`desktop/`](desktop/README.md)).
+
+## Comandos
+
+### Na versão `v0.1.0`
 
 - `nodusctl inventory`: sistema, hardware e pacotes (pacman e Flatpak), com `--json`.
 - `nodusctl updates`: atualizações pendentes (pacman e Flatpak).
@@ -12,7 +16,20 @@ Plataforma open source e extensível para conhecer, configurar, padronizar, moni
 - `nodusctl preset adopt <arquivo>`: pergunta item a item (`s`/`N`/`i`/`q`, só em terminal) se o que está fora do preset entra nele e acrescenta o que você adotar, sem mexer no resto do arquivo (comentários e formatação ficam); `i` ignora o item para sempre (fica em `~/.config/nodus/config.toml`); não instala nada.
 - `nodusctl preset ignored` e `nodusctl preset unignore <nome>...`: lista o que você mandou ignorar e desfaz.
 - `nodusctl preset init | plan | apply`: descrever os pacotes desejados em TOML, ver o que falta e instalar o que falta, com uma confirmação por passo: pacotes do pacman (`sudo pacman -S`) e depois apps Flatpak (`flatpak install --user`, remote `flathub`).
-- `nodusctl history` e `nodusctl history undo <n>`: listar as execuções do `apply` (o que foi pedido, não as dependências que vieram junto) e desfazer uma instalação, com simulação e confirmação.
+- `nodusctl dotfiles`: estado dos dotfiles de uma lista curada, só leitura. `nodusctl dotfiles adopt <caminho>` copia um arquivo do `$HOME` para a pasta-fonte (`dotfiles_dir` no `config.toml`) e deixa um symlink no lugar; `nodusctl dotfiles link <caminho>` cria o symlink de um arquivo que já está lá (máquina nova). Os dois mostram o plano, pedem confirmação e nunca sobrescrevem.
+- `nodusctl history` e `nodusctl history undo <n>`: listar o que o nodus executou (no `apply`, o que foi pedido, não as dependências que vieram junto) e desfazer uma instalação do pacman, uma adoção ou uma ligação de dotfile, com confirmação.
+
+### Só na `main`, ainda sem versão assinada
+
+- `nodusctl updates apply`: atualiza o sistema (`sudo pacman -Syu` e `flatpak update`), com plano e uma confirmação por passo. Fica no histórico e não se desfaz pelo nodus.
+- `nodusctl health`: serviços systemd falhos, reinicialização pendente, pacotes órfãos e arquivos `.pacnew`/`.pacsave`. Só relata, não corrige.
+- `nodusctl snapshot [--name <rótulo>]`: grava o que a máquina tem em `<dotfiles_dir>/.nodus/snapshots/<rótulo>.json`, para você versionar (o nodus não faz o commit).
+- `nodusctl compare <a> <b>` ou `nodusctl compare --all`: o que só existe em cada máquina, a partir dos snapshots.
+- `nodusctl preset status <arquivo> [rótulo...]`: por máquina, o que do preset falta e o que sobra.
+- Exceções por máquina no preset (`[machines.<rótulo>]`), com `--machine <rótulo>` em `preset plan`, `apply`, `suggest` e `adopt`; e `preset apply --skip-flatpak`.
+- `nodusctl dotfiles link --all` (liga em lote) e `nodusctl dotfiles dir set <pasta>` (grava a pasta-fonte).
+- `nodusctl repos sync [pasta] [--only NOME]`: faz `fetch` e, depois de um plano e uma confirmação, avança com `git merge --ff-only` os repositórios que só estão atrás. Não tem desfazer.
+- `nodusctl history undo <n>` também desfaz uma instalação de Flatpak.
 
 A distribuição é só por código-fonte, com tag assinada (ver "Instalar" e "Verificar uma versão" abaixo e o [ADR 0010](project/adr/0010-distribuicao-e-integridade.md)); não há binário, pacote no AUR nem crates.io. A [spec inicial](project/SPEC.md) ainda usa o nome provisório "Universal". Escopo e fases em [`project/OVERVIEW.md`](project/OVERVIEW.md) e [`project/MVP.md`](project/MVP.md).
 
@@ -30,6 +47,8 @@ Só Arch Linux, a partir do código-fonte (precisa de Rust). Verifique a tag ant
 cargo install --locked --git https://github.com/Arven-Labs/nodus --tag v0.1.0 nodus-cli
 nodusctl --version   # nodusctl 0.1.0
 ```
+
+Isso instala só os comandos da seção "Na versão `v0.1.0`". A `main` também se identifica como `0.1.0`, então o `--version` não distingue as duas; o que o binário instalado tem aparece no `--help` de cada comando (`nodusctl --help`, `nodusctl repos --help`).
 
 O binário se chama `nodusctl` (ADR 0013). `--locked` compila exatamente as dependências que passaram no CI e no `cargo-deny`. O `cargo install` **não** verifica a assinatura da tag: a verificação é o passo da seção seguinte. Medido em 2026-11-17 num container Arch limpo (`project/spikes/tag-limpa/verificar.sh`).
 
