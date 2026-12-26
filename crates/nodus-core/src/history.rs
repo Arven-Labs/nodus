@@ -283,7 +283,7 @@ pub fn entry_from_sync(
 /// Máximo de nomes que uma entrada v6 guarda em `requested`. Um `-Syu` completo lista centenas de
 /// pacotes (1 a 20 KB por entrada, contra ~200 bytes das outras ações) e o histórico para de abrir
 /// acima de 8 MiB; o texto da CLI diz quantos ficaram de fora.
-pub const MAX_UPDATE_NAMES: usize = 50;
+pub const MAX_UPDATE_NAMES: usize = 100;
 
 /// Dos nomes do plano de um passo de `updates apply`, os que a v6 pode guardar: os que a leitura
 /// estrita aceitaria para o `manager` (uma linha recusada deixaria o histórico inteiro ilegível), na
