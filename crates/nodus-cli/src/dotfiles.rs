@@ -65,10 +65,11 @@ pub fn check_source_dir_inside(home: &Path, dir: &Path) -> Result<()> {
 const CONTAINS_HINT: &str = "Aponte `dotfiles_dir` para uma pasta que não o contenha (quem \
                              espelha o HOME inteiro precisa tirar o segredo da pasta-fonte)";
 
-/// Resolve uma pasta de segredo mesmo quando o destino ainda não existe (P-29): segue symlinks
-/// componente a componente, como o kernel faria, e devolve o caminho onde ela cairia. `None`
-/// quando um componente existente não é pasta (o segredo não pode existir ali, como `~/.config`
-/// arquivo comum). Erro de resolução (permissão, loop de symlink) sobe, fail closed.
+/// Resolve um caminho mesmo quando o destino ainda não existe (P-29): segue symlinks componente a
+/// componente, como o kernel faria, e devolve o caminho onde ele cairia. Usado nas pastas de segredo
+/// e em `check_not_history`. `None` quando um componente existente não é pasta (nada pode existir
+/// ali, como sob um `~/.config` arquivo comum) ou o caminho termina em `..` sem existir. Erro de
+/// resolução (permissão, loop de symlink) sobe.
 fn resolve_secret_dir(path: &Path) -> Result<Option<PathBuf>> {
     match std::fs::canonicalize(path) {
         Ok(real) => return Ok(Some(real)),
@@ -124,10 +125,21 @@ fn resolve_secret_dir(path: &Path) -> Result<Option<PathBuf>> {
 /// Recusa `adopt`/`link` sobre o arquivo de histórico (P-26): adotado, ele viraria um symlink, que
 /// o `history` não segue; ligado, a checagem anterior à pergunta o cria no lugar do link. Compara os
 /// dois caminhos resolvidos, porque o `home` dos dotfiles é o real e o do histórico vem do texto cru
-/// de `HOME` ou `XDG_STATE_HOME`. Não vê hardlink nem bind mount.
+/// de `HOME` ou `XDG_STATE_HOME`.
+///
+/// Histórico que não resolve (permissão, laço de symlink) passa aqui: quem recusa é o
+/// `history::check_before`, com o erro do histórico. Um erro aqui viraria "pulado" no `link --all`.
+///
+/// Não vê hardlink, bind mount, nome que só difere em maiúsculas num sistema de arquivos que as
+/// ignora, `..` depois de pasta ausente no `XDG_STATE_HOME`, pasta acima do histórico (um arquivo
+/// com o nome dela), nem pasta-fonte cujo arquivo de origem é o histórico. Só protege o histórico do
+/// ambiente atual.
 pub(crate) fn check_not_history(home: &Path, path: &str, history_path: &Path) -> Result<()> {
     let target = resolve_secret_dir(&home.join(path))?;
-    if target.is_some() && target == resolve_secret_dir(history_path)? {
+    let Ok(history) = resolve_secret_dir(history_path) else {
+        return Ok(());
+    };
+    if target.is_some() && target == history {
         bail!("o nodus grava o próprio histórico neste arquivo, então não o adota nem liga");
     }
     Ok(())
