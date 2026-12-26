@@ -5,7 +5,7 @@
 //! depois da confirmação. A conferência do histórico, antes da pergunta, cria a pasta dele (no
 //! layout padrão, dentro de `~/.local/state`) e um arquivo vazio, mesmo que a resposta seja não.
 
-use crate::dotfiles::observe;
+use crate::dotfiles::{check_not_history, observe};
 use crate::dotfiles_adopt::{check_parents, ensure_dirs};
 use anyhow::{Context, Result, bail};
 use nodus_core::dotfiles::{LinkPlan, Observed, plan_link, validate_path};
@@ -93,7 +93,7 @@ struct Prepared {
 
 /// Fase só de leitura: valida o caminho, as pastas e o estado da fonte e do destino. Tudo o que
 /// pode ser recusado é recusado aqui.
-fn prepare(home: &Path, dir: &Path, path: &str) -> Result<Prepared> {
+fn prepare(home: &Path, dir: &Path, path: &str, history_path: &Path) -> Result<Prepared> {
     let context = || format!("dotfile {path:?}");
     validate_path(path).with_context(context)?;
     check_parents(dir, path).with_context(context)?;
@@ -101,6 +101,7 @@ fn prepare(home: &Path, dir: &Path, path: &str) -> Result<Prepared> {
     let source = observe(dir, path)?;
     let dest = observe(home, path)?;
     let plan = plan_link(home, dir, path, &source, &dest).with_context(context)?;
+    check_not_history(home, path, history_path).with_context(context)?;
     Ok(Prepared {
         plan,
         missing_dirs,
@@ -159,7 +160,12 @@ pub fn link(
     input: &mut impl BufRead,
     output: &mut impl Write,
 ) -> Result<Outcome> {
-    let prepared = prepare(request.home, request.dir, request.path)?;
+    let prepared = prepare(
+        request.home,
+        request.dir,
+        request.path,
+        request.history_path,
+    )?;
     let dir_text = dir_as_text(request.dir)?;
 
     write!(
@@ -264,7 +270,7 @@ pub fn link_all(
     let mut ready = Vec::new();
     let mut skipped = Vec::new();
     for path in request.paths {
-        match prepare(request.home, request.dir, path) {
+        match prepare(request.home, request.dir, path, request.history_path) {
             Ok(prepared) => ready.push(prepared),
             Err(erro) => skipped.push((path.clone(), format!("{erro:#}"))),
         }

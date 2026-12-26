@@ -121,6 +121,18 @@ fn resolve_secret_dir(path: &Path) -> Result<Option<PathBuf>> {
     }
 }
 
+/// Recusa `adopt`/`link` sobre o arquivo de histórico (P-26): adotado, ele viraria um symlink, que
+/// o `history` não segue; ligado, a checagem anterior à pergunta o cria no lugar do link. Compara os
+/// dois caminhos resolvidos, porque o `home` dos dotfiles é o real e o do histórico vem do texto cru
+/// de `HOME` ou `XDG_STATE_HOME`. Não vê hardlink nem bind mount.
+pub(crate) fn check_not_history(home: &Path, path: &str, history_path: &Path) -> Result<()> {
+    let target = resolve_secret_dir(&home.join(path))?;
+    if target.is_some() && target == resolve_secret_dir(history_path)? {
+        bail!("o nodus grava o próprio histórico neste arquivo, então não o adota nem liga");
+    }
+    Ok(())
+}
+
 fn check_secret_dirs(home: &Path, dir: &Path, also_contains: bool) -> Result<()> {
     for denied in denied_dirs(home) {
         // `dir == denied` é "dentro" (o `validate_dir` recusa, ou o `link --all` pula o item), não
