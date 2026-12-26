@@ -1,7 +1,7 @@
 //! `nodusctl repos sync` (ADR 0034): fetch, plano por repositório, uma confirmação e `merge
 //! --ff-only` só nos que só estão atrás do upstream. A decisão de cada repositório (o gate de filtro,
 //! a árvore suja, o divergido) está em `nodus_core::sync`; aqui ficam o plano na tela, a pergunta, a
-//! execução em ordem e o histórico (uma linha v5 por repositório que avançou).
+//! execução em ordem e o histórico (uma linha v5 por repositório cujo commit novo foi lido).
 
 use crate::discovery::RepoDir;
 use anyhow::{Context, Result, bail};
@@ -219,11 +219,14 @@ pub fn run(
             &merge_command(&item.path),
             req.now_unix,
         );
-        crate::history::append(req.history_path, &entry).with_context(|| {
+        // As duas coisas são tentadas antes de propagar erro, porque o repositório já avançou: a
+        // saída pode falhar (`| head`) e o histórico também, e cada um guarda os commits.
+        let recorded = crate::history::append(req.history_path, &entry);
+        let printed = writeln!(output, "  {}: {before} -> {}", item.name, done.after);
+        recorded.with_context(|| {
             format!("{} avançou, mas não consegui gravar o histórico", item.name)
         })?;
-        // Só depois do histórico: a saída pode falhar (`| head`) e o repositório já avançou.
-        writeln!(output, "  {}: {before} -> {}", item.name, done.after)?;
+        printed?;
         advanced.push(&item.name);
     }
     writeln!(output, "Avançaram {} repositório(s).", advanced.len())?;
