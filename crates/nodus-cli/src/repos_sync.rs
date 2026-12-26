@@ -188,7 +188,7 @@ pub fn run(
                 };
                 match erro {
                     FastForwardError::Merge(erro) => {
-                        bail!("o avanço de {} falhou: {erro}. {already}", item.name)
+                        bail!("o merge de {} concluiu: {erro}. {already}", item.name)
                     }
                     FastForwardError::AfterUnknown(erro) => {
                         let before = item
