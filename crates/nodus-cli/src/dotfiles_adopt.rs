@@ -69,6 +69,14 @@ pub fn adopt(
     if !request.interactive {
         bail!("sem terminal interativo não há como confirmar; nada foi alterado");
     }
+    let command = ["nodusctl", "dotfiles", "adopt", "--", request.path].map(String::from);
+    let entry = entry_from_adopt(request.path, dir_text, &command, request.now_unix);
+    crate::history::check_before(
+        request.history_path,
+        "dotfiles adopt",
+        std::slice::from_ref(&entry),
+        "Nada foi alterado.",
+    )?;
     if !crate::apply::confirm(input, output).context("lendo a resposta")? {
         writeln!(output, "Nada foi alterado.").context("escrevendo a saída")?;
         return Ok(Outcome::Declined);
@@ -77,8 +85,6 @@ pub fn adopt(
     adopt_file(request.home, &plan, |_| {}, || {})?;
 
     // A troca já aconteceu; se o histórico falhar, o erro diz isso, para o dono não repetir.
-    let command = ["nodusctl", "dotfiles", "adopt", "--", request.path].map(String::from);
-    let entry = entry_from_adopt(request.path, dir_text, &command, request.now_unix);
     crate::history::append(request.history_path, &entry).context(
         "a adoção foi feita (o original agora é um symlink), mas não consegui gravar o histórico",
     )?;

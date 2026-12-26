@@ -143,6 +143,19 @@ pub fn undo_dotfile(
     if !request.interactive {
         bail!("sem terminal interativo não há como confirmar; nada foi alterado");
     }
+    let command = [
+        "nodusctl".to_string(),
+        "history".to_string(),
+        "undo".to_string(),
+        request.n.to_string(),
+    ];
+    let record = entry_for_dotfile_undo(request.n, path, dir_text, &command, request.now_unix);
+    crate::history::check_before(
+        request.history_path,
+        "history undo",
+        std::slice::from_ref(&record),
+        "Nada foi alterado.",
+    )?;
     if !crate::apply::confirm(input, output).context("lendo a resposta")? {
         writeln!(output, "Nada foi alterado.").context("escrevendo a saída")?;
         return Ok(Outcome::Declined);
@@ -168,13 +181,6 @@ pub fn undo_dotfile(
     done?;
 
     // A reversão já aconteceu; se o histórico falhar, o erro diz isso, para o dono não repetir.
-    let command = [
-        "nodusctl".to_string(),
-        "history".to_string(),
-        "undo".to_string(),
-        request.n.to_string(),
-    ];
-    let record = entry_for_dotfile_undo(request.n, path, dir_text, &command, request.now_unix);
     crate::history::append(request.history_path, &record)
         .context("a reversão foi feita (o HOME já mudou), mas não consegui gravar o histórico")?;
     writeln!(output, "{summary}").context("escrevendo a saída")?;

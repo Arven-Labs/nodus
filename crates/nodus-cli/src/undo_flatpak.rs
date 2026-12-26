@@ -63,6 +63,20 @@ pub fn undo(
             "`history undo` precisa de terminal interativo para confirmar (não há modo automático)"
         );
     }
+    let longest = entry_for_flatpak_undo(
+        req.n,
+        &candidates.remove,
+        &[],
+        &command,
+        crate::history::longest_result(),
+        req.now_unix,
+    );
+    crate::history::check_before(
+        history_path,
+        "history undo",
+        &[longest],
+        "Nada foi executado.",
+    )?;
     if !confirm(input, output)? {
         writeln!(output, "Nada foi executado.")?;
         return Ok(Outcome::Declined);

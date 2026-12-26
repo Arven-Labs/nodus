@@ -8,7 +8,7 @@ use crate::dotfiles::observe;
 use crate::dotfiles_adopt::{check_parents, ensure_dirs};
 use anyhow::{Context, Result, bail};
 use nodus_core::dotfiles::{LinkPlan, Observed, plan_link, validate_path};
-use nodus_core::history::entry_from_link;
+use nodus_core::history::{HistoryEntry, entry_from_link};
 use std::fs;
 use std::io::{BufRead, ErrorKind, Write};
 use std::os::unix::fs::symlink;
@@ -133,12 +133,17 @@ fn execute(
         }
     }
 
-    let command = ["nodusctl", "dotfiles", "link", "--", plan.path.as_str()].map(String::from);
-    let entry = entry_from_link(&plan.path, dir_text, &command, now_unix);
+    let entry = link_entry(&plan.path, dir_text, now_unix);
     crate::history::append(history_path, &entry).context(
         "a ligação foi feita (o symlink foi criado), mas não consegui gravar o histórico",
     )?;
     Ok(())
+}
+
+/// A linha que uma ligação grava, usada para conferir o espaço antes e para gravar depois.
+fn link_entry(path: &str, dir_text: &str, now_unix: u64) -> HistoryEntry {
+    let command = ["nodusctl", "dotfiles", "link", "--", path].map(String::from);
+    entry_from_link(path, dir_text, &command, now_unix)
 }
 
 fn dir_as_text(dir: &Path) -> Result<&str> {
@@ -165,6 +170,12 @@ pub fn link(
     if !request.interactive {
         bail!("sem terminal interativo não há como confirmar; nada foi alterado");
     }
+    crate::history::check_before(
+        request.history_path,
+        "dotfiles link",
+        &[link_entry(&prepared.plan.path, dir_text, request.now_unix)],
+        "Nada foi alterado.",
+    )?;
     if !crate::apply::confirm(input, output).context("lendo a resposta")? {
         writeln!(output, "Nada foi alterado.").context("escrevendo a saída")?;
         return Ok(Outcome::Declined);
@@ -266,6 +277,16 @@ pub fn link_all(
     if !request.interactive {
         bail!("sem terminal interativo não há como confirmar; nada foi alterado");
     }
+    let expected: Vec<_> = ready
+        .iter()
+        .map(|item| link_entry(&item.plan.path, dir_text, request.now_unix))
+        .collect();
+    crate::history::check_before(
+        request.history_path,
+        "dotfiles link --all",
+        &expected,
+        "Nada foi alterado.",
+    )?;
     if !crate::apply::confirm(input, output).context("lendo a resposta")? {
         writeln!(output, "Nada foi alterado.").context("escrevendo a saída")?;
         return Ok(BatchOutcome::Declined);

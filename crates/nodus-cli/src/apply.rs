@@ -104,7 +104,9 @@ pub struct Applied {
 /// `apply` mais o registro no histórico: uma entrada por passo executado. Grava quando o comando
 /// chegou a rodar, mesmo que tenha falhado (é quando o registro mais importa); não grava em recusa,
 /// plano vazio, remote ausente nem sem terminal, porque nada mudou. `now_unix` é o momento em que o
-/// apply começou (antes da confirmação). Se não der para gravar, o erro diz o que já aconteceu.
+/// apply começou (antes da confirmação). Com terminal e algo a instalar, o histórico é conferido
+/// antes da primeira pergunta, com espaço para todos os passos; se mesmo assim não der para gravar
+/// depois, o erro diz o que já aconteceu.
 #[allow(clippy::too_many_arguments)]
 pub fn apply_with_history(
     plan: &Plan,
@@ -117,6 +119,25 @@ pub fn apply_with_history(
     history_path: &Path,
     now_unix: u64,
 ) -> Result<Applied> {
+    // Uma entrada por passo, como se nada tivesse sido instalado: a linha mais longa que cabe gravar.
+    let mut expected = Vec::new();
+    if let Some(command) = pacman_install_command(plan) {
+        let result = crate::history::longest_result();
+        expected.push(entry_from(plan, plan, &command, result, now_unix));
+    }
+    if let Some(command) = flatpak_install_command(plan) {
+        let result = crate::history::longest_result();
+        expected.push(entry_from_flatpak(plan, plan, &command, result, now_unix));
+    }
+    if interactive && !expected.is_empty() {
+        crate::history::check_before(
+            history_path,
+            "preset apply",
+            &expected,
+            "Nada foi executado.",
+        )?;
+    }
+
     let mut executed = Vec::new();
     let mut last_after = None;
     let outcome = apply(

@@ -149,6 +149,26 @@ pub fn run(
             "`repos sync` precisa de terminal interativo para confirmar (não há modo automático)"
         );
     }
+    // Os commits só se conhecem depois do avanço: reserva o tamanho de um SHA-256 inteiro.
+    let longest_commit = "0".repeat(64);
+    let expected: Vec<_> = to_advance
+        .iter()
+        .map(|item| {
+            entry_from_sync(
+                &item.path,
+                &longest_commit,
+                &longest_commit,
+                &merge_command(&item.path),
+                req.now_unix,
+            )
+        })
+        .collect();
+    crate::history::check_before(
+        req.history_path,
+        "repos sync",
+        &expected,
+        "Nenhum repositório avançou.",
+    )?;
     if !crate::apply::confirm(input, output)? {
         writeln!(output, "Nada foi executado.")?;
         return Ok(Outcome::Declined);

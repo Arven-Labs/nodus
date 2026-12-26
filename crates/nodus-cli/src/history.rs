@@ -3,7 +3,7 @@
 //! (SECURITY.md T5): diretório 0700, arquivo 0600, sem symlink, leitura estrita.
 
 use anyhow::{Context, Result, bail};
-use nodus_core::history::{HistoryEntry, parse_line, to_line};
+use nodus_core::history::{ExecResult, HistoryEntry, parse_line, to_line};
 use std::fs::{DirBuilder, File, OpenOptions};
 use std::io::{Read, Write};
 use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt};
@@ -95,6 +95,37 @@ pub fn check_writable(path: &Path, bytes: u64) -> Result<()> {
         return Err(erro_de_limite(path));
     }
     Ok(())
+}
+
+/// O resultado que faz a linha de uma entrada ficar mais longa: falha com o código de saída de mais
+/// dígitos. Serve para reservar espaço antes de saber como o comando vai terminar.
+pub(crate) fn longest_result() -> ExecResult {
+    ExecResult::Failed {
+        code: Some(i32::MIN),
+    }
+}
+
+/// Confere, antes de um comando que mexe no sistema ou no HOME, que o histórico pode receber
+/// `expected`: as entradas que o comando pode gravar, cada uma no seu maior tamanho. `command` é o
+/// subcomando do `nodusctl` e `outcome` diz à pessoa o que não aconteceu.
+///
+/// Não é trava nem transação: disco cheio, o arquivo trocado durante o comando e outro processo
+/// acrescentando no meio continuam falhando só no `append`.
+pub(crate) fn check_before(
+    path: &Path,
+    command: &str,
+    expected: &[HistoryEntry],
+    outcome: &str,
+) -> Result<()> {
+    let bytes = expected
+        .iter()
+        .map(|entry| to_line(entry).len() as u64 + 1)
+        .sum();
+    check_writable(path, bytes).map_err(|erro| {
+        anyhow::anyhow!(
+            "`{command}` registra o que faz no histórico e ele não pode ser gravado: {erro:#}. {outcome}"
+        )
+    })
 }
 
 /// O erro de teto do histórico, o mesmo em `check_writable` e `append`. A saída é mover o arquivo
