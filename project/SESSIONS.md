@@ -2,6 +2,14 @@
 
 Mais recente no topo.
 
+### 2026-12-26 — Sessão 139, `README.md` com os comandos de hoje
+
+- **Sessão individual**, tarefa recomendada na abertura e aprovada pelo dono. Manutenção: **não aproxima o produto da vez** (anchor).
+- **Mudança, só docs:** o `README.md` dizia binário `nodus` e "sem GUI", e não listava os comandos posteriores à tag. A lista foi separada em "na `v0.1.0`" (com `dotfiles`, que faltava) e "só na `main`".
+- **Conferido por leitura:** `cli.rs` na `main` e na tag (`git show v0.1.0:...`); a tag não tem `desktop/` (`git ls-tree`) nem `uninstall` em `crates/` (`git grep`), por isso o desfazer de Flatpak está em "só na `main`".
+- **Não verificado:** nenhum comando foi executado; a instalação pela tag não foi refeita (medida em 2026-11-17).
+- **Achado, não corrigido:** textos defasados no `--help` e no `desktop/README.md` (P-30).
+
 ### 2026-12-26 — Sessão 138, P-26: `repos sync` diz o que já avançou quando o histórico ou a saída falham (#819)
 
 - **Sessão individual**, plano aprovado pelo dono; o comportamento e os dois textos foram escolhidos por ele. Manutenção: **não aproxima o produto da vez** (anchor).
