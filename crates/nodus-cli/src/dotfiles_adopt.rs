@@ -60,6 +60,8 @@ pub fn adopt(
         .unwrap_or(0);
     let plan = plan_adopt(request.home, request.dir, request.path, &observed, mode)
         .with_context(|| format!("dotfile {:?}", request.path))?;
+    crate::dotfiles::check_not_history(request.home, request.path, request.history_path)
+        .with_context(|| format!("dotfile {:?}", request.path))?;
     let dir_text = request
         .dir
         .to_str()
@@ -302,7 +304,8 @@ mod fluxo_tests {
     use super::*;
     use crate::testutil::{
         RespondeEEstraga, TmpDir, bytes_das_linhas, confere_recusa, historico_com_espaco,
-        historico_impossivel, linhas_depois_do_enchimento, recusa_pelo_teto,
+        historico_impossivel, linhas_depois_do_enchimento, recusa_do_proprio_historico,
+        recusa_pelo_teto,
     };
     use nodus_core::history::{Action, Manager};
 
@@ -362,6 +365,73 @@ mod fluxo_tests {
         assert!(!c.dir.join(".bashrc").exists());
         // O histórico pode ter sido criado vazio pela checagem (P-26).
         assert!(crate::history::read(&c.history).unwrap().is_empty());
+    }
+
+    // --- o próprio histórico não é adotável (P-26) ---
+
+    /// Grava uma linha válida no histórico, que fica dentro do HOME.
+    fn semeia_historico(path: &Path) -> Vec<u8> {
+        let comando = ["nodusctl", "dotfiles", "adopt", "--", ".profile"].map(String::from);
+        let entrada = entry_from_adopt(".profile", "/tmp/dot", &comando, 1_700_000_000);
+        crate::history::append(path, &entrada).unwrap();
+        fs::read(path).unwrap()
+    }
+
+    /// Pede a adoção de `alvo` (o histórico) e confere a recusa e que nada mudou.
+    fn recusa_adotar_o_historico(c: &Cenario, alvo: &str, antes: &[u8]) {
+        let (resultado, saida) = roda(c, alvo, true, "s\n");
+        let dito = match resultado {
+            Ok(outcome) => format!("{outcome:?}"),
+            Err(erro) => format!("{erro:#}"),
+        };
+        let meta = fs::symlink_metadata(c.home.join(alvo)).unwrap();
+        assert_eq!(
+            (dito, meta.file_type().is_file()),
+            (recusa_do_proprio_historico(alvo), true)
+        );
+        assert_eq!(fs::read(c.home.join(alvo)).unwrap(), antes);
+        assert!(!c.dir.join(alvo).exists());
+        assert!(!saida.contains("Executar?"), "{saida}");
+    }
+
+    #[test]
+    fn adotar_o_proprio_historico_e_recusado_e_ele_fica() {
+        let mut c = cenario();
+        c.history = c.home.join(".local/state/nodus/history.jsonl");
+        let antes = semeia_historico(&c.history);
+        recusa_adotar_o_historico(&c, ".local/state/nodus/history.jsonl", &antes);
+    }
+
+    #[test]
+    fn adotar_o_historico_de_um_xdg_state_home_dentro_do_home_e_recusado() {
+        let mut c = cenario();
+        c.history = c.home.join("estado/nodus/history.jsonl");
+        let antes = semeia_historico(&c.history);
+        recusa_adotar_o_historico(&c, "estado/nodus/history.jsonl", &antes);
+    }
+
+    #[test]
+    fn adotar_o_historico_alcancado_por_symlink_de_pasta_e_recusado() {
+        let mut c = cenario();
+        let atalho = c._tmp.path().join("atalho");
+        std::os::unix::fs::symlink(&c.home, &atalho).unwrap();
+        c.history = atalho.join(".local/state/nodus/history.jsonl");
+        let antes = semeia_historico(&c.history);
+        recusa_adotar_o_historico(&c, ".local/state/nodus/history.jsonl", &antes);
+    }
+
+    #[test]
+    fn vizinho_e_homonimo_do_historico_sao_adotados() {
+        for alvo in [".local/state/nodus/outro.jsonl", ".config/history.jsonl"] {
+            let mut c = cenario();
+            c.history = c.home.join(".local/state/nodus/history.jsonl");
+            semeia_historico(&c.history);
+            fs::create_dir_all(c.home.join(alvo).parent().unwrap()).unwrap();
+            fs::write(c.home.join(alvo), b"x\n").unwrap();
+            let (resultado, _) = roda(&c, alvo, true, "s\n");
+            assert_eq!(resultado.unwrap(), Outcome::Adopted, "{alvo}");
+            assert_eq!(crate::history::read(&c.history).unwrap().len(), 2, "{alvo}");
+        }
     }
 
     // --- o histórico é conferido antes da pergunta (P-26) ---
