@@ -3,7 +3,7 @@
 //! (SECURITY.md T5): diretório 0700, arquivo 0600, sem symlink, leitura estrita.
 
 use anyhow::{Context, Result, bail};
-use nodus_core::history::{HistoryEntry, parse_line, to_line};
+use nodus_core::history::{ExecResult, HistoryEntry, parse_line, to_line};
 use std::fs::{DirBuilder, File, OpenOptions};
 use std::io::{Read, Write};
 use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt};
@@ -97,13 +97,85 @@ pub fn check_writable(path: &Path, bytes: u64) -> Result<()> {
     Ok(())
 }
 
+/// O resultado que faz a linha de uma entrada ficar mais longa: falha com o código de saída de mais
+/// dígitos. Serve para reservar espaço antes de saber como o comando vai terminar.
+pub(crate) fn longest_result() -> ExecResult {
+    ExecResult::Failed {
+        code: Some(i32::MIN),
+    }
+}
+
+/// Confere, antes de um comando que mexe no sistema ou no HOME, que o histórico pode receber
+/// `expected`: as entradas que o comando pode gravar, cada uma no seu maior tamanho. `command` é o
+/// subcomando do `nodusctl` e `outcome` diz à pessoa o que não aconteceu.
+///
+/// Não é trava nem transação: disco cheio, o arquivo trocado durante o comando e outro processo
+/// acrescentando no meio continuam falhando só no `append`.
+pub(crate) fn check_before(
+    path: &Path,
+    command: &str,
+    expected: &[HistoryEntry],
+    outcome: &str,
+) -> Result<()> {
+    check(path, command, expected, None, outcome)
+}
+
+/// O `check_before` do `history undo`. No teto, mover o arquivo levaria junto a entrada que seria
+/// desfeita, então o erro manda desfazer à mão, do jeito que `by_hand` diz.
+pub(crate) fn check_before_undo(
+    path: &Path,
+    expected: &[HistoryEntry],
+    by_hand: &str,
+    outcome: &str,
+) -> Result<()> {
+    check(path, "history undo", expected, Some(by_hand), outcome)
+}
+
+fn check(
+    path: &Path,
+    command: &str,
+    expected: &[HistoryEntry],
+    by_hand: Option<&str>,
+    outcome: &str,
+) -> Result<()> {
+    let bytes = expected
+        .iter()
+        .map(|entry| to_line(entry).len() as u64 + 1)
+        .sum();
+    check_writable(path, bytes).map_err(|erro| {
+        let cause = match (erro.downcast_ref::<HistoryFull>(), by_hand) {
+            (Some(HistoryFull(file)), Some(by_hand)) => format!(
+                "o histórico {} passaria de 8 MiB. Mover o arquivo libera espaço, mas o `history undo` deixa de achar as entradas dele; para desfazer esta, {by_hand}",
+                file.display()
+            ),
+            _ => format!("{erro:#}"),
+        };
+        anyhow::anyhow!(
+            "`{command}` registra o que faz no histórico e ele não pode ser gravado: {cause}. {outcome}"
+        )
+    })
+}
+
 /// O erro de teto do histórico, o mesmo em `check_writable` e `append`. A saída é mover o arquivo
-/// à mão: o nodus não tem poda nem rotação do histórico.
+/// à mão (menos no `history undo`, ver `check_before_undo`): o nodus não tem poda nem rotação do
+/// histórico.
+#[derive(Debug)]
+struct HistoryFull(PathBuf);
+
+impl std::fmt::Display for HistoryFull {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "o histórico {} passaria de 8 MiB; mova o arquivo para outro lugar e tente de novo",
+            self.0.display()
+        )
+    }
+}
+
+impl std::error::Error for HistoryFull {}
+
 fn erro_de_limite(path: &Path) -> anyhow::Error {
-    anyhow::anyhow!(
-        "o histórico {} passaria de 8 MiB; mova o arquivo para outro lugar e tente de novo",
-        path.display()
-    )
+    HistoryFull(path.to_path_buf()).into()
 }
 
 /// Acrescenta uma entrada (uma linha inteira). Recusa sem tocar no arquivo quando a linha passaria

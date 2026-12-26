@@ -143,6 +143,26 @@ pub fn undo_dotfile(
     if !request.interactive {
         bail!("sem terminal interativo não há como confirmar; nada foi alterado");
     }
+    let command = [
+        "nodusctl".to_string(),
+        "history".to_string(),
+        "undo".to_string(),
+        request.n.to_string(),
+    ];
+    let record = entry_for_dotfile_undo(request.n, path, dir_text, &command, request.now_unix);
+    // Na adoção o destino ainda é um symlink para a fonte: copiar por cima dele pode esvaziá-la.
+    let by_hand = match &plan {
+        Plan::Restore(_) => {
+            "remova o symlink no HOME e só depois copie para lá o arquivo da pasta-fonte"
+        }
+        Plan::Unlink(_) => "rode à mão o que o plano acima mostra",
+    };
+    crate::history::check_before_undo(
+        request.history_path,
+        std::slice::from_ref(&record),
+        by_hand,
+        "Nada foi alterado.",
+    )?;
     if !crate::apply::confirm(input, output).context("lendo a resposta")? {
         writeln!(output, "Nada foi alterado.").context("escrevendo a saída")?;
         return Ok(Outcome::Declined);
@@ -168,13 +188,6 @@ pub fn undo_dotfile(
     done?;
 
     // A reversão já aconteceu; se o histórico falhar, o erro diz isso, para o dono não repetir.
-    let command = [
-        "nodusctl".to_string(),
-        "history".to_string(),
-        "undo".to_string(),
-        request.n.to_string(),
-    ];
-    let record = entry_for_dotfile_undo(request.n, path, dir_text, &command, request.now_unix);
     crate::history::append(request.history_path, &record)
         .context("a reversão foi feita (o HOME já mudou), mas não consegui gravar o histórico")?;
     writeln!(output, "{summary}").context("escrevendo a saída")?;
@@ -280,7 +293,11 @@ mod tests {
     //! adota um arquivo de verdade (`dotfiles_adopt::adopt`) e depois desfaz.
     use super::*;
     use crate::dotfiles_adopt;
-    use crate::testutil::TmpDir;
+    use crate::testutil::{
+        RespondeEEstraga, TmpDir, bytes_das_linhas, confere_causa_sem_teto, confere_recusa,
+        historico_com_espaco, linhas_depois_do_enchimento, recusa_do_undo_de_adocao_pelo_teto,
+        recusa_do_undo_pelo_teto,
+    };
     use nodus_core::history::{Action, HistoryEntry, Manager, entry_from_adopt};
     use std::fs;
     use std::os::unix::fs::{PermissionsExt, symlink};
@@ -445,6 +462,17 @@ mod tests {
         assert!(erro.contains("terminal"), "{erro}");
         assert!(!saida.contains("Executar?"), "{saida}");
         continua_symlink(&c);
+    }
+
+    #[test]
+    fn sem_terminal_com_o_historico_cheio_recusa_pelo_terminal() {
+        let c = adotado();
+        let entradas = historico(&c);
+        historico_com_espaco(&c.history, 0);
+        let (resultado, saida) = roda_com(&c, &entradas, 1, false, "s\n");
+        let erro = format!("{:#}", resultado.unwrap_err());
+        assert!(erro.contains("terminal"), "{erro}");
+        assert!(saida.contains("Desfazer a adoção"), "{saida}");
     }
 
     #[test]
@@ -913,18 +941,125 @@ mod tests {
         );
     }
 
+    /// Desfaz a entrada 1 com o histórico estragando depois da checagem, na hora da resposta.
+    fn desfaz_estragando_o_historico(c: &Cenario) -> Result<Outcome> {
+        let entradas = historico(c);
+        let pedido = Request {
+            home: &c.home,
+            raw_home: &c.home,
+            entries: &entradas,
+            n: 1,
+            interactive: true,
+            history_path: &c.history,
+            now_unix: 1_700_000_400,
+        };
+        undo_dotfile(
+            &pedido,
+            &mut RespondeEEstraga::novo("s\n", &c.history),
+            &mut Vec::new(),
+        )
+    }
+
+    // --- o histórico é conferido antes da pergunta (P-26) ---
+
+    fn pior_caso_da_reversao(c: &Cenario) -> u64 {
+        let comando = ["nodusctl", "history", "undo", "1"].map(String::from);
+        bytes_das_linhas(&[entry_for_dotfile_undo(
+            1,
+            ".bashrc",
+            c.dir.to_str().unwrap(),
+            &comando,
+            1_700_000_400,
+        )])
+    }
+
+    /// Roda o undo com o histórico só de leitura. `None` como root, onde a escrita passaria.
+    fn desfaz_com_historico_so_leitura(c: &Cenario) -> Option<(Result<Outcome>, String)> {
+        let entradas = historico(c);
+        fs::set_permissions(&c.history, fs::Permissions::from_mode(0o400)).unwrap();
+        if fs::OpenOptions::new().append(true).open(&c.history).is_ok() {
+            fs::set_permissions(&c.history, fs::Permissions::from_mode(0o600)).unwrap();
+            return None;
+        }
+        let rodada = roda_com(c, &entradas, 1, true, "s\n");
+        fs::set_permissions(&c.history, fs::Permissions::from_mode(0o600)).unwrap();
+        Some(rodada)
+    }
+
+    #[test]
+    fn historico_so_leitura_recusa_antes_da_pergunta_e_a_adocao_fica() {
+        let c = adotado();
+        let Some((resultado, saida)) = desfaz_com_historico_so_leitura(&c) else {
+            return;
+        };
+        continua_symlink(&c);
+        let erro = format!("{:#}", resultado.unwrap_err());
+        confere_recusa(&erro, "history undo", "Nada foi alterado.");
+        confere_causa_sem_teto(&erro, "abrindo");
+        assert!(!saida.contains("Executar?"), "{saida}");
+    }
+
+    #[test]
+    fn historico_so_leitura_recusa_antes_da_pergunta_e_a_ligacao_fica() {
+        let c = ligado(".bashrc");
+        let Some((resultado, saida)) = desfaz_com_historico_so_leitura(&c) else {
+            return;
+        };
+        continua_ligado(&c, ".bashrc");
+        let erro = format!("{:#}", resultado.unwrap_err());
+        confere_recusa(&erro, "history undo", "Nada foi alterado.");
+        confere_causa_sem_teto(&erro, "abrindo");
+        assert!(!saida.contains("Executar?"), "{saida}");
+    }
+
+    #[test]
+    fn falta_um_byte_para_a_linha_da_reversao_recusa_e_o_home_fica() {
+        let c = adotado();
+        let entradas = historico(&c);
+        historico_com_espaco(&c.history, pior_caso_da_reversao(&c) - 1);
+        let (resultado, saida) = roda_com(&c, &entradas, 1, true, "s\n");
+        assert_eq!(
+            fs::read_link(c.home.join(".bashrc")).unwrap(),
+            c.dir.join(".bashrc")
+        );
+        assert_eq!(
+            format!("{:#}", resultado.unwrap_err()),
+            recusa_do_undo_de_adocao_pelo_teto(&c.history, "Nada foi alterado.")
+        );
+        assert!(!saida.contains("Executar?"), "{saida}");
+    }
+
+    #[test]
+    fn ligacao_com_o_historico_cheio_manda_fazer_o_que_o_plano_mostra() {
+        let c = ligado(".bashrc");
+        let entradas = historico(&c);
+        historico_com_espaco(&c.history, pior_caso_da_reversao(&c) - 1);
+        let (resultado, _) = roda_com(&c, &entradas, 1, true, "s\n");
+        assert_eq!(
+            fs::read_link(c.home.join(".bashrc")).unwrap(),
+            c.dir.join(".bashrc")
+        );
+        assert_eq!(
+            format!("{:#}", resultado.unwrap_err()),
+            recusa_do_undo_pelo_teto(&c.history, "Nada foi alterado.")
+        );
+    }
+
+    #[test]
+    fn espaco_exato_para_a_linha_da_reversao_desfaz_e_grava() {
+        let c = adotado();
+        let entradas = historico(&c);
+        let livre = pior_caso_da_reversao(&c);
+        historico_com_espaco(&c.history, livre);
+        let (resultado, _) = roda_com(&c, &entradas, 1, true, "s\n");
+        assert_eq!(resultado.unwrap(), Outcome::Undone);
+        assert_eq!(linhas_depois_do_enchimento(&c.history, livre).len(), 1);
+    }
+
     #[test]
     fn falha_ao_gravar_o_historico_diz_que_a_reversao_da_ligacao_ja_foi_feita() {
         let c = ligado(".bashrc");
-        let entradas = historico(&c);
-        fs::set_permissions(&c.history, fs::Permissions::from_mode(0o400)).unwrap();
-        // Como root a escrita passaria; nesse caso não há o que testar.
-        if fs::OpenOptions::new().append(true).open(&c.history).is_ok() {
-            fs::set_permissions(&c.history, fs::Permissions::from_mode(0o600)).unwrap();
-            return;
-        }
-        let (resultado, _) = roda_com(&c, &entradas, 1, true, "s\n");
-        fs::set_permissions(&c.history, fs::Permissions::from_mode(0o600)).unwrap();
+        let resultado = desfaz_estragando_o_historico(&c);
 
         let erro = format!("{:#}", resultado.unwrap_err());
         assert!(erro.contains("a reversão foi feita"), "{erro}");
@@ -934,16 +1069,7 @@ mod tests {
     #[test]
     fn falha_ao_gravar_o_historico_diz_que_a_reversao_ja_foi_feita() {
         let c = adotado();
-        let entradas = historico(&c);
-        // O arquivo do histórico já existe (a adoção o criou): tirar a escrita dele faz o append falhar.
-        fs::set_permissions(&c.history, fs::Permissions::from_mode(0o400)).unwrap();
-        // Como root a escrita passaria; nesse caso não há o que testar.
-        if fs::OpenOptions::new().append(true).open(&c.history).is_ok() {
-            fs::set_permissions(&c.history, fs::Permissions::from_mode(0o600)).unwrap();
-            return;
-        }
-        let (resultado, _) = roda_com(&c, &entradas, 1, true, "s\n");
-        fs::set_permissions(&c.history, fs::Permissions::from_mode(0o600)).unwrap();
+        let resultado = desfaz_estragando_o_historico(&c);
 
         let erro = format!("{:#}", resultado.unwrap_err());
         assert!(erro.contains("a reversão foi feita"), "{erro}");

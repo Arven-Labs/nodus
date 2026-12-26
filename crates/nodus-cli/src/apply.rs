@@ -104,7 +104,11 @@ pub struct Applied {
 /// `apply` mais o registro no histórico: uma entrada por passo executado. Grava quando o comando
 /// chegou a rodar, mesmo que tenha falhado (é quando o registro mais importa); não grava em recusa,
 /// plano vazio, remote ausente nem sem terminal, porque nada mudou. `now_unix` é o momento em que o
-/// apply começou (antes da confirmação). Se não der para gravar, o erro diz o que já aconteceu.
+/// apply começou (antes da confirmação). Com terminal e algo a instalar, o histórico é conferido
+/// antes da primeira pergunta, com espaço para todos os passos; se mesmo assim não der para gravar
+/// depois, o erro diz o que já aconteceu. A conferência vem antes das recusas do Flatpak em
+/// `apply`: com os dois problemas, o erro do histórico aparece primeiro, e a recusa por falta do
+/// Flatpak ou do `flathub` deixa o arquivo vazio criado.
 #[allow(clippy::too_many_arguments)]
 pub fn apply_with_history(
     plan: &Plan,
@@ -117,6 +121,25 @@ pub fn apply_with_history(
     history_path: &Path,
     now_unix: u64,
 ) -> Result<Applied> {
+    // Uma entrada por passo, como se nada tivesse sido instalado: a linha mais longa que cabe gravar.
+    let mut expected = Vec::new();
+    if let Some(command) = pacman_install_command(plan) {
+        let result = crate::history::longest_result();
+        expected.push(entry_from(plan, plan, &command, result, now_unix));
+    }
+    if let Some(command) = flatpak_install_command(plan) {
+        let result = crate::history::longest_result();
+        expected.push(entry_from_flatpak(plan, plan, &command, result, now_unix));
+    }
+    if interactive && !expected.is_empty() {
+        crate::history::check_before(
+            history_path,
+            "preset apply",
+            &expected,
+            "Nada foi executado.",
+        )?;
+    }
+
     let mut executed = Vec::new();
     let mut last_after = None;
     let outcome = apply(
@@ -535,7 +558,10 @@ mod tests {
 
     // --- apply_with_history: registra o que de fato foi executado (SECURITY.md T5) ---
 
-    use crate::testutil::TmpDir;
+    use crate::testutil::{
+        RespondeEEstraga, TmpDir, bytes_das_linhas, confere_recusa, historico_com_espaco,
+        historico_impossivel, linhas_depois_do_enchimento, recusa_pelo_teto,
+    };
     use nodus_core::history::{ExecResult, HistoryEntry, Manager};
     use nodus_core::runner::RunnerError;
     use std::cell::Cell;
@@ -843,22 +869,125 @@ mod tests {
 
     #[test]
     fn falha_ao_gravar_avisa_que_a_instalacao_aconteceu() {
-        // O pai do arquivo de histórico é um arquivo comum: criar o diretório falha.
+        // O histórico estraga depois da checagem, na hora da resposta.
         let tmp = TmpDir::novo();
-        let bloqueio = tmp.path().join("bloqueio");
-        std::fs::write(&bloqueio, "").unwrap();
-        let path = bloqueio.join("nodus/history.jsonl");
-        let (r, execs, _) = chamar(
+        let path = tmp.path().join("nodus/history.jsonl");
+        let execs = Cell::new(0);
+        let r = apply_with_history(
             &plano(&["sl"], &[]),
             true,
-            "s\n",
-            None,
-            vec![plano(&[], &[])],
+            &mut RespondeEEstraga::novo("s\n", &path),
+            &mut Vec::new(),
+            || Ok(true),
+            |_| {
+                execs.set(execs.get() + 1);
+                Ok(())
+            },
+            || Ok(plano(&[], &[])),
             &path,
+            AGORA,
         );
-        assert_eq!(execs, 1);
+        assert_eq!(execs.get(), 1);
         let erro = format!("{:#}", r.unwrap_err());
         assert!(erro.contains("instalação foi feita"), "{erro}");
         assert!(erro.contains("histórico"), "{erro}");
+    }
+
+    // --- o histórico é conferido antes da pergunta (P-26) ---
+
+    /// Roda o `preset apply` contra um histórico já preparado. Devolve o resultado, quantos
+    /// comandos rodaram e o texto mostrado.
+    fn aplicar_com(
+        plan: &Plan,
+        path: &std::path::Path,
+    ) -> (anyhow::Result<Applied>, usize, String) {
+        let execs = Cell::new(0);
+        let mut output = Vec::new();
+        let r = apply_with_history(
+            plan,
+            true,
+            &mut Cursor::new(b"s\ns\n".to_vec()),
+            &mut output,
+            || Ok(true),
+            |_| {
+                execs.set(execs.get() + 1);
+                Ok(())
+            },
+            || Ok(plano(&[], &[])),
+            path,
+            AGORA,
+        );
+        (r, execs.get(), String::from_utf8(output).unwrap())
+    }
+
+    /// As duas linhas mais longas que o plano com os dois passos pode gravar: nada instalado e o
+    /// código de saída mais comprido.
+    fn pior_caso_dos_dois_passos(plan: &Plan) -> u64 {
+        let falhou = ExecResult::Failed {
+            code: Some(i32::MIN),
+        };
+        let pacman = pacman_install_command(plan).unwrap();
+        let flatpak = flatpak_install_command(plan).unwrap();
+        bytes_das_linhas(&[
+            entry_from(plan, plan, &pacman, falhou.clone(), AGORA),
+            entry_from_flatpak(plan, plan, &flatpak, falhou, AGORA),
+        ])
+    }
+
+    #[test]
+    fn historico_que_nao_grava_recusa_antes_da_pergunta_e_nada_roda() {
+        let tmp = TmpDir::novo();
+        let path = historico_impossivel(tmp.path());
+        let (r, execs, saida) = aplicar_com(&plano(&["sl"], &[]), &path);
+        assert_eq!(execs, 0);
+        confere_recusa(
+            &format!("{:#}", r.unwrap_err()),
+            "preset apply",
+            "Nada foi executado.",
+        );
+        assert!(!saida.contains("Executar?"), "{saida}");
+    }
+
+    #[test]
+    fn sem_terminal_e_sem_nada_a_instalar_nao_dependem_do_historico() {
+        let tmp = TmpDir::novo();
+        let path = historico_impossivel(tmp.path());
+
+        let (r, execs, _) = chamar(&plano(&["sl"], &[]), false, "", None, vec![], &path);
+        let erro = format!("{:#}", r.unwrap_err());
+        assert!(erro.contains("terminal interativo"), "{erro}");
+        assert_eq!(execs, 0);
+
+        let (r, execs, _) = chamar(&plano(&[], &[]), true, "", None, vec![], &path);
+        assert_eq!(r.unwrap().outcome, Outcome::NothingToDo);
+        assert_eq!(execs, 0);
+    }
+
+    #[test]
+    fn falta_um_byte_para_os_dois_passos_recusa_antes_do_primeiro() {
+        let plan = plano(&["sl"], &["org.a.B"]);
+        let tmp = TmpDir::novo();
+        let path = tmp.path().join("nodus/history.jsonl");
+        historico_com_espaco(&path, pior_caso_dos_dois_passos(&plan) - 1);
+        let (r, execs, saida) = aplicar_com(&plan, &path);
+        assert_eq!(execs, 0);
+        assert_eq!(
+            format!("{:#}", r.unwrap_err()),
+            recusa_pelo_teto("preset apply", &path, "Nada foi executado.")
+        );
+        assert!(!saida.contains("Executar?"), "{saida}");
+    }
+
+    #[test]
+    fn espaco_exato_para_os_dois_passos_roda_e_grava() {
+        let plan = plano(&["sl"], &["org.a.B"]);
+        let livre = pior_caso_dos_dois_passos(&plan);
+        let tmp = TmpDir::novo();
+        let path = tmp.path().join("nodus/history.jsonl");
+        historico_com_espaco(&path, livre);
+        let (r, execs, _) = aplicar_com(&plan, &path);
+        r.unwrap();
+        assert_eq!(execs, 2);
+        assert_eq!(linhas_depois_do_enchimento(&path, livre).len(), 2);
     }
 }

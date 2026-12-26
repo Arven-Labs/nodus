@@ -2,6 +2,16 @@
 
 Mais recente no topo.
 
+### 2026-12-26 — Sessão 135, P-26: conferir o histórico antes de mexer no sistema ou no HOME (#780)
+
+- **Sessão individual**, plano aprovado pelo dono. Manutenção/robustez: **não aproxima o produto da vez** (anchor).
+- **Mudança:** `preset apply`, `history undo` (pacman, Flatpak, dotfile), `repos sync`, `dotfiles adopt`, `link` e `link --all` conferem o histórico antes do 1º `[s/N]`, com espaço para a maior linha de cada entrada (emenda de 2026-12-26 do ADR 0037). Textos escolhidos pelo dono: um por comando; no `history undo` no teto, sem mandar mover e repetir; na adoção de dotfile, a ordem segura (remover o symlink e só depois copiar).
+- **Rodadas vermelhas:** `18b362a` parou na compilação (import que faltava) e não conta; `12c1d99` derrubou 17 testes, todos novos; `89e9564` derrubou 3 (texto do undo no teto); `24d5c91` derrubou 2, mas o da ligação caiu por erro do próprio teste (lia o histórico preenchido), então só o da adoção é prova. Os testes de ordem, de causa e o da ligação passaram de primeira (caracterização; a prova deles são as mutações). No diff final: 30 `#[test]` adicionados e 1 removido.
+- **Revisores (antes das mutações):** `security-auditor` e `adversarial-reviewer` sem crítico, alto ou importante em aberto. Do 1º relatório saíram os testes de ordem (sem terminal, nada a instalar); das releituras, o texto do undo, o da adoção e o teste de causa. Um `cat origem > destino` numa adoção esvazia a fonte (medido pelo auditor no scratchpad), o que motivou a frase própria.
+- **CI verde em `39657ed`** (run 51894208154), base das mutações.
+- **Mutações (#781 a #802, fechadas):** 22 de 22 caíram pelos nomes previstos. Derrubaram um teste a mais: m13 (`so_planeja_sem_terminal_e_sem_avancar`), m18 (`falha_ao_gravar_o_historico_diz_que_a_adocao_ja_foi_feita`) e m19 (`historico_que_nao_grava_depois_de_avancar_avisa_que_avancou`).
+- **Não verificado:** os comandos num terminal real e no PC do dono; a aba Histórico da GUI com o arquivo vazio criado por um `n`; o caso do teto com 8 MiB de entradas reais. O que segue aberto está no P-26.
+
 ### 2026-12-24 — Sessão 134, P-26: teto de 8 MiB no histórico (#771)
 
 - **Sessão individual** (o dono escolheu P-26 na pergunta de opções e a redação A do erro). Manutenção/robustez: **não aproxima o produto da vez** (anchor; `docs/produto-da-vez.md`).

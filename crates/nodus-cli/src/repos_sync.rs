@@ -149,6 +149,26 @@ pub fn run(
             "`repos sync` precisa de terminal interativo para confirmar (não há modo automático)"
         );
     }
+    // Os commits só se conhecem depois do avanço: reserva o tamanho de um SHA-256 inteiro.
+    let longest_commit = "0".repeat(64);
+    let expected: Vec<_> = to_advance
+        .iter()
+        .map(|item| {
+            entry_from_sync(
+                &item.path,
+                &longest_commit,
+                &longest_commit,
+                &merge_command(&item.path),
+                req.now_unix,
+            )
+        })
+        .collect();
+    crate::history::check_before(
+        req.history_path,
+        "repos sync",
+        &expected,
+        "Nenhum repositório avançou.",
+    )?;
     if !crate::apply::confirm(input, output)? {
         writeln!(output, "Nada foi executado.")?;
         return Ok(Outcome::Declined);
@@ -215,7 +235,10 @@ pub fn undo_refusal(entry: &HistoryEntry, n: u32) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::testutil::TmpDir;
+    use crate::testutil::{
+        RespondeEEstraga, TmpDir, bytes_das_linhas, confere_recusa, historico_com_espaco,
+        historico_impossivel, linhas_depois_do_enchimento, recusa_pelo_teto,
+    };
     use nodus_core::history::{Action, Manager};
     use nodus_core::runner::RunnerError;
     use std::cell::RefCell;
@@ -482,8 +505,80 @@ mod tests {
             assert_eq!(r.resultado.unwrap(), Outcome::Declined, "{entrada:?}");
             assert!(r.saida.contains("Nada foi executado."), "{}", r.saida);
             assert!(falso.merges().is_empty(), "{entrada:?}");
-            assert!(!h.exists(), "{entrada:?}");
+            assert!(crate::history::read(&h).unwrap().is_empty(), "{entrada:?}");
         }
+    }
+
+    // --- o histórico é conferido antes da pergunta (P-26) ---
+
+    /// As linhas mais longas que `nomes` podem gravar: SHAs de 64 dígitos (SHA-256 inteiro).
+    fn pior_caso_do_sync(nomes: &[&str]) -> u64 {
+        let sha = "a".repeat(64);
+        let entradas: Vec<_> = nomes
+            .iter()
+            .map(|nome| {
+                let dir = format!("/ws/{nome}");
+                entry_from_sync(&dir, &sha, &sha, &merge_command(&dir), 1_700_000_000)
+            })
+            .collect();
+        bytes_das_linhas(&entradas)
+    }
+
+    #[test]
+    fn historico_que_nao_grava_recusa_antes_da_pergunta_sem_avancar() {
+        let falso = Falso::novo(vec![("alfa", Cfg::avanca())]);
+        let tmp = TmpDir::novo();
+        let h = historico_impossivel(tmp.path());
+        let r = rodar(&falso, &["alfa"], true, false, "s\n", &h);
+        assert!(falso.merges().is_empty());
+        confere_recusa(
+            &format!("{:#}", r.resultado.unwrap_err()),
+            "repos sync",
+            "Nenhum repositório avançou.",
+        );
+        assert!(!r.saida.contains("Executar?"), "{}", r.saida);
+    }
+
+    #[test]
+    fn falta_um_byte_para_os_dois_repositorios_nenhum_avanca() {
+        let falso = Falso::novo(vec![("alfa", Cfg::avanca()), ("beta", Cfg::avanca())]);
+        let tmp = TmpDir::novo();
+        let h = tmp.path().join("nodus/history.jsonl");
+        historico_com_espaco(&h, pior_caso_do_sync(&["alfa", "beta"]) - 1);
+        let r = rodar(&falso, &["alfa", "beta"], true, false, "s\n", &h);
+        assert!(falso.merges().is_empty(), "{:?}", falso.merges());
+        assert_eq!(
+            format!("{:#}", r.resultado.unwrap_err()),
+            recusa_pelo_teto("repos sync", &h, "Nenhum repositório avançou.")
+        );
+        assert!(!r.saida.contains("Executar?"), "{}", r.saida);
+    }
+
+    #[test]
+    fn espaco_exato_para_os_dois_repositorios_avanca_e_grava() {
+        let falso = Falso::novo(vec![("alfa", Cfg::avanca()), ("beta", Cfg::avanca())]);
+        let livre = pior_caso_do_sync(&["alfa", "beta"]);
+        let tmp = TmpDir::novo();
+        let h = tmp.path().join("nodus/history.jsonl");
+        historico_com_espaco(&h, livre);
+        let r = rodar(&falso, &["alfa", "beta"], true, false, "s\n", &h);
+        assert_eq!(r.resultado.unwrap(), Outcome::Advanced(2));
+        assert_eq!(linhas_depois_do_enchimento(&h, livre).len(), 2);
+    }
+
+    #[test]
+    fn json_e_sem_terminal_nao_dependem_do_historico() {
+        let tmp = TmpDir::novo();
+        let h = historico_impossivel(tmp.path());
+
+        let falso = Falso::novo(vec![("alfa", Cfg::avanca())]);
+        let r = rodar(&falso, &["alfa"], false, true, "", &h);
+        assert_eq!(r.resultado.unwrap(), Outcome::PlanOnly);
+
+        let falso = Falso::novo(vec![("alfa", Cfg::avanca())]);
+        let r = rodar(&falso, &["alfa"], false, false, "", &h);
+        let erro = format!("{:#}", r.resultado.unwrap_err());
+        assert!(erro.contains("terminal interativo"), "{erro}");
     }
 
     #[test]
@@ -566,19 +661,26 @@ mod tests {
         let h = tmp.path().join("history.jsonl");
         let r = rodar(&falso, &["alfa"], true, false, "s\n", &h);
         assert!(r.resultado.is_err());
-        assert!(!h.exists());
+        assert!(crate::history::read(&h).unwrap().is_empty());
     }
 
     #[test]
     fn historico_que_nao_grava_depois_de_avancar_avisa_que_avancou() {
         let falso = Falso::novo(vec![("alfa", Cfg::avanca())]);
         let tmp = TmpDir::novo();
-        // O pai do histórico é um arquivo comum: criar a pasta falha.
-        let arquivo = tmp.path().join("arquivo");
-        std::fs::write(&arquivo, "x").unwrap();
-        let h = arquivo.join("history.jsonl");
-        let r = rodar(&falso, &["alfa"], true, false, "s\n", &h);
-        let erro = format!("{:#}", r.resultado.unwrap_err());
+        // O histórico estraga depois da checagem, na hora da resposta.
+        let h = tmp.path().join("history.jsonl");
+        let repos = dirs(&["alfa"]);
+        let req = Request {
+            repos: &repos,
+            interactive: true,
+            json: false,
+            history_path: &h,
+            now_unix: 1_700_000_000,
+        };
+        let mut input = RespondeEEstraga::novo("s\n", &h);
+        let resultado = run(&req, &falso, &mut input, &mut Vec::new());
+        let erro = format!("{:#}", resultado.unwrap_err());
         assert!(erro.contains("avançou"), "{erro}");
         assert!(erro.contains("histórico"), "{erro}");
         assert_eq!(falso.merges(), ["/ws/alfa"]);
@@ -818,7 +920,7 @@ mod git_real {
         let antes = head(&c);
         assert_eq!(sincronizar(&c, "n\n").unwrap(), Outcome::Declined);
         assert_eq!(head(&c), antes);
-        assert!(!c.historico.exists());
+        assert!(crate::history::read(&c.historico).unwrap().is_empty());
     }
 
     #[test]

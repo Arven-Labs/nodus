@@ -1,14 +1,15 @@
 //! `nodusctl dotfiles link <caminho>` (ADR 0024): cria no HOME o symlink para um arquivo que já está
 //! na pasta-fonte (máquina nova com o repo clonado). Nunca sobrescreve: o destino não pode existir
 //! e o `symlink(2)` direto falha com `EEXIST` se algo aparecer no meio (um `rename` sobrescreveria).
-//! Tudo o que pode ser recusado é recusado **antes** da pergunta; as pastas-pai só são criadas depois
-//! da confirmação.
+//! Tudo o que pode ser recusado é recusado **antes** da pergunta; as pastas-pai do link só são criadas
+//! depois da confirmação. A conferência do histórico, antes da pergunta, cria a pasta dele (no
+//! layout padrão, dentro de `~/.local/state`) e um arquivo vazio, mesmo que a resposta seja não.
 
 use crate::dotfiles::observe;
 use crate::dotfiles_adopt::{check_parents, ensure_dirs};
 use anyhow::{Context, Result, bail};
 use nodus_core::dotfiles::{LinkPlan, Observed, plan_link, validate_path};
-use nodus_core::history::entry_from_link;
+use nodus_core::history::{HistoryEntry, entry_from_link};
 use std::fs;
 use std::io::{BufRead, ErrorKind, Write};
 use std::os::unix::fs::symlink;
@@ -133,12 +134,17 @@ fn execute(
         }
     }
 
-    let command = ["nodusctl", "dotfiles", "link", "--", plan.path.as_str()].map(String::from);
-    let entry = entry_from_link(&plan.path, dir_text, &command, now_unix);
+    let entry = link_entry(&plan.path, dir_text, now_unix);
     crate::history::append(history_path, &entry).context(
         "a ligação foi feita (o symlink foi criado), mas não consegui gravar o histórico",
     )?;
     Ok(())
+}
+
+/// A linha que uma ligação grava, usada para conferir o espaço antes e para gravar depois.
+fn link_entry(path: &str, dir_text: &str, now_unix: u64) -> HistoryEntry {
+    let command = ["nodusctl", "dotfiles", "link", "--", path].map(String::from);
+    entry_from_link(path, dir_text, &command, now_unix)
 }
 
 fn dir_as_text(dir: &Path) -> Result<&str> {
@@ -165,6 +171,12 @@ pub fn link(
     if !request.interactive {
         bail!("sem terminal interativo não há como confirmar; nada foi alterado");
     }
+    crate::history::check_before(
+        request.history_path,
+        "dotfiles link",
+        &[link_entry(&prepared.plan.path, dir_text, request.now_unix)],
+        "Nada foi alterado.",
+    )?;
     if !crate::apply::confirm(input, output).context("lendo a resposta")? {
         writeln!(output, "Nada foi alterado.").context("escrevendo a saída")?;
         return Ok(Outcome::Declined);
@@ -266,6 +278,16 @@ pub fn link_all(
     if !request.interactive {
         bail!("sem terminal interativo não há como confirmar; nada foi alterado");
     }
+    let expected: Vec<_> = ready
+        .iter()
+        .map(|item| link_entry(&item.plan.path, dir_text, request.now_unix))
+        .collect();
+    crate::history::check_before(
+        request.history_path,
+        "dotfiles link --all",
+        &expected,
+        "Nada foi alterado.",
+    )?;
     if !crate::apply::confirm(input, output).context("lendo a resposta")? {
         writeln!(output, "Nada foi alterado.").context("escrevendo a saída")?;
         return Ok(BatchOutcome::Declined);
@@ -310,7 +332,10 @@ mod tests {
     //! entrada e saída injetadas. O HOME começa vazio e a pasta-fonte já tem os arquivos, como numa
     //! máquina nova com o repo de dotfiles clonado.
     use super::*;
-    use crate::testutil::TmpDir;
+    use crate::testutil::{
+        RespondeEEstraga, TmpDir, bytes_das_linhas, confere_recusa, historico_com_espaco,
+        historico_impossivel, linhas_depois_do_enchimento, recusa_pelo_teto,
+    };
     use nodus_core::history::{Action, Manager};
     use std::fs;
     use std::os::unix::fs::{PermissionsExt, symlink};
@@ -372,7 +397,62 @@ mod tests {
     fn home_vazio(c: &Cenario) {
         let nomes: Vec<_> = fs::read_dir(&c.home).unwrap().collect();
         assert!(nomes.is_empty(), "o HOME devia estar vazio: {nomes:?}");
-        assert!(!c.history.exists());
+        // O histórico pode ter sido criado vazio pela checagem (P-26).
+        assert!(crate::history::read(&c.history).unwrap().is_empty());
+    }
+
+    // --- o histórico é conferido antes da pergunta (P-26) ---
+
+    fn pior_caso_da_ligacao(c: &Cenario, path: &str) -> u64 {
+        let comando = ["nodusctl", "dotfiles", "link", "--", path].map(String::from);
+        bytes_das_linhas(&[entry_from_link(
+            path,
+            c.dir.to_str().unwrap(),
+            &comando,
+            1_700_000_500,
+        )])
+    }
+
+    fn nada_no_home(c: &Cenario) {
+        assert!(fs::read_dir(&c.home).unwrap().next().is_none());
+    }
+
+    #[test]
+    fn historico_que_nao_grava_recusa_antes_da_pergunta_sem_criar_nada() {
+        let mut c = cenario();
+        c.history = historico_impossivel(c.tmp.path());
+        let (resultado, saida) = roda(&c, ".config/git/config", true, "s\n");
+        nada_no_home(&c);
+        confere_recusa(
+            &format!("{:#}", resultado.unwrap_err()),
+            "dotfiles link",
+            "Nada foi alterado.",
+        );
+        assert!(!saida.contains("Executar?"), "{saida}");
+    }
+
+    #[test]
+    fn falta_um_byte_para_a_linha_da_ligacao_recusa_sem_criar_nada() {
+        let c = cenario();
+        let livre = pior_caso_da_ligacao(&c, ".config/git/config") - 1;
+        historico_com_espaco(&c.history, livre);
+        let (resultado, saida) = roda(&c, ".config/git/config", true, "s\n");
+        nada_no_home(&c);
+        assert_eq!(
+            format!("{:#}", resultado.unwrap_err()),
+            recusa_pelo_teto("dotfiles link", &c.history, "Nada foi alterado.")
+        );
+        assert!(!saida.contains("Executar?"), "{saida}");
+    }
+
+    #[test]
+    fn espaco_exato_para_a_linha_da_ligacao_liga_e_grava() {
+        let c = cenario();
+        let livre = pior_caso_da_ligacao(&c, ".bashrc");
+        historico_com_espaco(&c.history, livre);
+        let (resultado, _) = roda(&c, ".bashrc", true, "s\n");
+        assert_eq!(resultado.unwrap(), Outcome::Linked);
+        assert_eq!(linhas_depois_do_enchimento(&c.history, livre).len(), 1);
     }
 
     fn fonte_intacta(c: &Cenario) {
@@ -480,6 +560,7 @@ mod tests {
         assert!(erro.contains("terminal"), "{erro}");
         assert!(!saida.contains("Executar?"), "{saida}");
         home_vazio(&c);
+        assert!(!c.history.exists());
     }
 
     #[test]
@@ -545,6 +626,7 @@ mod tests {
             assert!(resultado.is_err(), "{nome}");
             assert!(!saida.contains("Executar?"), "{nome}: {saida}");
             home_vazio(&c);
+            assert!(!c.history.exists(), "{nome}");
         }
     }
 
@@ -587,6 +669,7 @@ mod tests {
         assert!(resultado.is_err());
         assert!(!saida.contains("Executar?"), "{saida}");
         home_vazio(&c);
+        assert!(!c.history.exists());
     }
 
     #[test]
@@ -599,6 +682,7 @@ mod tests {
             assert!(resultado.is_err(), "{path:?}");
             assert!(!saida.contains("Executar?"), "{path:?}: {saida}");
             home_vazio(&c);
+            assert!(!c.history.exists(), "{path:?}");
         }
     }
 
@@ -634,17 +718,12 @@ mod tests {
     #[test]
     fn falha_ao_gravar_o_historico_diz_que_a_ligacao_ja_foi_feita() {
         let c = cenario();
-        let pasta = c.history.parent().unwrap().to_path_buf();
-        fs::create_dir_all(&pasta).unwrap();
-        fs::set_permissions(&pasta, fs::Permissions::from_mode(0o500)).unwrap();
-        // Como root a escrita passaria; nesse caso não há o que testar.
-        if fs::write(pasta.join("probe"), b"").is_ok() {
-            fs::remove_file(pasta.join("probe")).unwrap();
-            fs::set_permissions(&pasta, fs::Permissions::from_mode(0o700)).unwrap();
-            return;
-        }
-        let (resultado, _) = roda(&c, ".bashrc", true, "s\n");
-        fs::set_permissions(&pasta, fs::Permissions::from_mode(0o700)).unwrap();
+        // O histórico estraga depois da checagem, na hora da resposta.
+        let resultado = link(
+            &pedido(&c, ".bashrc", true),
+            &mut RespondeEEstraga::novo("s\n", &c.history),
+            &mut Vec::new(),
+        );
 
         let erro = format!("{:#}", resultado.unwrap_err());
         assert!(erro.contains("a ligação foi feita"), "{erro}");
@@ -662,10 +741,13 @@ mod tests_lote {
     //! `paths` já é a lista curada que o `main` monta; aqui o lote recebe a lista e decide o que
     //! liga e o que pula.
     use super::*;
-    use crate::testutil::TmpDir;
+    use crate::testutil::{
+        RespondeEEstraga, TmpDir, bytes_das_linhas, confere_recusa, historico_com_espaco,
+        historico_impossivel, linhas_depois_do_enchimento, recusa_pelo_teto,
+    };
     use nodus_core::history::{Action, Manager};
     use std::fs;
-    use std::os::unix::fs::{PermissionsExt, symlink};
+    use std::os::unix::fs::symlink;
     use std::path::PathBuf;
 
     struct Cenario {
@@ -758,7 +840,58 @@ mod tests_lote {
         assert_eq!(resultado.unwrap(), BatchOutcome::Declined);
         assert!(saida.contains("Nada foi alterado."), "{saida}");
         assert!(fs::read_dir(&c.home).unwrap().next().is_none());
-        assert!(!c.history.exists());
+        assert!(crate::history::read(&c.history).unwrap().is_empty());
+    }
+
+    // --- o histórico é conferido antes da pergunta (P-26) ---
+
+    fn pior_caso_do_lote(c: &Cenario) -> u64 {
+        let entradas: Vec<_> = [".bashrc", ".gitconfig", ".config/git/config"]
+            .iter()
+            .map(|path| {
+                let comando = ["nodusctl", "dotfiles", "link", "--", path].map(String::from);
+                entry_from_link(path, c.dir.to_str().unwrap(), &comando, 1_700_000_600)
+            })
+            .collect();
+        bytes_das_linhas(&entradas)
+    }
+
+    #[test]
+    fn historico_que_nao_grava_recusa_o_lote_antes_da_pergunta() {
+        let mut c = cenario();
+        c.history = historico_impossivel(c._tmp.path());
+        let (resultado, saida) = roda(&c, true, "s\n");
+        assert!(fs::read_dir(&c.home).unwrap().next().is_none());
+        confere_recusa(
+            &format!("{:#}", resultado.unwrap_err()),
+            "dotfiles link --all",
+            "Nada foi alterado.",
+        );
+        assert!(!saida.contains("Executar?"), "{saida}");
+    }
+
+    #[test]
+    fn falta_um_byte_para_o_lote_inteiro_nenhum_e_ligado() {
+        let c = cenario();
+        historico_com_espaco(&c.history, pior_caso_do_lote(&c) - 1);
+        let (resultado, saida) = roda(&c, true, "s\n");
+        assert!(fs::read_dir(&c.home).unwrap().next().is_none());
+        assert_eq!(
+            format!("{:#}", resultado.unwrap_err()),
+            recusa_pelo_teto("dotfiles link --all", &c.history, "Nada foi alterado.")
+        );
+        assert!(!saida.contains("Executar?"), "{saida}");
+    }
+
+    #[test]
+    fn espaco_exato_para_o_lote_conta_so_o_que_vai_ligar() {
+        let mut c = cenario();
+        let livre = pior_caso_do_lote(&c);
+        c.paths.push(".ssh/config".to_string());
+        historico_com_espaco(&c.history, livre);
+        let (resultado, _) = roda(&c, true, "s\n");
+        assert_eq!(resultado.unwrap(), BatchOutcome::Linked(3));
+        assert_eq!(linhas_depois_do_enchimento(&c.history, livre).len(), 3);
     }
 
     #[test]
@@ -837,18 +970,20 @@ mod tests_lote {
     #[test]
     fn erro_de_execucao_para_o_lote_e_o_item_ja_ligado_fica_com_historico() {
         let c = cenario();
-        let pasta = c.history.parent().unwrap().to_path_buf();
-        fs::create_dir_all(&pasta).unwrap();
-        fs::set_permissions(&pasta, fs::Permissions::from_mode(0o500)).unwrap();
-        // Como root a escrita passaria; nesse caso não há o que testar.
-        if fs::write(pasta.join("probe"), b"").is_ok() {
-            fs::remove_file(pasta.join("probe")).unwrap();
-            fs::set_permissions(&pasta, fs::Permissions::from_mode(0o700)).unwrap();
-            return;
-        }
-
-        let (resultado, _) = roda(&c, true, "s\n");
-        fs::set_permissions(&pasta, fs::Permissions::from_mode(0o700)).unwrap();
+        // O histórico estraga depois da checagem, na hora da resposta.
+        let request = BatchRequest {
+            home: &c.home,
+            dir: &c.dir,
+            paths: &c.paths,
+            interactive: true,
+            history_path: &c.history,
+            now_unix: 1_700_000_600,
+        };
+        let resultado = link_all(
+            &request,
+            &mut RespondeEEstraga::novo("s\n", &c.history),
+            &mut Vec::new(),
+        );
 
         let erro = format!("{:#}", resultado.unwrap_err());
         assert!(erro.contains("a ligação foi feita"), "{erro}");
