@@ -227,8 +227,8 @@ pub fn run(
                 already_advanced(&advanced)
             )
         })?;
-        advanced.push(&item.name);
         printed.map_err(|erro| output_failed(&erro, &advanced))?;
+        advanced.push(&item.name);
     }
     writeln!(output, "Avançaram {} repositório(s).", advanced.len())
         .map_err(|erro| output_failed(&erro, &advanced))?;
