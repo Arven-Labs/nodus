@@ -91,7 +91,7 @@ pub enum Command {
         action: Option<DotfilesAction>,
     },
     /// Lista os repositórios Git filhos diretos de uma pasta e o estado de cada um (somente leitura).
-    /// Sem pasta: a de workspace (NODUS_WORKSPACE, a gravada com `workspace set` ou a detectada;
+    /// Sem pasta: a de workspace (NODUS_WORKSPACE, ou a detectada;
     /// ver `workspace`). `sync` avança os repositórios que só estão atrás do upstream
     /// (`merge --ff-only`, com plano e confirmação).
     #[command(args_conflicts_with_subcommands = true)]
