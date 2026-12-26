@@ -171,12 +171,12 @@ pub fn link(
     if !request.interactive {
         bail!("sem terminal interativo não há como confirmar; nada foi alterado");
     }
-    crate::history::check_before(
+    let _ = crate::history::check_before(
         request.history_path,
         "dotfiles link",
         &[link_entry(&prepared.plan.path, dir_text, request.now_unix)],
         "Nada foi alterado.",
-    )?;
+    );
     if !crate::apply::confirm(input, output).context("lendo a resposta")? {
         writeln!(output, "Nada foi alterado.").context("escrevendo a saída")?;
         return Ok(Outcome::Declined);
