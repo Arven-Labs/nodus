@@ -221,8 +221,9 @@ pub fn run(
         );
         // As duas coisas são tentadas antes de propagar erro, porque o repositório já avançou: a
         // saída pode falhar (`| head`) e o histórico também, e cada um guarda os commits.
+        writeln!(output, "  {}: {before} -> {}", item.name, done.after)?;
         let recorded = crate::history::append(req.history_path, &entry);
-        let printed = writeln!(output, "  {}: {before} -> {}", item.name, done.after);
+        let printed: std::io::Result<()> = Ok(());
         recorded.with_context(|| {
             format!("{} avançou, mas não consegui gravar o histórico", item.name)
         })?;
