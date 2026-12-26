@@ -625,6 +625,7 @@ mod tests {
             assert!(resultado.is_err(), "{nome}");
             assert!(!saida.contains("Executar?"), "{nome}: {saida}");
             home_vazio(&c);
+            assert!(!c.history.exists(), "{nome}");
         }
     }
 
@@ -667,6 +668,7 @@ mod tests {
         assert!(resultado.is_err());
         assert!(!saida.contains("Executar?"), "{saida}");
         home_vazio(&c);
+        assert!(!c.history.exists());
     }
 
     #[test]
@@ -679,6 +681,7 @@ mod tests {
             assert!(resultado.is_err(), "{path:?}");
             assert!(!saida.contains("Executar?"), "{path:?}: {saida}");
             home_vazio(&c);
+            assert!(!c.history.exists(), "{path:?}");
         }
     }
 

@@ -947,6 +947,21 @@ mod tests {
     }
 
     #[test]
+    fn sem_terminal_e_sem_nada_a_instalar_nao_dependem_do_historico() {
+        let tmp = TmpDir::novo();
+        let path = historico_impossivel(tmp.path());
+
+        let (r, execs, _) = chamar(&plano(&["sl"], &[]), false, "", None, vec![], &path);
+        let erro = format!("{:#}", r.unwrap_err());
+        assert!(erro.contains("terminal interativo"), "{erro}");
+        assert_eq!(execs, 0);
+
+        let (r, execs, _) = chamar(&plano(&[], &[]), true, "", None, vec![], &path);
+        assert_eq!(r.unwrap().outcome, Outcome::NothingToDo);
+        assert_eq!(execs, 0);
+    }
+
+    #[test]
     fn falta_um_byte_para_os_dois_passos_recusa_antes_do_primeiro() {
         let plan = plano(&["sl"], &["org.a.B"]);
         let tmp = TmpDir::novo();

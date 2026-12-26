@@ -47,6 +47,14 @@ pub fn recusa_pelo_teto(comando: &str, path: &Path, fecho: &str) -> String {
     )
 }
 
+/// A mesma recusa no `history undo`: mover o arquivo tiraria a entrada do alcance do undo.
+pub fn recusa_do_undo_pelo_teto(path: &Path, fecho: &str) -> String {
+    format!(
+        "`history undo` registra o que faz no histórico e ele não pode ser gravado: o histórico {} passaria de 8 MiB. Mover o arquivo libera espaço, mas o `history undo` deixa de achar as entradas dele; para desfazer esta, rode à mão o que o plano acima mostra. {fecho}",
+        path.display()
+    )
+}
+
 /// A recusa antes da pergunta, qualquer que seja a causa: confere o começo e o fecho.
 pub fn confere_recusa(erro: &str, comando: &str, fecho: &str) {
     let comeco =

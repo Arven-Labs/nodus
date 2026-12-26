@@ -288,7 +288,7 @@ mod tests {
     use crate::dotfiles_adopt;
     use crate::testutil::{
         RespondeEEstraga, TmpDir, bytes_das_linhas, confere_recusa, historico_com_espaco,
-        linhas_depois_do_enchimento, recusa_pelo_teto,
+        linhas_depois_do_enchimento, recusa_do_undo_pelo_teto,
     };
     use nodus_core::history::{Action, HistoryEntry, Manager, entry_from_adopt};
     use std::fs;
@@ -454,6 +454,17 @@ mod tests {
         assert!(erro.contains("terminal"), "{erro}");
         assert!(!saida.contains("Executar?"), "{saida}");
         continua_symlink(&c);
+    }
+
+    #[test]
+    fn sem_terminal_com_o_historico_cheio_recusa_pelo_terminal() {
+        let c = adotado();
+        let entradas = historico(&c);
+        historico_com_espaco(&c.history, 0);
+        let (resultado, saida) = roda_com(&c, &entradas, 1, false, "s\n");
+        let erro = format!("{:#}", resultado.unwrap_err());
+        assert!(erro.contains("terminal"), "{erro}");
+        assert!(saida.contains("Desfazer a adoção"), "{saida}");
     }
 
     #[test]
@@ -1009,7 +1020,7 @@ mod tests {
         );
         assert_eq!(
             format!("{:#}", resultado.unwrap_err()),
-            recusa_pelo_teto("history undo", &c.history, "Nada foi alterado.")
+            recusa_do_undo_pelo_teto(&c.history, "Nada foi alterado.")
         );
         assert!(!saida.contains("Executar?"), "{saida}");
     }

@@ -147,7 +147,7 @@ mod tests {
     use crate::process::Capture;
     use crate::testutil::{
         TmpDir, bytes_das_linhas, confere_recusa, historico_com_espaco, historico_impossivel,
-        linhas_depois_do_enchimento, recusa_pelo_teto,
+        linhas_depois_do_enchimento, recusa_do_undo_pelo_teto,
     };
     use nodus_core::history::{Action, ExecResult, HistoryEntry, Manager};
     use nodus_core::runner::RunnerError;
@@ -339,7 +339,7 @@ mod tests {
         assert!(r.executou.is_empty());
         assert_eq!(
             format!("{:#}", r.resultado.unwrap_err()),
-            recusa_pelo_teto("history undo", &path, "Nada foi executado.")
+            recusa_do_undo_pelo_teto(&path, "Nada foi executado.")
         );
         assert!(!r.texto.contains("Executar?"), "{}", r.texto);
     }
