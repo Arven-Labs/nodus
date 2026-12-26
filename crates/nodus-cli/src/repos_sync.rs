@@ -144,11 +144,6 @@ pub fn run(
         writeln!(output, "Nada a avançar.")?;
         return Ok(Outcome::NothingToDo);
     }
-    if !req.interactive {
-        bail!(
-            "`repos sync` precisa de terminal interativo para confirmar (não há modo automático)"
-        );
-    }
     // Os commits só se conhecem depois do avanço: reserva o tamanho de um SHA-256 inteiro.
     let longest_commit = "0".repeat(64);
     let expected: Vec<_> = to_advance
@@ -169,6 +164,11 @@ pub fn run(
         &expected,
         "Nenhum repositório avançou.",
     )?;
+    if !req.interactive {
+        bail!(
+            "`repos sync` precisa de terminal interativo para confirmar (não há modo automático)"
+        );
+    }
     if !crate::apply::confirm(input, output)? {
         writeln!(output, "Nada foi executado.")?;
         return Ok(Outcome::Declined);
