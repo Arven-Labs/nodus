@@ -8,7 +8,9 @@ use anyhow::{Context, Result, bail};
 use nodus_core::history::{HistoryEntry, entry_from_sync};
 use nodus_core::repos::inspect_repo;
 use nodus_core::runner::CommandRunner;
-use nodus_core::sync::{MERGE_ARGS, SkipReason, SyncDecision, SyncItem, fast_forward, plan_item};
+use nodus_core::sync::{
+    FastForwardError, MERGE_ARGS, SkipReason, SyncDecision, SyncItem, fast_forward, plan_item,
+};
 use std::fmt::Write as _;
 use std::io::{BufRead, Write};
 use std::path::Path;
@@ -177,7 +179,7 @@ pub fn run(
     for item in to_advance {
         let done = match fast_forward(runner, item) {
             Ok(done) => done,
-            Err(erro) => {
+            Err(FastForwardError::Merge(erro) | FastForwardError::AfterUnknown(erro)) => {
                 let already = if advanced.is_empty() {
                     "Nenhum repositório avançou antes.".to_string()
                 } else {
@@ -262,7 +264,7 @@ mod tests {
         status: String,
         fetch: Result<String, RunnerError>,
         merge: Result<String, RunnerError>,
-        depois: String,
+        depois: Result<String, RunnerError>,
     }
 
     fn falhou() -> RunnerError {
@@ -281,7 +283,7 @@ mod tests {
                 status: String::new(),
                 fetch: Ok(String::new()),
                 merge: Ok(String::new()),
-                depois: "def5678\n".into(),
+                depois: Ok("def5678\n".into()),
             }
         }
         fn suja(mut self) -> Self {
@@ -298,6 +300,10 @@ mod tests {
         }
         fn merge_falha(mut self) -> Self {
             self.merge = Err(falhou());
+            self
+        }
+        fn rev_parse_falha(mut self) -> Self {
+            self.depois = Err(falhou());
             self
         }
         fn fetch_falha(mut self) -> Self {
@@ -359,7 +365,7 @@ mod tests {
                 "config" => Ok("git@github.com:exemplo/repo.git\n".into()),
                 "fetch" => cfg.fetch.clone(),
                 "for-each-ref" => Ok(cfg.for_each_ref.clone()),
-                "rev-parse" => Ok(cfg.depois.clone()),
+                "rev-parse" => cfg.depois.clone(),
                 "status" => Ok(cfg.status.clone()),
                 _ => cfg.merge.clone(),
             }
@@ -652,6 +658,51 @@ mod tests {
         let entradas = crate::history::read(&h).unwrap();
         assert_eq!(entradas.len(), 1, "só o alfa avançou e foi registrado");
         assert_eq!(entradas[0].dir.as_deref(), Some("/ws/alfa"));
+    }
+
+    #[test]
+    fn rev_parse_que_falha_diz_que_o_merge_concluiu_e_o_que_ja_avancou() {
+        let falso = Falso::novo(vec![
+            ("alfa", Cfg::avanca()),
+            ("beta", Cfg::avanca().rev_parse_falha()),
+            ("gama", Cfg::avanca()),
+        ]);
+        let tmp = TmpDir::novo();
+        let h = tmp.path().join("history.jsonl");
+        let r = rodar(&falso, &["alfa", "beta", "gama"], true, false, "s\n", &h);
+        let erro = r.resultado.unwrap_err().to_string();
+        assert!(
+            erro.starts_with(
+                "o merge de beta concluiu, mas não consegui ler o commit novo; o histórico não \
+                 foi gravado. Commit de antes: 1a2b3c4. "
+            ),
+            "{erro}"
+        );
+        assert!(erro.ends_with(". Já avançaram: alfa."), "{erro}");
+        assert!(!erro.contains("falhou:"), "{erro}");
+        assert_eq!(
+            falso.merges(),
+            ["/ws/alfa", "/ws/beta"],
+            "gama não foi tentado"
+        );
+        let entradas = crate::history::read(&h).unwrap();
+        assert_eq!(entradas.len(), 1, "só o alfa foi registrado");
+        assert_eq!(entradas[0].dir.as_deref(), Some("/ws/alfa"));
+    }
+
+    #[test]
+    fn rev_parse_que_falha_no_primeiro_diz_que_nenhum_avancou_antes() {
+        let falso = Falso::novo(vec![("alfa", Cfg::avanca().rev_parse_falha())]);
+        let tmp = TmpDir::novo();
+        let h = tmp.path().join("history.jsonl");
+        let r = rodar(&falso, &["alfa"], true, false, "s\n", &h);
+        let erro = r.resultado.unwrap_err().to_string();
+        assert!(erro.starts_with("o merge de alfa concluiu"), "{erro}");
+        assert!(
+            erro.ends_with(". Nenhum repositório avançou antes."),
+            "{erro}"
+        );
+        assert!(crate::history::read(&h).unwrap().is_empty());
     }
 
     #[test]

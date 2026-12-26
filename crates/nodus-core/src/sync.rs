@@ -181,19 +181,35 @@ fn is_clean(runner: &dyn CommandRunner, repo: &str) -> Result<bool, String> {
     Ok(saida.trim().is_empty())
 }
 
+/// Em que passo o avanço parou. A mensagem é para o usuário, sem o nome do programa auxiliar.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum FastForwardError {
+    /// Recusado antes do `merge`, ou o `merge` falhou.
+    Merge(String),
+    /// O `merge` concluiu, mas o commit novo não pôde ser lido: o repositório já mudou.
+    AfterUnknown(String),
+}
+
 /// Avança um repositório classificado como `Advance`; recusa qualquer outro (defesa em
-/// profundidade). `Err` é a mensagem para o usuário, sem o nome do programa auxiliar.
-pub fn fast_forward(runner: &dyn CommandRunner, item: &SyncItem) -> Result<Advanced, String> {
+/// profundidade).
+pub fn fast_forward(
+    runner: &dyn CommandRunner,
+    item: &SyncItem,
+) -> Result<Advanced, FastForwardError> {
+    use FastForwardError::Merge;
     if !matches!(item.decision, SyncDecision::Advance { .. }) {
-        return Err(format!("{} não foi planejado para avançar", item.name));
+        return Err(Merge(format!(
+            "{} não foi planejado para avançar",
+            item.name
+        )));
     }
-    run_git(runner, &item.path, &MERGE_ARGS).map_err(|e| git_error(&e))?;
+    run_git(runner, &item.path, &MERGE_ARGS).map_err(|e| Merge(git_error(&e)))?;
     let after = run_git(runner, &item.path, &["rev-parse", "--short", "HEAD"])
-        .map_err(|e| git_error(&e))?
+        .map_err(|e| Merge(git_error(&e)))?
         .trim()
         .to_string();
     if after.is_empty() || after.chars().any(char::is_control) {
-        return Err("commit inválido depois do avanço".to_string());
+        return Err(Merge("commit inválido depois do avanço".to_string()));
     }
     Ok(Advanced {
         before: item.commit.clone(),
@@ -540,10 +556,38 @@ mod tests {
             merge: Err(falhou(128)),
             ..Git::limpo()
         };
-        let erro = fast_forward(&git, &avanca()).unwrap_err();
+        let FastForwardError::Merge(erro) = fast_forward(&git, &avanca()).unwrap_err() else {
+            panic!("o merge falhou: o erro tem de ser do merge");
+        };
         assert!(erro.contains("git"), "{erro}");
         assert!(!erro.contains("`env`"), "{erro}");
         assert!(!git.subcomandos().contains(&"rev-parse".to_string()));
+    }
+
+    #[test]
+    fn rev_parse_que_falha_depois_do_merge_diz_que_o_commit_e_desconhecido() {
+        let git = Git {
+            rev_parse: Err(falhou(128)),
+            ..Git::limpo()
+        };
+        let erro = fast_forward(&git, &avanca()).unwrap_err();
+        assert!(
+            matches!(&erro, FastForwardError::AfterUnknown(m) if m.contains("git") && !m.contains("`env`")),
+            "{erro:?}"
+        );
+    }
+
+    #[test]
+    fn rev_parse_vazio_depois_do_merge_diz_que_o_commit_e_desconhecido() {
+        let git = Git {
+            rev_parse: Ok("\n".into()),
+            ..Git::limpo()
+        };
+        let erro = fast_forward(&git, &avanca()).unwrap_err();
+        assert!(
+            matches!(erro, FastForwardError::AfterUnknown(_)),
+            "{erro:?}"
+        );
     }
 
     // --- JSON ---
