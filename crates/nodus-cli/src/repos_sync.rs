@@ -230,8 +230,7 @@ pub fn run(
         advanced.push(&item.name);
         printed.map_err(|erro| output_failed(&erro, &advanced))?;
     }
-    writeln!(output, "Avançaram {} repositório(s).", advanced.len())
-        .map_err(|erro| output_failed(&erro, &advanced))?;
+    writeln!(output, "Avançaram {} repositório(s).", advanced.len())?;
     Ok(Outcome::Advanced(advanced.len()))
 }
 
