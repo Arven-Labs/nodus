@@ -28,17 +28,18 @@ pub enum Command {
         action: Option<UpdatesAction>,
     },
     /// Saúde da máquina (somente leitura, sem rede): serviços systemd falhos, reinicialização
-    /// pendente do kernel e pacotes órfãos. Só relata e não corrige nada: o código de saída diz
-    /// se o nodus funcionou, não se a máquina está saudável.
+    /// pendente do kernel, pacotes órfãos e arquivos `.pacnew`/`.pacsave`. Só relata e não corrige
+    /// nada: o código de saída diz se o nodus funcionou, não se a máquina está saudável.
     Health {
         /// Emite JSON em vez de texto.
         #[arg(long)]
         json: bool,
     },
-    /// Grava um snapshot desta máquina (SO, capacidades, pacotes instalados de propósito e apps
-    /// Flatpak) em `<dotfiles_dir>/.nodus/snapshots/<rótulo>.json`, para versionar no seu
-    /// repositório e comparar máquinas. Sem segredos, hora ou versões. O nodus não roda git: o
-    /// commit é seu. Regravar substitui o arquivo do mesmo rótulo.
+    /// Grava um snapshot desta máquina (SO, capacidades, pacotes instalados de propósito, apps
+    /// Flatpak e o estado dos dotfiles da lista, nunca o conteúdo) em
+    /// `<dotfiles_dir>/.nodus/snapshots/<rótulo>.json`, para versionar no seu repositório e
+    /// comparar máquinas. Sem segredos, hora ou versões. O nodus não roda git: o commit é seu.
+    /// Regravar substitui o arquivo do mesmo rótulo.
     Snapshot {
         /// Rótulo da máquina (`[a-z0-9._-]`, até 63 caracteres). Sem ele, usa o hostname.
         #[arg(long)]
@@ -68,8 +69,9 @@ pub enum Command {
         #[arg(long)]
         json: bool,
     },
-    /// Mostra o que o nodus executou (cada `preset apply` e cada reversão), do mais antigo ao mais
-    /// novo, com o número de cada entrada (somente leitura). `undo <n>` desfaz uma instalação.
+    /// Mostra o que o nodus registrou (instalações e reversões, `dotfiles adopt` e `link`,
+    /// `repos sync` e `updates apply`), do mais antigo ao mais novo, com o número de cada entrada
+    /// (a listagem é somente leitura). `undo <n>` desfaz instalação e `dotfiles adopt` ou `link`.
     History {
         /// Emite JSON em vez de texto (só vale para a listagem; o `undo` ignora).
         #[arg(long)]
@@ -89,8 +91,9 @@ pub enum Command {
         action: Option<DotfilesAction>,
     },
     /// Lista os repositórios Git filhos diretos de uma pasta e o estado de cada um (somente leitura).
-    /// Sem pasta: a de workspace (NODUS_WORKSPACE, ou a detectada; ver `workspace`). `sync` avança
-    /// os repositórios que só estão atrás do upstream (`merge --ff-only`, com plano e confirmação).
+    /// Sem pasta: a de workspace (NODUS_WORKSPACE, a gravada com `workspace set` ou a detectada;
+    /// ver `workspace`). `sync` avança os repositórios que só estão atrás do upstream
+    /// (`merge --ff-only`, com plano e confirmação).
     #[command(args_conflicts_with_subcommands = true)]
     Repos {
         /// Pasta cujos filhos diretos são examinados.
@@ -117,7 +120,8 @@ pub enum Command {
         #[command(subcommand)]
         action: Option<WorkspaceAction>,
     },
-    /// Preset declarativo de pacotes (somente leitura nesta versão: nada é instalado).
+    /// Preset declarativo de pacotes. `apply` instala o que falta, com confirmação por passo; os
+    /// outros subcomandos não instalam nada.
     Preset {
         #[command(subcommand)]
         action: PresetAction,
@@ -143,7 +147,8 @@ pub enum ReposAction {
         /// Só este repositório (nome da pasta); pode repetir. Sem isso, todos os filhos diretos.
         #[arg(long = "only", value_name = "NOME")]
         only: Vec<String>,
-        /// Só mostra o plano em JSON e não executa nada.
+        /// Faz o `fetch` e mostra o plano em JSON; não avança nenhum repositório nem grava no
+        /// histórico.
         #[arg(long)]
         json: bool,
     },
@@ -202,8 +207,10 @@ pub enum WorkspaceAction {
 pub enum UpdatesAction {
     /// Mostra o que há para atualizar e, depois de um `[s/N]` por passo, roda `sudo pacman -Syu` e
     /// `flatpak update`. O `-Syu` é sempre completo (nunca `-Sy` sozinho) e o `[Y/n]` do pacman
-    /// continua sendo seu: o nodus não passa `--noconfirm`, não reinicia e não grava no histórico
-    /// (ADR 0037). Uma atualização feita não se desfaz por aqui.
+    /// continua sendo seu: o nodus não passa `--noconfirm` e não reinicia. O passo que rodar, com
+    /// sucesso ou não, é registrado no histórico (`nodusctl history`) com até 50 nomes do plano;
+    /// sem nome registrável, ele avisa antes e não grava (ADR 0037). Uma atualização feita não se
+    /// desfaz por aqui.
     Apply {
         /// Só mostra o plano em JSON e não executa nada.
         #[arg(long)]
@@ -213,8 +220,10 @@ pub enum UpdatesAction {
 
 #[derive(Subcommand, Debug)]
 pub enum HistoryAction {
-    /// Remove (`sudo pacman -Rs`) os pacotes que a entrada `n` instalou e ainda estão instalados
-    /// de propósito, depois de simular, mostrar o plano e pedir confirmação.
+    /// Desfaz a entrada `n`, depois de mostrar o plano e pedir confirmação. Pacman: simula e roda
+    /// `sudo pacman -Rs` no que ela instalou e segue instalado de propósito. Flatpak:
+    /// `flatpak uninstall --user`. `dotfiles adopt`: devolve o arquivo ao HOME. `dotfiles link`:
+    /// remove o symlink. `repos sync` e `updates apply` não têm desfazer.
     Undo {
         /// Número da entrada, como mostrado por `nodusctl history` (a partir de 1).
         #[arg(value_parser = clap::value_parser!(u32).range(1..))]
