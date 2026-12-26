@@ -2,6 +2,15 @@
 
 Mais recente no topo.
 
+### 2026-12-26 — Sessão 140, P-30: `--help` e `desktop/README.md` dizem o que o código faz (#828)
+
+- **Sessão retomada depois de o PC desligar**; plano e redação aprovados pelo dono (opção A em todos os textos). Manutenção: **não aproxima o produto da vez** (anchor).
+- **Mudança:** ajuda de `updates apply`, `preset`, `history`, `history undo`, `repos sync --json`, `health`, `snapshot` e `repos`; quatro trechos do `desktop/README.md`. Nenhuma lógica mudou.
+- **Testes:** 8 em `cli.rs`, que fixam a redação (não provam que ela corresponde ao código). Rodada vermelha em `4f1f994` (run 52023907936): os 8 caíram por asserção. Depois da revisão, o teste do `updates apply` passou a montar o teto de nomes com `MAX_UPDATE_NAMES`; essa versão dele não teve rodada vermelha, a prova é a m9.
+- **Mutações sobre `3166930` (#829 a #837, fechados):** m1 a m8 (uma por texto) derrubaram só o teste previsto. m9 (`MAX_UPDATE_NAMES` 50 para 100) derrubou os 6 testes Rust previstos. O teste de desktop previsto para a m9 **não rodou**: o `CI Desktop` não dispara com mudança só em `crates/` (P-31).
+- **Revisão adversária:** nenhum achado crítico; 3 importantes. O do teste foi aplicado. Os outros dois mudavam texto e o dono aprovou a correção: três frases da linha "Telas (abas)" do `desktop/README.md` e "Reversões, `repos sync` e `updates apply` não têm desfazer" no `history undo`. O teste já existente, com a frase nova, caiu antes da mudança (`06c2500`, run 52026683217, 1 falha); a mutação do `history undo` (#832) rodou sobre o texto anterior. As sugestões ficaram no P-31.
+- **Não verificado:** a saída real do `--help` num terminal e a janela do app.
+
 ### 2026-12-26 — Sessão 139, `README.md` com os comandos de hoje
 
 - **Sessão individual**, tarefa recomendada na abertura e aprovada pelo dono. Manutenção: **não aproxima o produto da vez** (anchor).
