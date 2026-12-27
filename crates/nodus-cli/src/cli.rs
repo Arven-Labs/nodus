@@ -223,9 +223,8 @@ pub enum UpdatesAction {
 pub enum HistoryAction {
     /// Desfaz a entrada `n`, depois de mostrar o plano e pedir confirmação. Pacman: simula e roda
     /// `sudo pacman -Rs` no que ela instalou e segue instalado de propósito. Flatpak:
-    /// `flatpak uninstall --user`. `dotfiles adopt`: troca o symlink por uma cópia; a pasta-fonte
-    /// não muda. `dotfiles link`: remove o symlink. Reversões, `repos sync` e `updates apply` não
-    /// têm desfazer.
+    /// `flatpak uninstall --user`. `dotfiles adopt`: devolve o arquivo ao HOME. `dotfiles link`:
+    /// remove o symlink. Reversões, `repos sync` e `updates apply` não têm desfazer.
     Undo {
         /// Número da entrada, como mostrado por `nodusctl history` (a partir de 1).
         #[arg(value_parser = clap::value_parser!(u32).range(1..))]
