@@ -2,6 +2,14 @@
 
 Mais recente no topo.
 
+### 2026-12-27 — Sessão 143, P-26: testes do erro do `history undo` quando falha depois do comando (#842)
+
+- **Aprovado pelo dono** ("pode"). Só testes; **não aproxima o produto da vez** (anchor).
+- **Mudança:** em `undo.rs` e `undo_flatpak.rs`, 4 testes cada: conferência do estado ou gravação do histórico falhando, com a remoção feita ou não (código 1, morte por sinal e comando que não inicia). Saíram os 2 testes antigos cobertos por eles. O P-26 dizia que o erro de gravação não tinha teste; o de conferência já tinha um, mais fraco.
+- **Testes:** caracterização, **sem rodada vermelha**. CI verde em `b16b3a4`.
+- **Mutações sobre `b16b3a4`** (#843 a #846, fechados), cada uma derrubou exatamente os testes previstos: "falhou" e "feita" trocados no pacman (4); ramo decidido só por código de saída no pacman (2) e no Flatpak (2); sem o contexto da gravação no Flatpak (2).
+- **Revisão adversária** sobre `83fe3a7`: nenhum falso verde; o caso sem código de saída e a causa da gravação foram acrescentados em `b16b3a4`, não relido.
+
 ### 2026-12-27 — Sessão 142, P-31 (3): o teto do trecho de exceções é o mesmo na CLI e na GUI (#840)
 
 - **Aprovado pelo dono** ("sim"). Manutenção: **não aproxima o produto da vez** (anchor).
