@@ -922,7 +922,7 @@ mod tests {
         assert_eq!(
             erro_depois_do_passo(&plano(&[], &["org.a.B"]), Some(falha), true, &path),
             format!(
-                "o `flatpak` falhou (`flatpak` não encontrado) e, além disso, não consegui gravar o histórico: {} não é um arquivo comum",
+                "o `flatpak` falhou (`flatpak` não encontrado) e, além disso, não consegui gravar o passo do Flatpak no histórico: {} não é um arquivo comum",
                 path.display()
             )
         );
@@ -1023,11 +1023,42 @@ mod tests {
         assert_eq!(
             format!("{:#}", r.err().unwrap()),
             format!(
-                "a instalação foi feita, mas não consegui gravar o histórico (o passo do Flatpak não foi executado): {} não é um arquivo comum",
+                "a instalação foi feita, mas não consegui gravar o passo do pacman no histórico (o passo do Flatpak não foi executado): {} não é um arquivo comum",
                 path.display()
             )
         );
         assert_eq!(execs.get(), 1);
+    }
+
+    #[test]
+    fn pacman_que_falha_sem_conferir_o_estado_tambem_diz_que_o_flatpak_nao_rodou() {
+        let tmp = TmpDir::novo();
+        let path = tmp.path().join("nodus/history.jsonl");
+        let falha = RunnerError::Failed {
+            program: "sudo".into(),
+            code: Some(1),
+        };
+        assert_eq!(
+            erro_depois_do_passo(&plano(&["sl"], &["org.a.B"]), Some(falha), false, &path),
+            "o `sudo`/`pacman` falhou (`sudo` terminou com erro (código 1)) e, além disso, não consegui conferir o estado depois, então o passo do pacman não foi registrado no histórico e o passo do Flatpak não foi executado: a leitura falhou"
+        );
+    }
+
+    #[test]
+    fn pacman_que_falha_sem_gravar_o_historico_tambem_diz_que_o_flatpak_nao_rodou() {
+        let tmp = TmpDir::novo();
+        let path = tmp.path().join("nodus/history.jsonl");
+        let falha = RunnerError::Failed {
+            program: "sudo".into(),
+            code: Some(1),
+        };
+        assert_eq!(
+            erro_depois_do_passo(&plano(&["sl"], &["org.a.B"]), Some(falha), true, &path),
+            format!(
+                "o `sudo`/`pacman` falhou (`sudo` terminou com erro (código 1)) e, além disso, não consegui gravar o passo do pacman no histórico (o passo do Flatpak não foi executado): {} não é um arquivo comum",
+                path.display()
+            )
+        );
     }
 
     #[test]
@@ -1080,7 +1111,7 @@ mod tests {
         assert_eq!(execs.get(), 1);
         let erro = format!("{:#}", r.unwrap_err());
         assert!(erro.contains("instalação foi feita"), "{erro}");
-        assert!(erro.contains("histórico"), "{erro}");
+        assert!(erro.contains("o passo do pacman no histórico: "), "{erro}");
     }
 
     // --- o histórico é conferido antes da pergunta (P-26) ---
