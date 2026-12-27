@@ -201,7 +201,7 @@ pub fn apply_with_history(
                 } else {
                     ""
                 };
-                format!("{what_happened} gravar o histórico{not_run}")
+                format!("{what_happened} gravar o passo do {step} no histórico{not_run}")
             })?;
             executed.push(manager);
             last_after = Some(after_plan);
