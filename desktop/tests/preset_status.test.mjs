@@ -222,6 +222,21 @@ test("21 nomes omitem um", () => {
   assert.match(exceptionSnippet("notebook", comAdd(pkgs(21), true)).body, /\n {2}# \.\.\. \+1 omitidos \(lista completa acima\)$/);
 });
 
+test("o trecho corta no mesmo teto da CLI (`EXCEPTION_LIST_LIMIT`)", () => {
+  // O teto é repetido no TypeScript. Lê o `.rs` para não divergirem.
+  const rust = readFileSync(new URL("../../crates/nodus-cli/src/render.rs", import.meta.url), "utf8");
+  const achado = /^const EXCEPTION_LIST_LIMIT: usize = (\d+);$/m.exec(rust);
+  assert.notEqual(achado, null, "a constante da CLI existe com esse formato");
+  const teto = Number(achado[1]);
+  for (const tableExists of [false, true]) {
+    assert.doesNotMatch(exceptionSnippet("notebook", comAdd(pkgs(teto), tableExists)).body, /omitidos/);
+    const { body } = exceptionSnippet("notebook", comAdd(pkgs(teto + 1), tableExists));
+    assert.match(body, /\+1 omitidos/);
+    assert.ok(body.includes(`"${pkgs(teto).at(-1)}"`), "o último nome dentro do teto aparece");
+    assert.ok(!body.includes(`"${pkgs(teto + 1).at(-1)}"`), "o primeiro além do teto não aparece");
+  }
+});
+
 test("só a lista grande é cortada; a pequena sai inteira", () => {
   const trecho = exceptionSnippet("notebook", { ...comAdd(pkgs(25)), skip: { pacman: ["a1", "a2", "a3"], flatpak: [] } });
   assert.match(trecho.body, /\nskip_pacman = \["a1", "a2", "a3"\]$/);
