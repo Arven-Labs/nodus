@@ -169,8 +169,7 @@ pub fn apply_with_history(
                 Manager::Repos => ("git", "git"),
             };
             // O erro daqui encerra o `apply` inteiro: depois do pacman, o Flatpak nem é perguntado.
-            let flatpak_left =
-                matches!(manager, Manager::Pacman) && flatpak_install_command(plan).is_some();
+            let flatpak_left = matches!(manager, Manager::Pacman);
             let what_happened = match &run {
                 Err(e) => format!("o `{program}` falhou ({e:#}) e, além disso, não consegui"),
                 Ok(()) => "a instalação foi feita, mas não consegui".to_string(),
