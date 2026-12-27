@@ -177,7 +177,7 @@ pub fn apply_with_history(
             };
             let after_plan = after().with_context(|| {
                 let not_run = if flatpak_left {
-                    " e o passo do Flatpak não foi executado"
+                    ""
                 } else {
                     ""
                 };
