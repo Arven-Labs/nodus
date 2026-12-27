@@ -165,10 +165,9 @@ pub fn apply_with_history(
                 Manager::Dotfiles => "dotfiles",
                 Manager::Repos => "git",
             };
-            let what_happened = if run.is_err() {
-                format!("o `{program}` falhou e, além disso, não consegui")
-            } else {
-                "a instalação foi feita, mas não consegui".to_string()
+            let what_happened = match &run {
+                Err(e) => format!("o `{program}` falhou ({e:#}) e, além disso, não consegui"),
+                Ok(()) => "a instalação foi feita, mas não consegui".to_string(),
             };
             let after_plan =
                 after().with_context(|| format!("{what_happened} conferir o estado depois"))?;
@@ -838,6 +837,91 @@ mod tests {
         );
         assert!(r.is_err());
         assert_eq!(hist[0].result, ExecResult::Failed { code: None });
+    }
+
+    /// O passo termina com `falha` (ou dá certo) e o que vem depois dele falha: a gravação do
+    /// histórico se `quebra_historico`, a conferência do estado se não.
+    fn erro_depois_do_passo(
+        plan: &Plan,
+        falha: Option<RunnerError>,
+        quebra_historico: bool,
+        path: &std::path::Path,
+    ) -> String {
+        let mut output = Vec::new();
+        let r = apply_with_history(
+            plan,
+            true,
+            &mut Cursor::new(b"s\n".to_vec()),
+            &mut output,
+            || Ok(true),
+            |_| {
+                if quebra_historico {
+                    crate::testutil::quebrar_historico(path);
+                }
+                match &falha {
+                    Some(e) => Err(e.clone().into()),
+                    None => Ok(()),
+                }
+            },
+            || {
+                if quebra_historico {
+                    Ok(plan.clone())
+                } else {
+                    Err(anyhow::anyhow!("a leitura falhou"))
+                }
+            },
+            path,
+            AGORA,
+        );
+        format!("{:#}", r.err().unwrap())
+    }
+
+    #[test]
+    fn passo_que_falha_sem_conferir_o_estado_diz_por_que_o_comando_falhou() {
+        let tmp = TmpDir::novo();
+        let falha = RunnerError::Failed {
+            program: "sudo".into(),
+            code: Some(1),
+        };
+        assert_eq!(
+            erro_depois_do_passo(
+                &plano(&["sl"], &[]),
+                Some(falha),
+                false,
+                &tmp.path().join("nodus/history.jsonl"),
+            ),
+            "o `sudo`/`pacman` falhou (`sudo` terminou com erro (código 1)) e, além disso, não consegui conferir o estado depois: a leitura falhou"
+        );
+    }
+
+    #[test]
+    fn passo_que_nem_inicia_sem_gravar_o_historico_diz_por_que_o_comando_falhou() {
+        let tmp = TmpDir::novo();
+        let path = tmp.path().join("nodus/history.jsonl");
+        let falha = RunnerError::NotFound {
+            program: "flatpak".into(),
+        };
+        assert_eq!(
+            erro_depois_do_passo(&plano(&[], &["org.a.B"]), Some(falha), true, &path),
+            format!(
+                "o `flatpak` falhou (`flatpak` não encontrado) e, além disso, não consegui gravar o histórico: {} não é um arquivo comum",
+                path.display()
+            )
+        );
+    }
+
+    #[test]
+    fn passo_que_deu_certo_sem_conferir_o_estado_diz_que_a_instalacao_foi_feita() {
+        let tmp = TmpDir::novo();
+        assert_eq!(
+            erro_depois_do_passo(
+                &plano(&["sl"], &[]),
+                None,
+                false,
+                &tmp.path().join("nodus/history.jsonl"),
+            ),
+            "a instalação foi feita, mas não consegui conferir o estado depois: a leitura falhou"
+        );
     }
 
     #[test]
