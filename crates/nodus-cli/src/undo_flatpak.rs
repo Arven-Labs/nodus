@@ -92,7 +92,7 @@ pub fn undo(
             },
         },
     };
-    let what_happened = if run.is_err() {
+    let what_happened = if matches!(result, ExecResult::Failed { code: Some(_) }) {
         "o `flatpak` falhou e, além disso, não consegui"
     } else {
         "a remoção foi feita, mas não consegui"
