@@ -394,7 +394,15 @@ mod tests {
     fn ajuda_do_history_undo_cita_flatpak_e_dotfiles() {
         confere_ajuda(
             &["history", "undo"],
-            "Desfaz a entrada `n`, depois de mostrar o plano e pedir confirmação. Pacman: simula e roda `sudo pacman -Rs` no que ela instalou e segue instalado de propósito. Flatpak: `flatpak uninstall --user`. `dotfiles adopt`: devolve o arquivo ao HOME. `dotfiles link`: remove o symlink. Reversões, `repos sync` e `updates apply` não têm desfazer.",
+            "Desfaz a entrada `n`, depois de mostrar o plano e pedir confirmação. Pacman: simula e roda `sudo pacman -Rs` no que ela instalou e segue instalado de propósito. Flatpak: `flatpak uninstall --user`. `dotfiles adopt`: troca o symlink por uma cópia; a pasta-fonte não muda. `dotfiles link`: remove o symlink. Reversões, `repos sync` e `updates apply` não têm desfazer.",
+        );
+    }
+
+    #[test]
+    fn ajuda_do_preset_apply_diz_o_que_nao_instala() {
+        confere_ajuda(
+            &["preset", "apply"],
+            "Instala o que falta: pacotes pacman (`sudo pacman -S --needed`) e depois apps Flatpak (`flatpak install --user`, remote `flathub`). Cada passo mostra o comando e pede confirmação. Pacote fora dos repositórios (AUR, local) não é instalado: aparece como indisponível.",
         );
     }
 
@@ -425,7 +433,7 @@ mod tests {
     fn ajuda_do_snapshot_cita_os_dotfiles() {
         confere_ajuda(
             &["snapshot"],
-            "Grava um snapshot desta máquina (SO, capacidades, pacotes instalados de propósito, apps Flatpak e o estado dos dotfiles da lista, nunca o conteúdo) em `<dotfiles_dir>/.nodus/snapshots/<rótulo>.json`, para versionar no seu repositório e comparar máquinas. Sem segredos, hora ou versões. O nodus não roda git: o commit é seu. Regravar substitui o arquivo do mesmo rótulo.",
+            "Grava um snapshot desta máquina (SO, capacidades, pacotes instalados de propósito, apps Flatpak e o estado dos dotfiles da lista, nunca o conteúdo) em `<dotfiles_dir>/.nodus/snapshots/<rótulo>.json`, para versionar no seu repositório e comparar máquinas. Sem segredos, hora ou versões de pacotes. O nodus não roda git: o commit é seu. Regravar substitui o arquivo do mesmo rótulo.",
         );
     }
 
