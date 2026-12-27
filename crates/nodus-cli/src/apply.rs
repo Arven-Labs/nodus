@@ -164,7 +164,7 @@ pub fn apply_with_history(
             };
             let (program, step) = match manager {
                 Manager::Pacman => ("sudo`/`pacman", "pacman"),
-                Manager::Flatpak => ("flatpak", "Flatpak"),
+                Manager::Flatpak => ("flatpak", "pacman"),
                 Manager::Dotfiles => ("dotfiles", "dotfiles"),
                 Manager::Repos => ("git", "git"),
             };
