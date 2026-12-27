@@ -2,6 +2,14 @@
 
 Mais recente no topo.
 
+### 2026-12-27 — Sessão 142, P-31 (3): o teto do trecho de exceções é o mesmo na CLI e na GUI (#840)
+
+- **Aprovado pelo dono** ("sim"). Manutenção: **não aproxima o produto da vez** (anchor).
+- **Mudança:** teste em `desktop/tests/preset_status.test.mjs` que lê `EXCEPTION_LIST_LIMIT` de `crates/nodus-cli/src/render.rs` e confere onde o `exceptionSnippet` corta; o `render.rs` entrou no filtro do `CI Desktop`. Nenhum código do app mudou.
+- **Testes:** é caracterização (os valores já eram iguais), **sem rodada vermelha**. A prova é o #841 (fechado): com base na branch do PR, mudar só o `render.rs` (teto 21, com a linha antiga comentada acima) disparou o `CI Desktop` (run 52061052907, `cc7add0`) e caiu só o teste novo.
+- **Revisões** sobre `3168930` (`security-auditor` e revisor adversarial): nada crítico nem de segurança. As sugestões aplicadas em `b782db8` (busca ancorada, nomes mostrados, comentário do workflow) não foram relidas.
+- **Não verificado:** filtro em arquivo renomeado. O `CI Desktop` continua fora dos checks obrigatórios.
+
 ### 2026-12-27 — Sessão 141, P-31 (2): o `CI Desktop` roda quando o `history.rs` do núcleo muda (#838)
 
 - **Plano aprovado pelo dono** ("segue a recomendação"). Manutenção de CI: **não aproxima o produto da vez** (anchor).
