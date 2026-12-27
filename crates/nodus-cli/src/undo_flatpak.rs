@@ -96,8 +96,12 @@ pub fn undo(
         Err(e) => format!("o `flatpak` falhou ({e:#}) e, além disso, não consegui"),
         Ok(()) => "a remoção foi feita, mas não consegui".to_string(),
     };
-    let after =
-        after_installed().with_context(|| format!("{what_happened} conferir o estado depois"))?;
+    let after = after_installed().with_context(|| {
+        format!(
+            "{what_happened} conferir o estado depois, então este passo não foi registrado no \
+             histórico"
+        )
+    })?;
     let entry = entry_for_flatpak_undo(
         req.n,
         &candidates.remove,
@@ -295,7 +299,7 @@ mod tests {
         assert!(s.gravadas.is_empty());
         assert_eq!(
             format!("{:#}", s.resultado.unwrap_err()),
-            "a remoção foi feita, mas não consegui conferir o estado depois: flatpak list falhou"
+            "a remoção foi feita, mas não consegui conferir o estado depois, então este passo não foi registrado no histórico: flatpak list falhou"
         );
     }
 
@@ -305,7 +309,7 @@ mod tests {
             .into_iter()
             .filter_map(|(falha, causa)| {
                 let esperado = format!(
-                    "o `flatpak` falhou ({causa}) e, além disso, não consegui conferir o estado depois: flatpak list falhou"
+                    "o `flatpak` falhou ({causa}) e, além disso, não consegui conferir o estado depois, então este passo não foi registrado no histórico: flatpak list falhou"
                 );
                 let s = rodar(Cenario {
                     erro_do_comando: Some(falha.clone()),

@@ -2,6 +2,14 @@
 
 Mais recente no topo.
 
+### 2026-12-27 — Sessão 145, P-26: o erro diz que o passo não entrou no histórico quando a conferência falha (#853)
+
+- **Texto escolhido pelo dono:** "..., não consegui conferir o estado depois, então este passo não foi registrado no histórico". Vale para `preset apply` e os dois `history undo`. **Não aproxima o produto da vez** (anchor).
+- **Testes:** vermelho em `1f7fd58` com exatamente as 7 falhas previstas (run 52125054216). CI verde em `7d2bbd1` (run 52125963674).
+- **Mutações sobre `7d2bbd1`**, todas caídas nos testes previstos: texto antigo em `apply.rs` (#854, 3), `undo.rs` (#855, 2) e `undo_flatpak.rs` (#856, 2); gravar uma entrada quando a conferência falha, só em `apply.rs` (#857, 3, pelas asserções do histórico). Nos dois `undo` a mutação de gravação não foi feita.
+- **Revisão adversária** sobre `eed761f`: nada crítico nem importante. **Fora do plano, só doc:** a docstring de `apply_with_history` e o `SECURITY.md` diziam que todo passo executado era gravado; os dois ganharam a exceção. Depois da revisão só mudaram doc e comentário.
+- **Não verificado:** a saída num terminal real com a conferência falhando (o `main` imprime com `Debug`, a causa vem sob "Caused by:").
+
 ### 2026-12-27 — Sessão 144, P-26: o erro diz por que o comando falhou quando o passo seguinte também falha (#847)
 
 - **Texto escolhido pelo dono** (causa no começo): "o `flatpak` falhou (`flatpak` não encontrado) e, além disso, não consegui ...". Vale para `preset apply` e `history undo`; o caminho em que o comando dá certo não muda. **Não aproxima o produto da vez** (anchor).

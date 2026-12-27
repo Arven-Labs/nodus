@@ -124,8 +124,12 @@ pub fn undo(
         Err(e) => format!("o `sudo`/`pacman` falhou ({e:#}) e, além disso, não consegui"),
         Ok(()) => "a remoção foi feita, mas não consegui".to_string(),
     };
-    let after =
-        after_installed().with_context(|| format!("{what_happened} conferir o estado depois"))?;
+    let after = after_installed().with_context(|| {
+        format!(
+            "{what_happened} conferir o estado depois, então este passo não foi registrado no \
+             histórico"
+        )
+    })?;
     let entry = entry_for_undo(
         req.n,
         &candidates.remove,
@@ -347,7 +351,7 @@ mod tests {
         assert!(s.gravadas.is_empty());
         assert_eq!(
             format!("{:#}", s.resultado.unwrap_err()),
-            "a remoção foi feita, mas não consegui conferir o estado depois: pacman -Q falhou"
+            "a remoção foi feita, mas não consegui conferir o estado depois, então este passo não foi registrado no histórico: pacman -Q falhou"
         );
     }
 
@@ -357,7 +361,7 @@ mod tests {
             .into_iter()
             .filter_map(|(falha, causa)| {
                 let esperado = format!(
-                    "o `sudo`/`pacman` falhou ({causa}) e, além disso, não consegui conferir o estado depois: pacman -Q falhou"
+                    "o `sudo`/`pacman` falhou ({causa}) e, além disso, não consegui conferir o estado depois, então este passo não foi registrado no histórico: pacman -Q falhou"
                 );
                 let s = rodar(Cenario {
                     erro_do_comando: Some(falha.clone()),
