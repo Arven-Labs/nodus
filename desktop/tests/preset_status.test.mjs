@@ -225,12 +225,15 @@ test("21 nomes omitem um", () => {
 test("o trecho corta no mesmo teto da CLI (`EXCEPTION_LIST_LIMIT`)", () => {
   // O teto é repetido no TypeScript. Lê o `.rs` para não divergirem.
   const rust = readFileSync(new URL("../../crates/nodus-cli/src/render.rs", import.meta.url), "utf8");
-  const achado = /const EXCEPTION_LIST_LIMIT: usize = (\d+);/.exec(rust);
+  const achado = /^const EXCEPTION_LIST_LIMIT: usize = (\d+);$/m.exec(rust);
   assert.notEqual(achado, null, "a constante da CLI existe com esse formato");
   const teto = Number(achado[1]);
   for (const tableExists of [false, true]) {
     assert.doesNotMatch(exceptionSnippet("notebook", comAdd(pkgs(teto), tableExists)).body, /omitidos/);
-    assert.match(exceptionSnippet("notebook", comAdd(pkgs(teto + 1), tableExists)).body, /\+1 omitidos/);
+    const { body } = exceptionSnippet("notebook", comAdd(pkgs(teto + 1), tableExists));
+    assert.match(body, /\+1 omitidos/);
+    assert.ok(body.includes(`"${pkgs(teto).at(-1)}"`), "o último nome dentro do teto aparece");
+    assert.ok(!body.includes(`"${pkgs(teto + 1).at(-1)}"`), "o primeiro além do teto não aparece");
   }
 });
 
