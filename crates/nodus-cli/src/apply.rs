@@ -169,8 +169,12 @@ pub fn apply_with_history(
                 Err(e) => format!("o `{program}` falhou ({e:#}) e, além disso, não consegui"),
                 Ok(()) => "a instalação foi feita, mas não consegui".to_string(),
             };
-            let after_plan =
-                after().with_context(|| format!("{what_happened} conferir o estado depois"))?;
+            let after_plan = after().with_context(|| {
+                format!(
+                    "{what_happened} conferir o estado depois, então este passo não foi \
+                     registrado no histórico"
+                )
+            })?;
             let entry = match manager {
                 Manager::Pacman => entry_from(plan, &after_plan, command, result, now_unix),
                 Manager::Flatpak => {

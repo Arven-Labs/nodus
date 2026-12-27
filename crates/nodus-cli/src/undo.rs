@@ -124,8 +124,12 @@ pub fn undo(
         Err(e) => format!("o `sudo`/`pacman` falhou ({e:#}) e, além disso, não consegui"),
         Ok(()) => "a remoção foi feita, mas não consegui".to_string(),
     };
-    let after =
-        after_installed().with_context(|| format!("{what_happened} conferir o estado depois"))?;
+    let after = after_installed().with_context(|| {
+        format!(
+            "{what_happened} conferir o estado depois, então este passo não foi registrado no \
+             histórico"
+        )
+    })?;
     let entry = entry_for_undo(
         req.n,
         &candidates.remove,
