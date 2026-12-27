@@ -2,6 +2,14 @@
 
 Mais recente no topo.
 
+### 2026-12-27 — Sessão 146, P-31 (1): o `--help` e o README do desktop dizem o que o código faz (#858)
+
+- **Ajuda da CLI** (textos escolhidos pelo dono): `snapshot` diz "versões de pacotes"; `history undo` diz que o `dotfiles adopt` troca o symlink por uma cópia e que a pasta-fonte não muda; `preset apply` diz que pacote que falta e está fora dos repositórios não é instalado. **README do desktop:** só o `konsole` abre terminal, e a linha dos Dotfiles cita "Ligar todos no terminal". **Não aproxima o produto da vez** (anchor).
+- **Testes:** vermelho em `b490e49` com as 3 falhas previstas (run 52132626321). CI verde em `e2343fa` (run 52133992328; `CI Desktop` 52133992214). A frase do `preset apply` mudou depois do vermelho (achado da revisão): a versão final do teste não teve rodada vermelha, e a mutação m3 a prova.
+- **Mutações sobre `e2343fa`**, cada uma derrubando só o seu teste: #859 (`snapshot`), #860 (`history undo`), #861 (`preset apply` sem "que falta").
+- **Revisão adversária** sobre `2ceeb37`: nada crítico nem importante. S1 (a frase era falsa para AUR já instalado) corrigida com texto escolhido pelo dono.
+- **Limites:** com `NODUS_TERMINAL` inválida a janela dá erro em vez de mostrar o comando, e o README não cita a variável. O README não tem teste. Não verificado: o `--help` e a janela rodando de verdade.
+
 ### 2026-12-27 — Sessão 145, P-26: o erro diz que o passo não entrou no histórico quando a conferência falha (#853)
 
 - **Texto escolhido pelo dono:** "..., não consegui conferir o estado depois, então este passo não foi registrado no histórico". Vale para `preset apply` e os dois `history undo`. **Não aproxima o produto da vez** (anchor).
