@@ -347,7 +347,7 @@ mod tests {
         assert!(s.gravadas.is_empty());
         assert_eq!(
             format!("{:#}", s.resultado.unwrap_err()),
-            "a remoção foi feita, mas não consegui conferir o estado depois: pacman -Q falhou"
+            "a remoção foi feita, mas não consegui conferir o estado depois, então este passo não foi registrado no histórico: pacman -Q falhou"
         );
     }
 
@@ -357,7 +357,7 @@ mod tests {
             .into_iter()
             .filter_map(|(falha, causa)| {
                 let esperado = format!(
-                    "o `sudo`/`pacman` falhou ({causa}) e, além disso, não consegui conferir o estado depois: pacman -Q falhou"
+                    "o `sudo`/`pacman` falhou ({causa}) e, além disso, não consegui conferir o estado depois, então este passo não foi registrado no histórico: pacman -Q falhou"
                 );
                 let s = rodar(Cenario {
                     erro_do_comando: Some(falha.clone()),

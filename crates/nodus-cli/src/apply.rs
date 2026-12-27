@@ -879,19 +879,16 @@ mod tests {
     #[test]
     fn passo_que_falha_sem_conferir_o_estado_diz_por_que_o_comando_falhou() {
         let tmp = TmpDir::novo();
+        let path = tmp.path().join("nodus/history.jsonl");
         let falha = RunnerError::Failed {
             program: "sudo".into(),
             code: Some(1),
         };
         assert_eq!(
-            erro_depois_do_passo(
-                &plano(&["sl"], &[]),
-                Some(falha),
-                false,
-                &tmp.path().join("nodus/history.jsonl"),
-            ),
-            "o `sudo`/`pacman` falhou (`sudo` terminou com erro (código 1)) e, além disso, não consegui conferir o estado depois: a leitura falhou"
+            erro_depois_do_passo(&plano(&["sl"], &[]), Some(falha), false, &path),
+            "o `sudo`/`pacman` falhou (`sudo` terminou com erro (código 1)) e, além disso, não consegui conferir o estado depois, então este passo não foi registrado no histórico: a leitura falhou"
         );
+        assert!(crate::history::read(&path).unwrap().is_empty());
     }
 
     #[test]
@@ -913,15 +910,45 @@ mod tests {
     #[test]
     fn passo_que_deu_certo_sem_conferir_o_estado_diz_que_a_instalacao_foi_feita() {
         let tmp = TmpDir::novo();
+        let path = tmp.path().join("nodus/history.jsonl");
         assert_eq!(
-            erro_depois_do_passo(
-                &plano(&["sl"], &[]),
-                None,
-                false,
-                &tmp.path().join("nodus/history.jsonl"),
-            ),
-            "a instalação foi feita, mas não consegui conferir o estado depois: a leitura falhou"
+            erro_depois_do_passo(&plano(&["sl"], &[]), None, false, &path),
+            "a instalação foi feita, mas não consegui conferir o estado depois, então este passo não foi registrado no histórico: a leitura falhou"
         );
+        assert!(crate::history::read(&path).unwrap().is_empty());
+    }
+
+    #[test]
+    fn falha_na_conferencia_do_segundo_passo_mantem_o_primeiro_no_historico() {
+        let tmp = TmpDir::novo();
+        let path = tmp.path().join("nodus/history.jsonl");
+        let plan = plano(&["sl"], &["org.a.B"]);
+        let mut conferencias = 0;
+        let r = apply_with_history(
+            &plan,
+            true,
+            &mut Cursor::new(b"s\ns\n".to_vec()),
+            &mut Vec::new(),
+            || Ok(true),
+            |_| Ok(()),
+            || {
+                conferencias += 1;
+                if conferencias == 1 {
+                    Ok(plano(&[], &["org.a.B"]))
+                } else {
+                    Err(anyhow::anyhow!("a leitura falhou"))
+                }
+            },
+            &path,
+            AGORA,
+        );
+        assert_eq!(
+            format!("{:#}", r.err().unwrap()),
+            "a instalação foi feita, mas não consegui conferir o estado depois, então este passo não foi registrado no histórico: a leitura falhou"
+        );
+        let gravado = crate::history::read(&path).unwrap();
+        assert_eq!(gravado.len(), 1);
+        assert_eq!(gravado[0].installed, ["sl"]);
     }
 
     #[test]
