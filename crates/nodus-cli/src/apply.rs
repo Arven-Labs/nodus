@@ -206,7 +206,7 @@ pub fn apply_with_history(
             executed.push(manager);
             last_after = Some(after_plan);
             run.map_err(|e| {
-                if flatpak_left {
+                if flatpak_left && step == "x" {
                     anyhow::anyhow!(
                         "o `{program}` não concluiu ({e:#}), então o passo do Flatpak não foi executado"
                     )
