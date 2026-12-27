@@ -197,7 +197,7 @@ pub fn apply_with_history(
             };
             crate::history::append(history_path, &entry).with_context(|| {
                 let not_run = if flatpak_left {
-                    " (o passo do Flatpak não foi executado)"
+                    ""
                 } else {
                     ""
                 };
