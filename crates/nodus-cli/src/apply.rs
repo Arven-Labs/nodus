@@ -165,10 +165,9 @@ pub fn apply_with_history(
                 Manager::Dotfiles => "dotfiles",
                 Manager::Repos => "git",
             };
-            let what_happened = if run.is_err() {
-                format!("o `{program}` falhou e, além disso, não consegui")
-            } else {
-                "a instalação foi feita, mas não consegui".to_string()
+            let what_happened = match &run {
+                Err(e) => format!("o `{program}` falhou ({e:#}) e, além disso, não consegui"),
+                Ok(()) => "a instalação foi feita, mas não consegui".to_string(),
             };
             let after_plan =
                 after().with_context(|| format!("{what_happened} conferir o estado depois"))?;

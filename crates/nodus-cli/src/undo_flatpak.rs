@@ -92,10 +92,9 @@ pub fn undo(
             },
         },
     };
-    let what_happened = if run.is_err() {
-        "o `flatpak` falhou e, além disso, não consegui"
-    } else {
-        "a remoção foi feita, mas não consegui"
+    let what_happened = match &run {
+        Err(e) => format!("o `flatpak` falhou ({e:#}) e, além disso, não consegui"),
+        Ok(()) => "a remoção foi feita, mas não consegui".to_string(),
     };
     let after =
         after_installed().with_context(|| format!("{what_happened} conferir o estado depois"))?;
