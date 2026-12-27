@@ -2,6 +2,14 @@
 
 Mais recente no topo.
 
+### 2026-12-27 — Sessão 144, P-26: o erro diz por que o comando falhou quando o passo seguinte também falha (#847)
+
+- **Texto escolhido pelo dono** (causa no começo): "o `flatpak` falhou (`flatpak` não encontrado) e, além disso, não consegui ...". Vale para `preset apply` e `history undo`; o caminho em que o comando dá certo não muda. **Não aproxima o produto da vez** (anchor).
+- **Testes:** vermelho em `f68359e` com exatamente 6 falhas; 1 teste novo do caminho de sucesso passou de primeira. CI verde em `c952655`.
+- **Mutações sobre `c952655`** (tirar a causa): apply (#848), undo (#851) e Flatpak (#852), 2 testes cada, os previstos. **#849 e #850 não provaram nada** (o clippy barrou o `format!` sem argumento) e foram refeitas.
+- **Revisão adversária** sobre `c952655`: nada crítico nem importante no código.
+- **Não verificado:** a saída no terminal real (o `main` imprime com `Debug`, o 2º erro vem sob "Caused by:"); `RunnerError::Spawn` sem teste.
+
 ### 2026-12-27 — Sessão 143, P-26: testes do erro do `history undo` quando falha depois do comando (#842)
 
 - **Aprovado pelo dono** ("pode"). Só testes; **não aproxima o produto da vez** (anchor).
