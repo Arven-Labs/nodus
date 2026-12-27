@@ -105,10 +105,10 @@ pub struct Applied {
 /// chegou a rodar, mesmo que tenha falhado (é quando o registro mais importa); não grava em recusa,
 /// plano vazio, remote ausente nem sem terminal, porque nada mudou. Também não grava o passo cuja
 /// conferência do estado depois falha: o comando rodou, e o erro diz que não houve registro.
-/// `now_unix` é o momento em que o apply começou (antes da confirmação). Com terminal e algo a instalar, o histórico é conferido
-/// antes da primeira pergunta, com espaço para todos os passos; se mesmo assim não der para gravar
-/// depois, o erro diz o que já aconteceu. A conferência vem antes das recusas do Flatpak em
-/// `apply`: com os dois problemas, o erro do histórico aparece primeiro, e a recusa por falta do
+/// `now_unix` é o momento em que o apply começou (antes da confirmação). Com terminal e algo a
+/// instalar, o histórico é conferido antes da primeira pergunta, com espaço para todos os passos;
+/// se mesmo assim não der para gravar depois, o erro diz o que já aconteceu. A conferência vem
+/// antes das recusas do Flatpak em `apply`: com os dois problemas, o erro do histórico aparece primeiro, e a recusa por falta do
 /// Flatpak ou do `flathub` deixa o arquivo vazio criado.
 #[allow(clippy::too_many_arguments)]
 pub fn apply_with_history(
