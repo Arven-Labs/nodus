@@ -747,6 +747,42 @@ mod tests {
         assert!(hist[0].installed.is_empty());
     }
 
+    /// O erro de um `apply` em que o comando de `quem` falha e o histórico é gravado.
+    fn erro_do_comando(plan: &Plan, quem: Manager, programa: &str) -> String {
+        let falha = anyhow::Error::from(RunnerError::Failed {
+            program: programa.into(),
+            code: Some(1),
+        });
+        let (r, ..) = rodar_em_sequencia(
+            plan,
+            true,
+            "s\ns\n",
+            Some((quem, falha)),
+            vec![plan.clone()],
+        );
+        format!("{:#}", r.unwrap_err())
+    }
+
+    #[test]
+    fn comando_do_pacman_que_falha_com_flatpak_no_plano_diz_que_o_flatpak_nao_rodou() {
+        assert_eq!(
+            erro_do_comando(&plano(&["sl"], &["org.a.B"]), Manager::Pacman, "sudo"),
+            "o `sudo`/`pacman` falhou (`sudo` terminou com erro (código 1)), então o passo do Flatpak não foi executado"
+        );
+    }
+
+    #[test]
+    fn comando_que_falha_sem_passo_por_rodar_mantem_o_erro_do_comando() {
+        assert_eq!(
+            erro_do_comando(&plano(&["sl"], &[]), Manager::Pacman, "sudo"),
+            "`sudo` terminou com erro (código 1)"
+        );
+        assert_eq!(
+            erro_do_comando(&plano(&["sl"], &["org.a.B"]), Manager::Flatpak, "flatpak"),
+            "`flatpak` terminou com erro (código 1)"
+        );
+    }
+
     #[test]
     fn falha_do_pacman_grava_so_a_entrada_do_pacman() {
         let falha = anyhow::Error::from(RunnerError::Failed {
