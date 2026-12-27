@@ -107,8 +107,7 @@ pub fn undo(
         result,
         req.now_unix,
     );
-    crate::history::append(history_path, &entry)
-        .with_context(|| format!("{what_happened} gravar o histórico"))?;
+    crate::history::append(history_path, &entry)?;
     run?;
     Ok(Outcome::Executed)
 }
