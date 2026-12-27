@@ -891,7 +891,7 @@ mod tests {
         };
         assert_eq!(
             erro_depois_do_passo(&plano(&["sl"], &[]), Some(falha), false, &path),
-            "o `sudo`/`pacman` falhou (`sudo` terminou com erro (código 1)) e, além disso, não consegui conferir o estado depois, então este passo não foi registrado no histórico: a leitura falhou"
+            "o `sudo`/`pacman` falhou (`sudo` terminou com erro (código 1)) e, além disso, não consegui conferir o estado depois, então o passo do pacman não foi registrado no histórico: a leitura falhou"
         );
         assert!(crate::history::read(&path).unwrap().is_empty());
     }
@@ -918,7 +918,7 @@ mod tests {
         let path = tmp.path().join("nodus/history.jsonl");
         assert_eq!(
             erro_depois_do_passo(&plano(&["sl"], &[]), None, false, &path),
-            "a instalação foi feita, mas não consegui conferir o estado depois, então este passo não foi registrado no histórico: a leitura falhou"
+            "a instalação foi feita, mas não consegui conferir o estado depois, então o passo do pacman não foi registrado no histórico: a leitura falhou"
         );
         assert!(crate::history::read(&path).unwrap().is_empty());
     }
@@ -949,11 +949,69 @@ mod tests {
         );
         assert_eq!(
             format!("{:#}", r.err().unwrap()),
-            "a instalação foi feita, mas não consegui conferir o estado depois, então este passo não foi registrado no histórico: a leitura falhou"
+            "a instalação foi feita, mas não consegui conferir o estado depois, então o passo do Flatpak não foi registrado no histórico: a leitura falhou"
         );
         let gravado = crate::history::read(&path).unwrap();
         assert_eq!(gravado.len(), 1);
         assert_eq!(gravado[0].installed, ["sl"]);
+    }
+
+    #[test]
+    fn conferencia_que_falha_no_pacman_diz_que_o_flatpak_nao_rodou() {
+        let tmp = TmpDir::novo();
+        let path = tmp.path().join("nodus/history.jsonl");
+        let execs = Cell::new(0);
+        let r = apply_with_history(
+            &plano(&["sl"], &["org.a.B"]),
+            true,
+            &mut Cursor::new(b"s\ns\n".to_vec()),
+            &mut Vec::new(),
+            || Ok(true),
+            |_| {
+                execs.set(execs.get() + 1);
+                Ok(())
+            },
+            || Err(anyhow::anyhow!("a leitura falhou")),
+            &path,
+            AGORA,
+        );
+        assert_eq!(
+            format!("{:#}", r.err().unwrap()),
+            "a instalação foi feita, mas não consegui conferir o estado depois, então o passo do pacman não foi registrado no histórico e o passo do Flatpak não foi executado: a leitura falhou"
+        );
+        assert_eq!(execs.get(), 1);
+        assert!(crate::history::read(&path).unwrap().is_empty());
+    }
+
+    #[test]
+    fn gravacao_que_falha_no_pacman_diz_que_o_flatpak_nao_rodou() {
+        let tmp = TmpDir::novo();
+        let path = tmp.path().join("nodus/history.jsonl");
+        let plan = plano(&["sl"], &["org.a.B"]);
+        let execs = Cell::new(0);
+        let r = apply_with_history(
+            &plan,
+            true,
+            &mut Cursor::new(b"s\ns\n".to_vec()),
+            &mut Vec::new(),
+            || Ok(true),
+            |_| {
+                execs.set(execs.get() + 1);
+                crate::testutil::quebrar_historico(&path);
+                Ok(())
+            },
+            || Ok(plan.clone()),
+            &path,
+            AGORA,
+        );
+        assert_eq!(
+            format!("{:#}", r.err().unwrap()),
+            format!(
+                "a instalação foi feita, mas não consegui gravar o histórico (o passo do Flatpak não foi executado): {} não é um arquivo comum",
+                path.display()
+            )
+        );
+        assert_eq!(execs.get(), 1);
     }
 
     #[test]
