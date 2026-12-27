@@ -176,7 +176,7 @@ pub fn apply_with_history(
                 Ok(()) => "a instalação foi feita, mas não consegui".to_string(),
             };
             let after_plan = after().with_context(|| {
-                let not_run = if flatpak_left {
+                let not_run = if flatpak_left && step == "x" {
                     " e o passo do Flatpak não foi executado"
                 } else {
                     ""
