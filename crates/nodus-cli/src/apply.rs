@@ -104,7 +104,9 @@ pub struct Applied {
 /// `apply` mais o registro no histórico: uma entrada por passo executado. Grava quando o comando
 /// chegou a rodar, mesmo que tenha falhado (é quando o registro mais importa); não grava em recusa,
 /// plano vazio, remote ausente nem sem terminal, porque nada mudou. Também não grava o passo cuja
-/// conferência do estado depois falha: o comando rodou, e o erro diz que não houve registro.
+/// conferência do estado depois falha: o comando rodou, e o erro diz que não houve registro. Essa
+/// falha, ou a de gravação, encerra o apply: se foi no pacman e havia passo de Flatpak, o erro diz
+/// que ele não foi executado.
 /// `now_unix` é o momento em que o apply começou (antes da confirmação). Com terminal e algo a
 /// instalar, o histórico é conferido antes da primeira pergunta, com espaço para todos os passos;
 /// se mesmo assim não der para gravar depois, o erro diz o que já aconteceu. A conferência vem
@@ -160,20 +162,28 @@ pub fn apply_with_history(
                     },
                 },
             };
-            let program = match manager {
-                Manager::Pacman => "sudo`/`pacman",
-                Manager::Flatpak => "flatpak",
-                Manager::Dotfiles => "dotfiles",
-                Manager::Repos => "git",
+            let (program, step) = match manager {
+                Manager::Pacman => ("sudo`/`pacman", "pacman"),
+                Manager::Flatpak => ("flatpak", "Flatpak"),
+                Manager::Dotfiles => ("dotfiles", "dotfiles"),
+                Manager::Repos => ("git", "git"),
             };
+            // O erro daqui encerra o `apply` inteiro: depois do pacman, o Flatpak nem é perguntado.
+            let flatpak_left =
+                matches!(manager, Manager::Pacman) && flatpak_install_command(plan).is_some();
             let what_happened = match &run {
                 Err(e) => format!("o `{program}` falhou ({e:#}) e, além disso, não consegui"),
                 Ok(()) => "a instalação foi feita, mas não consegui".to_string(),
             };
             let after_plan = after().with_context(|| {
+                let not_run = if flatpak_left {
+                    " e o passo do Flatpak não foi executado"
+                } else {
+                    ""
+                };
                 format!(
-                    "{what_happened} conferir o estado depois, então este passo não foi \
-                     registrado no histórico"
+                    "{what_happened} conferir o estado depois, então o passo do {step} não foi \
+                     registrado no histórico{not_run}"
                 )
             })?;
             let entry = match manager {
@@ -185,8 +195,14 @@ pub fn apply_with_history(
                 Manager::Dotfiles => bail!("o apply não instala dotfiles"),
                 Manager::Repos => bail!("o apply não avança repositórios"),
             };
-            crate::history::append(history_path, &entry)
-                .with_context(|| format!("{what_happened} gravar o histórico"))?;
+            crate::history::append(history_path, &entry).with_context(|| {
+                let not_run = if flatpak_left {
+                    " (o passo do Flatpak não foi executado)"
+                } else {
+                    ""
+                };
+                format!("{what_happened} gravar o histórico{not_run}")
+            })?;
             executed.push(manager);
             last_after = Some(after_plan);
             run
