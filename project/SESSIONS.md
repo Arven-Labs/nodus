@@ -2,6 +2,14 @@
 
 Mais recente no topo.
 
+### 2026-12-27 — Sessão 148, P-26: quando o comando do pacman não conclui, o erro diz que o Flatpak não rodou (#871)
+
+- **Agora** (textos escolhidos pelo dono): num plano com Flatpak, "o `sudo`/`pacman` não concluiu (<causa>), então o passo do Flatpak não foi executado". Sem passo de Flatpak, o erro não muda. "Não concluiu" porque o código 1 também é o da recusa no `[Y/n]` (medido com `-Syu`; com `-S` é inferência). ADR 0015 (decisão 3) atualizado. **Não aproxima o produto da vez** (anchor).
+- **Testes:** vermelho em `1e8908d` (1 falha, run 52146032483) e em `842664e` (a mesma, run 52146765998; parou na 1ª asserção, então os casos de sinal e `sudo` ausente não rodaram antes da correção). O teste dos casos sem a frase passou de primeira (caracterização; prova: #873 e #874). CI verde em `9dd56d6` (run 52146940215).
+- **Mutações sobre `9dd56d6`**, cada uma só no teste previsto: #872, #873, #874.
+- **Revisão adversária** em `2d9bbed`: nada crítico, 2 importantes (a palavra "falhou" na recusa; o registro), corrigidos. Releitura até `9dd56d6`: sem achado crítico nem importante.
+- **Limite:** o erro composto (comando e depois conferência ou gravação) ainda diz "falhou", inclusive quando a pessoa recusou no prompt, no `apply` e no `history undo`. Não verificado: a mensagem num terminal de verdade.
+
 ### 2026-12-27 — Sessão 147, P-26: o erro do `preset apply` nomeia o passo sem registro e diz que o Flatpak não rodou (#862)
 
 - **Antes:** num plano com pacman e Flatpak, se a conferência ou a gravação depois do pacman falhava, o `apply` parava sem perguntar o Flatpak e o erro dizia só "este passo" (conferência) ou nada sobre o passo (gravação). **Agora** (textos escolhidos pelo dono; o da gravação foi decidido depois do plano, por achado da revisão): os dois erros nomeiam o passo e, se foi o pacman num plano com Flatpak, dizem que o Flatpak não foi executado. ADR 0015 (decisão 5) e `SECURITY.md` ganharam a exceção. **Não aproxima o produto da vez** (anchor).
