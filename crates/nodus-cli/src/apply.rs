@@ -106,7 +106,7 @@ pub struct Applied {
 /// plano vazio, remote ausente nem sem terminal, porque nada mudou. Também não grava o passo cuja
 /// conferência do estado depois falha: o comando rodou, e o erro diz que não houve registro. Essa
 /// falha, ou a de gravação, encerra o apply: se foi no pacman e havia passo de Flatpak, o erro diz
-/// que ele não foi executado.
+/// que ele não foi executado. O mesmo vale quando só o comando do pacman não conclui.
 /// `now_unix` é o momento em que o apply começou (antes da confirmação). Com terminal e algo a
 /// instalar, o histórico é conferido antes da primeira pergunta, com espaço para todos os passos;
 /// se mesmo assim não der para gravar depois, o erro diz o que já aconteceu. A conferência vem
@@ -205,7 +205,15 @@ pub fn apply_with_history(
             })?;
             executed.push(manager);
             last_after = Some(after_plan);
-            run
+            run.map_err(|e| {
+                if flatpak_left {
+                    anyhow::anyhow!(
+                        "o `{program}` não concluiu ({e:#}), então o passo do Flatpak não foi executado"
+                    )
+                } else {
+                    e
+                }
+            })
         },
     )?;
     Ok(Applied {
@@ -745,6 +753,72 @@ mod tests {
         assert_eq!(hist[0].result, ExecResult::Failed { code: Some(1) });
         assert_eq!(hist[0].still_missing, ["org.a.B"]);
         assert!(hist[0].installed.is_empty());
+    }
+
+    /// O erro de um `apply` em que o comando de `quem` falha e o histórico é gravado.
+    fn erro_do_comando(plan: &Plan, quem: Manager, programa: &str) -> String {
+        let falha = anyhow::Error::from(RunnerError::Failed {
+            program: programa.into(),
+            code: Some(1),
+        });
+        let (r, ..) = rodar_em_sequencia(
+            plan,
+            true,
+            "s\ns\n",
+            Some((quem, falha)),
+            vec![plan.clone()],
+        );
+        format!("{:#}", r.unwrap_err())
+    }
+
+    #[test]
+    fn comando_do_pacman_que_falha_com_flatpak_no_plano_diz_que_o_flatpak_nao_rodou() {
+        let plan = plano(&["sl"], &["org.a.B"]);
+        assert_eq!(
+            erro_do_comando(&plan, Manager::Pacman, "sudo"),
+            "o `sudo`/`pacman` não concluiu (`sudo` terminou com erro (código 1)), então o passo do Flatpak não foi executado"
+        );
+        for (falha, causa) in [
+            (
+                RunnerError::Failed {
+                    program: "sudo".into(),
+                    code: None,
+                },
+                "`sudo` terminou com erro (encerrado por sinal)",
+            ),
+            (
+                RunnerError::NotFound {
+                    program: "sudo".into(),
+                },
+                "`sudo` não encontrado",
+            ),
+        ] {
+            let (r, ..) = rodar_em_sequencia(
+                &plan,
+                true,
+                "s\ns\n",
+                Some((Manager::Pacman, falha.into())),
+                vec![plan.clone()],
+            );
+            assert_eq!(
+                format!("{:#}", r.unwrap_err()),
+                format!(
+                    "o `sudo`/`pacman` não concluiu ({causa}), então o passo do Flatpak não foi executado"
+                )
+            );
+        }
+    }
+
+    #[test]
+    fn comando_que_falha_sem_passo_por_rodar_mantem_o_erro_do_comando() {
+        assert_eq!(
+            erro_do_comando(&plano(&["sl"], &[]), Manager::Pacman, "sudo"),
+            "`sudo` terminou com erro (código 1)"
+        );
+        assert_eq!(
+            erro_do_comando(&plano(&["sl"], &["org.a.B"]), Manager::Flatpak, "flatpak"),
+            "`flatpak` terminou com erro (código 1)"
+        );
     }
 
     #[test]
