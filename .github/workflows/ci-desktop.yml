@@ -1,8 +1,9 @@
 name: CI Desktop
 
 # GUI desktop (ADR 0026): frontend (tsc, build, testes e e2e com backend falso) e o Rust do `src-tauri`.
-# Só roda quando `desktop/**` muda. NÃO é o check obrigatório da main (esse é o `Rust (clippy and tests)` do CI.yml,
-# que continua sem filtro de caminho). `desktop/src-tauri` tem workspace Cargo próprio: não entra no CI da CLI.
+# Só roda quando `desktop/**`, este arquivo ou um arquivo de fora que um teste do desktop lê muda (hoje só o
+# `history.rs` do núcleo, lido por `desktop/tests/history.test.mjs` para conferir o teto de nomes). NÃO é o check obrigatório
+# da main (esse é o `Rust (clippy and tests)` do CI.yml, sem filtro de caminho). `desktop/src-tauri` tem workspace Cargo próprio.
 # Modelo: `warden/.github/workflows/desktop-e2e.yml`.
 on:
   push:
@@ -10,6 +11,7 @@ on:
     paths: &paths
       - 'desktop/**'
       - '.github/workflows/ci-desktop.yml'
+      - 'crates/nodus-core/src/history.rs'
   pull_request:
     paths: *paths
   workflow_dispatch:
