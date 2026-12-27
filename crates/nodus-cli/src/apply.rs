@@ -196,7 +196,7 @@ pub fn apply_with_history(
                 Manager::Repos => bail!("o apply não avança repositórios"),
             };
             crate::history::append(history_path, &entry).with_context(|| {
-                let not_run = if flatpak_left {
+                let not_run = if flatpak_left && step == "x" {
                     " (o passo do Flatpak não foi executado)"
                 } else {
                     ""
