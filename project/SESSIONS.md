@@ -2,6 +2,14 @@
 
 Mais recente no topo.
 
+### 2026-12-27 — Sessão 147, P-26: o erro do `preset apply` nomeia o passo sem registro e diz que o Flatpak não rodou (#862)
+
+- **Antes:** num plano com pacman e Flatpak, se a conferência ou a gravação depois do pacman falhava, o `apply` parava sem perguntar o Flatpak e o erro dizia só "este passo" (conferência) ou nada sobre o passo (gravação). **Agora** (textos escolhidos pelo dono; o da gravação foi decidido depois do plano, por achado da revisão): os dois erros nomeiam o passo e, se foi o pacman num plano com Flatpak, dizem que o Flatpak não foi executado. ADR 0015 (decisão 5) e `SECURITY.md` ganharam a exceção. **Não aproxima o produto da vez** (anchor).
+- **Testes:** vermelho em `90105e5` (5 falhas, run 52137596112) e em `a80c89b` (4 falhas, run 52141028843), nomes como previstos. O teste da conferência com pacman que falha passou de primeira (caracterização; prova: m6 e m7). CI verde em `f6437a4` (run 52141311317).
+- **Mutações sobre `f6437a4`**, cada uma nos testes previstos: #865 a #870. #863 e #864 pararam no `cargo fmt` e não contam; refeitas como #869 e #870.
+- **Revisão adversária:** em `f5c9cba`, nada crítico, 2 importantes (ADR afirmava que o erro sempre nomeia o passo; faltava o teste do pacman que falha) e a S-1, corrigidos. Releitura do delta até `f6437a4`: sem achado.
+- **Limites:** quando só o comando do pacman falha e o histórico é gravado, o erro não cita que o Flatpak não rodou. Não verificado: a falha num terminal de verdade.
+
 ### 2026-12-27 — Sessão 146, P-31 (1): o `--help` e o README do desktop dizem o que o código faz (#858)
 
 - **Ajuda da CLI** (textos escolhidos pelo dono): `snapshot` diz "versões de pacotes"; `history undo` diz que o `dotfiles adopt` troca o symlink por uma cópia e que a pasta-fonte não muda; `preset apply` diz que pacote que falta e está fora dos repositórios não é instalado. **README do desktop:** só o `konsole` abre terminal, e a linha dos Dotfiles cita "Ligar todos no terminal". **Não aproxima o produto da vez** (anchor).
