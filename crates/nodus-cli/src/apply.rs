@@ -106,7 +106,7 @@ pub struct Applied {
 /// plano vazio, remote ausente nem sem terminal, porque nada mudou. Também não grava o passo cuja
 /// conferência do estado depois falha: o comando rodou, e o erro diz que não houve registro. Essa
 /// falha, ou a de gravação, encerra o apply: se foi no pacman e havia passo de Flatpak, o erro diz
-/// que ele não foi executado.
+/// que ele não foi executado. O mesmo vale quando só o comando do pacman falha.
 /// `now_unix` é o momento em que o apply começou (antes da confirmação). Com terminal e algo a
 /// instalar, o histórico é conferido antes da primeira pergunta, com espaço para todos os passos;
 /// se mesmo assim não der para gravar depois, o erro diz o que já aconteceu. A conferência vem
