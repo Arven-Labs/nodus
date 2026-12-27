@@ -773,10 +773,40 @@ mod tests {
 
     #[test]
     fn comando_do_pacman_que_falha_com_flatpak_no_plano_diz_que_o_flatpak_nao_rodou() {
+        let plan = plano(&["sl"], &["org.a.B"]);
         assert_eq!(
-            erro_do_comando(&plano(&["sl"], &["org.a.B"]), Manager::Pacman, "sudo"),
-            "o `sudo`/`pacman` falhou (`sudo` terminou com erro (código 1)), então o passo do Flatpak não foi executado"
+            erro_do_comando(&plan, Manager::Pacman, "sudo"),
+            "o `sudo`/`pacman` não concluiu (`sudo` terminou com erro (código 1)), então o passo do Flatpak não foi executado"
         );
+        for (falha, causa) in [
+            (
+                RunnerError::Failed {
+                    program: "sudo".into(),
+                    code: None,
+                },
+                "`sudo` terminou com erro (encerrado por sinal)",
+            ),
+            (
+                RunnerError::NotFound {
+                    program: "sudo".into(),
+                },
+                "`sudo` não encontrado",
+            ),
+        ] {
+            let (r, ..) = rodar_em_sequencia(
+                &plan,
+                true,
+                "s\ns\n",
+                Some((Manager::Pacman, falha.into())),
+                vec![plan.clone()],
+            );
+            assert_eq!(
+                format!("{:#}", r.unwrap_err()),
+                format!(
+                    "o `sudo`/`pacman` não concluiu ({causa}), então o passo do Flatpak não foi executado"
+                )
+            );
+        }
     }
 
     #[test]
