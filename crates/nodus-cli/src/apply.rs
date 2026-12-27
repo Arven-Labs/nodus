@@ -205,7 +205,15 @@ pub fn apply_with_history(
             })?;
             executed.push(manager);
             last_after = Some(after_plan);
-            run
+            run.map_err(|e| {
+                if flatpak_left {
+                    anyhow::anyhow!(
+                        "o `{program}` falhou ({e:#}), então o passo do Flatpak não foi executado"
+                    )
+                } else {
+                    e
+                }
+            })
         },
     )?;
     Ok(Applied {
