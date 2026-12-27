@@ -166,7 +166,7 @@ pub fn apply_with_history(
                 Manager::Repos => "git",
             };
             let what_happened = match &run {
-                Err(e) => format!("o `{program}` falhou ({e:#}) e, além disso, não consegui"),
+                Err(_) => format!("o `{program}` falhou e, além disso, não consegui"),
                 Ok(()) => "a instalação foi feita, mas não consegui".to_string(),
             };
             let after_plan =
