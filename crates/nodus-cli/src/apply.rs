@@ -170,7 +170,15 @@ pub fn apply_with_history(
                 Err(e) => format!("o `{program}` falhou ({e:#}) e, além disso, não consegui"),
                 Ok(()) => "a instalação foi feita, mas não consegui".to_string(),
             };
-            let after_plan = after().with_context(|| {
+            let checked = after().inspect_err(|_| {
+                let result = result.clone();
+                let entry = match manager {
+                    Manager::Flatpak => entry_from_flatpak(plan, plan, command, result, now_unix),
+                    _ => entry_from(plan, plan, command, result, now_unix),
+                };
+                let _ = crate::history::append(history_path, &entry);
+            });
+            let after_plan = checked.with_context(|| {
                 format!(
                     "{what_happened} conferir o estado depois, então este passo não foi \
                      registrado no histórico"
