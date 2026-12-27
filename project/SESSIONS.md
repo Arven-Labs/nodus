@@ -2,6 +2,14 @@
 
 Mais recente no topo.
 
+### 2026-12-27 — Sessão 141, P-31 (2): o `CI Desktop` roda quando o `history.rs` do núcleo muda (#838)
+
+- **Plano aprovado pelo dono** ("segue a recomendação"). Manutenção de CI: **não aproxima o produto da vez** (anchor).
+- **Mudança:** `crates/nodus-core/src/history.rs` entrou no filtro `paths` de `.github/workflows/ci-desktop.yml` (push e pull_request), e o comentário do topo foi corrigido. É a única leitura fora de `desktop/` que os testes, o build e o `src-tauri` fazem (conferido por `git grep` e pelos dois revisores).
+- **Prova (#839, fechado):** com base na branch do PR, mudar só o `history.rs` (teto 50 para 51) disparou o `CI Desktop` (run 52053047527, `2effc7e`) e caiu só o teste previsto, `hasPackageEntry ignora a atualização …`. Antes, a mesma mudança não o disparava (m9 da Sessão 140).
+- **Revisões** (`security-auditor` e revisor adversarial, sobre `239fc79`): nada crítico nem médio. Aplicadas as duas correções de comentário (`5dcda9d`, só comentário, não relido).
+- **Não verificado:** se o filtro casa quando o `history.rs` é renomeado ou movido. O `CI Desktop` continua fora dos checks obrigatórios: vermelho, ele avisa mas não bloqueia o merge.
+
 ### 2026-12-26 — Sessão 140, P-30: `--help` e `desktop/README.md` dizem o que o código faz (#828)
 
 - **Sessão retomada depois de o PC desligar**; plano e redação aprovados pelo dono (opção A em todos os textos). Manutenção: **não aproxima o produto da vez** (anchor).
