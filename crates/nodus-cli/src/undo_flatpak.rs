@@ -172,18 +172,27 @@ mod tests {
     }
 
     /// As formas de o comando não ter dado certo: saiu com erro, morreu por sinal, nem iniciou.
-    fn erros_do_comando() -> [RunnerError; 3] {
+    fn erros_do_comando() -> [(RunnerError, &'static str); 3] {
         let program = || "flatpak".to_string();
         [
-            RunnerError::Failed {
-                program: program(),
-                code: Some(1),
-            },
-            RunnerError::Failed {
-                program: program(),
-                code: None,
-            },
-            RunnerError::NotFound { program: program() },
+            (
+                RunnerError::Failed {
+                    program: program(),
+                    code: Some(1),
+                },
+                "`flatpak` terminou com erro (código 1)",
+            ),
+            (
+                RunnerError::Failed {
+                    program: program(),
+                    code: None,
+                },
+                "`flatpak` terminou com erro (encerrado por sinal)",
+            ),
+            (
+                RunnerError::NotFound { program: program() },
+                "`flatpak` não encontrado",
+            ),
         ]
     }
 
@@ -293,10 +302,12 @@ mod tests {
 
     #[test]
     fn remocao_falha_sem_conferir_o_estado_diz_que_o_comando_falhou() {
-        let esperado = "o `flatpak` falhou e, além disso, não consegui conferir o estado depois: flatpak list falhou";
         let errados: Vec<String> = erros_do_comando()
             .into_iter()
-            .filter_map(|falha| {
+            .filter_map(|(falha, causa)| {
+                let esperado = format!(
+                    "o `flatpak` falhou ({causa}) e, além disso, não consegui conferir o estado depois: flatpak list falhou"
+                );
                 let s = rodar(Cenario {
                     erro_do_comando: Some(falha.clone()),
                     depois: None,
@@ -335,7 +346,7 @@ mod tests {
     fn remocao_falha_sem_gravar_o_historico_diz_que_o_comando_falhou() {
         let errados: Vec<String> = erros_do_comando()
             .into_iter()
-            .filter_map(|falha| {
+            .filter_map(|(falha, causa)| {
                 let tmp = TmpDir::novo();
                 let path = tmp.path().join("nodus/history.jsonl");
                 let r = rodar_em(
@@ -348,7 +359,7 @@ mod tests {
                 );
                 let dito = format!("{:#}", r.resultado.unwrap_err());
                 let esperado = format!(
-                    "o `flatpak` falhou e, além disso, não consegui gravar o histórico: {} não é um arquivo comum",
+                    "o `flatpak` falhou ({causa}) e, além disso, não consegui gravar o histórico: {} não é um arquivo comum",
                     path.display()
                 );
                 let certo = dito == esperado && r.executou.len() == 1;
