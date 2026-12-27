@@ -109,9 +109,7 @@ impl RespondeEEstraga {
 
     fn estraga(&mut self) {
         if let Some(path) = self.historico.take() {
-            // O arquivo pode ainda não existir.
-            let _ = std::fs::remove_file(&path);
-            std::fs::create_dir_all(&path).unwrap();
+            quebrar_historico(&path);
         }
     }
 }

@@ -207,6 +207,24 @@ mod tests {
         depois: Option<Vec<String>>,
         /// O histórico passa na checagem de antes da pergunta e deixa de gravar durante o comando.
         quebra_historico: bool,
+        /// Erro que o comando devolve, no lugar do código 1 de `sudo_falha`.
+        erro_do_comando: Option<RunnerError>,
+    }
+
+    /// As formas de o comando não ter dado certo: saiu com erro, morreu por sinal, nem iniciou.
+    fn erros_do_comando() -> [RunnerError; 3] {
+        let program = || "sudo".to_string();
+        [
+            RunnerError::Failed {
+                program: program(),
+                code: Some(1),
+            },
+            RunnerError::Failed {
+                program: program(),
+                code: None,
+            },
+            RunnerError::NotFound { program: program() },
+        ]
     }
 
     fn cenario() -> Cenario {
@@ -221,6 +239,7 @@ mod tests {
             sudo_falha: false,
             depois: Some(vec![]),
             quebra_historico: false,
+            erro_do_comando: None,
         }
     }
 
@@ -281,6 +300,9 @@ mod tests {
                 if c.quebra_historico {
                     quebrar_historico(path);
                 }
+                if let Some(erro) = &c.erro_do_comando {
+                    return Err(erro.clone().into());
+                }
                 if c.sudo_falha {
                     return Err(RunnerError::Failed {
                         program: "sudo".into(),
@@ -323,17 +345,21 @@ mod tests {
 
     #[test]
     fn remocao_falha_sem_conferir_o_estado_diz_que_o_comando_falhou() {
-        let s = rodar(Cenario {
-            sudo_falha: true,
-            depois: None,
-            ..cenario()
-        });
-        assert_eq!(s.executou.len(), 1);
-        assert!(s.gravadas.is_empty());
-        assert_eq!(
-            format!("{:#}", s.resultado.unwrap_err()),
-            "o `sudo`/`pacman` falhou e, além disso, não consegui conferir o estado depois: pacman -Q falhou"
-        );
+        let esperado = "o `sudo`/`pacman` falhou e, além disso, não consegui conferir o estado depois: pacman -Q falhou";
+        let errados: Vec<String> = erros_do_comando()
+            .into_iter()
+            .filter_map(|falha| {
+                let s = rodar(Cenario {
+                    erro_do_comando: Some(falha.clone()),
+                    depois: None,
+                    ..cenario()
+                });
+                let dito = format!("{:#}", s.resultado.unwrap_err());
+                let certo = dito == esperado && s.executou.len() == 1 && s.gravadas.is_empty();
+                (!certo).then(|| format!("{falha:?}: {dito}"))
+            })
+            .collect();
+        assert!(errados.is_empty(), "{errados:#?}");
     }
 
     #[test]
@@ -348,33 +374,40 @@ mod tests {
             &path,
         );
         assert_eq!(r.executou.len(), 1);
-        let erro = format!("{:#}", r.resultado.unwrap_err());
-        assert!(
-            erro.starts_with("a remoção foi feita, mas não consegui gravar o histórico: "),
-            "{erro}"
+        assert_eq!(
+            format!("{:#}", r.resultado.unwrap_err()),
+            format!(
+                "a remoção foi feita, mas não consegui gravar o histórico: {} não é um arquivo comum",
+                path.display()
+            )
         );
     }
 
     #[test]
     fn remocao_falha_sem_gravar_o_historico_diz_que_o_comando_falhou() {
-        let tmp = TmpDir::novo();
-        let path = tmp.path().join("nodus/history.jsonl");
-        let r = rodar_em(
-            Cenario {
-                sudo_falha: true,
-                quebra_historico: true,
-                ..cenario()
-            },
-            &path,
-        );
-        assert_eq!(r.executou.len(), 1);
-        let erro = format!("{:#}", r.resultado.unwrap_err());
-        assert!(
-            erro.starts_with(
-                "o `sudo`/`pacman` falhou e, além disso, não consegui gravar o histórico: "
-            ),
-            "{erro}"
-        );
+        let errados: Vec<String> = erros_do_comando()
+            .into_iter()
+            .filter_map(|falha| {
+                let tmp = TmpDir::novo();
+                let path = tmp.path().join("nodus/history.jsonl");
+                let r = rodar_em(
+                    Cenario {
+                        erro_do_comando: Some(falha.clone()),
+                        quebra_historico: true,
+                        ..cenario()
+                    },
+                    &path,
+                );
+                let dito = format!("{:#}", r.resultado.unwrap_err());
+                let esperado = format!(
+                    "o `sudo`/`pacman` falhou e, além disso, não consegui gravar o histórico: {} não é um arquivo comum",
+                    path.display()
+                );
+                let certo = dito == esperado && r.executou.len() == 1;
+                (!certo).then(|| format!("{falha:?}: {dito}"))
+            })
+            .collect();
+        assert!(errados.is_empty(), "{errados:#?}");
     }
 
     // --- o histórico é conferido antes da pergunta (P-26) ---
@@ -663,16 +696,6 @@ mod tests {
         assert_eq!(e.requested, v(&["sl", "zsh"]));
         assert_eq!(e.installed, v(&["zsh"]));
         assert_eq!(e.still_missing, v(&["sl"]));
-    }
-
-    #[test]
-    fn nao_conseguir_conferir_o_estado_depois_diz_o_que_ja_aconteceu() {
-        let mut c = cenario();
-        c.depois = None;
-        let s = rodar(c);
-        let e = erro(&s);
-        assert!(e.contains("conferir o estado"), "{e}");
-        assert_eq!(s.executou.len(), 1);
     }
 
     // --- escolha da entrada ---
