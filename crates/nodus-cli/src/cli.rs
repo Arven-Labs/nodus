@@ -300,7 +300,8 @@ pub enum PresetAction {
     },
     /// Instala o que falta: pacotes pacman (`sudo pacman -S --needed`) e depois apps Flatpak
     /// (`flatpak install --user`, remote `flathub`). Cada passo mostra o comando e pede confirmação.
-    /// Pacote fora dos repositórios (AUR, local) não é instalado: aparece como indisponível.
+    /// Pacote que falta e está fora dos repositórios (AUR, local) não é instalado: aparece como
+    /// indisponível.
     Apply {
         /// Arquivo TOML do preset.
         file: PathBuf,
@@ -405,7 +406,7 @@ mod tests {
     fn ajuda_do_preset_apply_diz_o_que_nao_instala() {
         confere_ajuda(
             &["preset", "apply"],
-            "Instala o que falta: pacotes pacman (`sudo pacman -S --needed`) e depois apps Flatpak (`flatpak install --user`, remote `flathub`). Cada passo mostra o comando e pede confirmação. Pacote fora dos repositórios (AUR, local) não é instalado: aparece como indisponível.",
+            "Instala o que falta: pacotes pacman (`sudo pacman -S --needed`) e depois apps Flatpak (`flatpak install --user`, remote `flathub`). Cada passo mostra o comando e pede confirmação. Pacote que falta e está fora dos repositórios (AUR, local) não é instalado: aparece como indisponível.",
         );
     }
 
