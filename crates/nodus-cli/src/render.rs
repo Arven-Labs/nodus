@@ -686,7 +686,8 @@ fn status_section(out: &mut String, title: &str, machine: &str, list: &StatusLis
 /// Nomes por lista no trecho; o excedente vira comentário (as listas acima e o `--json` ficam
 /// completos). A GUI repete o valor em `exceptionSnippet` (`desktop/src/lib/presetStatus.ts`):
 /// mudou aqui, mude lá.
-const EXCEPTION_LIST_LIMIT: usize = 20;
+// const EXCEPTION_LIST_LIMIT: usize = 20;
+const EXCEPTION_LIST_LIMIT: usize = 21;
 
 /// O trecho da exceção sugerida para a máquina (nada é escrito). Sem tabela, mostra a tabela
 /// inteira para colar; com tabela, diz em qual lista acrescentar, porque repetir a chave seria
