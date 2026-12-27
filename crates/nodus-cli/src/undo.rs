@@ -147,7 +147,8 @@ mod tests {
     use crate::process::Capture;
     use crate::testutil::{
         TmpDir, bytes_das_linhas, confere_causa_sem_teto, confere_recusa, historico_com_espaco,
-        historico_impossivel, linhas_depois_do_enchimento, recusa_do_undo_pelo_teto,
+        historico_impossivel, linhas_depois_do_enchimento, quebrar_historico,
+        recusa_do_undo_pelo_teto,
     };
     use nodus_core::history::{Action, ExecResult, HistoryEntry, Manager};
     use nodus_core::runner::RunnerError;
@@ -204,6 +205,8 @@ mod tests {
         simulacao: Capture,
         sudo_falha: bool,
         depois: Option<Vec<String>>,
+        /// O histórico passa na checagem de antes da pergunta e deixa de gravar durante o comando.
+        quebra_historico: bool,
     }
 
     fn cenario() -> Cenario {
@@ -217,6 +220,7 @@ mod tests {
             simulacao: plano_medido(),
             sudo_falha: false,
             depois: Some(vec![]),
+            quebra_historico: false,
         }
     }
 
@@ -274,6 +278,9 @@ mod tests {
             },
             |cmd| {
                 executou.push(cmd.to_vec());
+                if c.quebra_historico {
+                    quebrar_historico(path);
+                }
                 if c.sudo_falha {
                     return Err(RunnerError::Failed {
                         program: "sudo".into(),
@@ -296,6 +303,78 @@ mod tests {
             simulou,
             executou,
         }
+    }
+
+    // --- o comando rodou, mas o que vem depois falha: o erro diz o que já aconteceu (P-26) ---
+
+    #[test]
+    fn remocao_feita_sem_conferir_o_estado_diz_que_a_remocao_foi_feita() {
+        let s = rodar(Cenario {
+            depois: None,
+            ..cenario()
+        });
+        assert_eq!(s.executou.len(), 1);
+        assert!(s.gravadas.is_empty());
+        assert_eq!(
+            format!("{:#}", s.resultado.unwrap_err()),
+            "a remoção foi feita, mas não consegui conferir o estado depois: pacman -Q falhou"
+        );
+    }
+
+    #[test]
+    fn remocao_falha_sem_conferir_o_estado_diz_que_o_comando_falhou() {
+        let s = rodar(Cenario {
+            sudo_falha: true,
+            depois: None,
+            ..cenario()
+        });
+        assert_eq!(s.executou.len(), 1);
+        assert!(s.gravadas.is_empty());
+        assert_eq!(
+            format!("{:#}", s.resultado.unwrap_err()),
+            "o `sudo`/`pacman` falhou e, além disso, não consegui conferir o estado depois: pacman -Q falhou"
+        );
+    }
+
+    #[test]
+    fn remocao_feita_sem_gravar_o_historico_diz_que_a_remocao_foi_feita() {
+        let tmp = TmpDir::novo();
+        let path = tmp.path().join("nodus/history.jsonl");
+        let r = rodar_em(
+            Cenario {
+                quebra_historico: true,
+                ..cenario()
+            },
+            &path,
+        );
+        assert_eq!(r.executou.len(), 1);
+        let erro = format!("{:#}", r.resultado.unwrap_err());
+        assert!(
+            erro.starts_with("a remoção foi feita, mas não consegui gravar o histórico: "),
+            "{erro}"
+        );
+    }
+
+    #[test]
+    fn remocao_falha_sem_gravar_o_historico_diz_que_o_comando_falhou() {
+        let tmp = TmpDir::novo();
+        let path = tmp.path().join("nodus/history.jsonl");
+        let r = rodar_em(
+            Cenario {
+                sudo_falha: true,
+                quebra_historico: true,
+                ..cenario()
+            },
+            &path,
+        );
+        assert_eq!(r.executou.len(), 1);
+        let erro = format!("{:#}", r.resultado.unwrap_err());
+        assert!(
+            erro.starts_with(
+                "o `sudo`/`pacman` falhou e, além disso, não consegui gravar o histórico: "
+            ),
+            "{erro}"
+        );
     }
 
     // --- o histórico é conferido antes da pergunta (P-26) ---

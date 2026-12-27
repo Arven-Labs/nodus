@@ -32,6 +32,12 @@ pub fn linhas_depois_do_enchimento(path: &Path, livre: u64) -> Vec<HistoryEntry>
         .collect()
 }
 
+/// Põe uma pasta no lugar do histórico: daqui em diante a gravação falha.
+pub fn quebrar_historico(path: &Path) {
+    let _ = std::fs::remove_file(path);
+    std::fs::create_dir_all(path).unwrap();
+}
+
 /// Um histórico que não pode ser criado: o pai dele é um arquivo comum.
 pub fn historico_impossivel(dir: &Path) -> PathBuf {
     let arquivo = dir.join("arquivo-no-lugar-da-pasta");
