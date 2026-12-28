@@ -9,7 +9,7 @@ Mais recente no topo.
 - **Mutações sobre `feab0fa`**, cada uma só nos testes previstos: #885 (2), #886 (1), #887 (1), #888 (2), #889 (1), #890 (1).
 - **Revisão adversária** em `58f05a3`: sem achado crítico nem importante. Depois dela só mudaram testes, formatação e registro.
 - **Limites:** não medido o código de saída do `pacman -Rs` recusado no `[Y/n]`; o texto é repetido em Rust e TypeScript sem teste que una os dois; a aba na janela real (`tauri dev`) não foi vista.
-- **Próximo:** não li outro item para recomendar.
+- **Próximo:** ciclo encerrado a pedido do dono em 2026-12-28, nenhuma tarefa começada. Sobra lida do P-26, sem decisão: a causa entre parênteses ainda diz "terminou com erro" também quando a pessoa recusou o prompt (`crates/nodus-core/src/runner.rs:25`); pede redação escolhida pelo dono.
 
 ### 2026-12-28 — Sessão 150, P-26: o histórico diz que o passo não concluiu (#879)
 
