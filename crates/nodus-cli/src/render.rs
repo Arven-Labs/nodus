@@ -284,7 +284,7 @@ pub fn render_history(entries: &[HistoryEntry]) -> String {
     for (index, entry) in entries.iter().enumerate() {
         let result = match &entry.result {
             ExecResult::Ok => "ok".to_string(),
-            ExecResult::Failed { code: Some(code) } => format!("não concluiu (código {code})"),
+            ExecResult::Failed { code: Some(code) } => format!("falhou (código {code})"),
             ExecResult::Failed { code: None } => "não concluiu".to_string(),
         };
         let when = format_utc(entry.at_unix);
