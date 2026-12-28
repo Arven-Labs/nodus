@@ -487,7 +487,7 @@ const ACTION_LABEL: Record<HistoryEntry["action"], string> = {
 
 function resultText(result: HistoryEntry["result"]): string {
   if (result.status === "ok") return "ok";
-  return result.code === null ? "não concluiu" : `não concluiu (código ${result.code})`;
+  return result.code === null ? "não concluiu" : `falhou (código ${result.code})`;
 }
 
 function HistoryItem({ entry, n, canUndo, onRefresh }: { entry: HistoryEntry; n: number; canUndo: boolean; onRefresh: () => void }) {
