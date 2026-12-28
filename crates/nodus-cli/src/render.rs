@@ -2075,7 +2075,14 @@ Informe a pasta: `nodusctl workspace <pasta>` ou a variável NODUS_WORKSPACE.\n"
 
     #[test]
     fn historico_de_reversao_sem_codigo_nao_diz_que_desfez() {
-        let e = remocao(0, 1, &["sl"], &["sl"], &[], ExecResult::Failed { code: None });
+        let e = remocao(
+            0,
+            1,
+            &["sl"],
+            &["sl"],
+            &[],
+            ExecResult::Failed { code: None },
+        );
         let texto = render_history(&[e]);
         assert!(
             texto.contains("  não concluiu  reversão de [1]  pedidos 1, removidos 0"),
