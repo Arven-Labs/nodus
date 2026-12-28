@@ -119,7 +119,7 @@ pub(crate) fn run_git(
 pub(crate) fn git_error(erro: &RunnerError) -> String {
     match erro {
         RunnerError::Failed { code, .. } => {
-            format!("git terminou com erro ({})", exit_description(*code))
+            format!("git terminou ({})", exit_description(*code))
         }
         outro => outro.to_string(),
     }
