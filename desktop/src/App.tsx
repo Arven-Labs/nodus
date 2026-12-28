@@ -491,7 +491,7 @@ function resultText(result: HistoryEntry["result"]): string {
 }
 
 function HistoryItem({ entry, n, canUndo, onRefresh }: { entry: HistoryEntry; n: number; canUndo: boolean; onRefresh: () => void }) {
-  const verb = entry.result.status === "ok" ? "desfez" : "reversão de";
+  const verb = "reversão de";
   const undoes = entry.undoes === null ? "" : ` · ${verb} #${entry.undoes}`;
   // `dir` é a pasta-fonte nos dotfiles e o repositório no `repos sync`; neste, a lista pedida é o commit de antes e a instalada, o de depois.
   const isSync = entry.action === "sync";
