@@ -2,6 +2,15 @@
 
 Mais recente no topo.
 
+### 2026-12-28 — Sessão 149, P-26: o erro composto diz que o comando não concluiu (#875)
+
+- **Agora** (texto escolhido pelo dono): quando o comando não termina bem e a conferência do estado ou a gravação do histórico também falha, `preset apply`, `history undo` do pacman e do Flatpak dizem "não concluiu (<causa>)" no lugar de "falhou". Vale para as causas conhecidas (recusa no prompt, Ctrl-C, senha, erro, programa ausente); o nodus só vê o status de saída. **Não aproxima o produto da vez** (anchor).
+- **Testes:** vermelho em `62e1405`, 8 falhas, as 8 previstas (run 52336026847). CI verde em `612d0fe` (run 52337401852).
+- **Mutações sobre `612d0fe`**, cada uma só nos testes previstos: #876 (4), #877 (2), #878 (2).
+- **Revisão adversária** em `612d0fe`: nada crítico nem importante.
+- **Limites:** a causa entre parênteses ainda diz "terminou com erro", e o histórico diz "falhou (código N)" para o mesmo passo (PENDING, P-26). Não verificado: a mensagem num terminal de verdade (o `main` imprime o erro com `Debug`, então a segunda causa deve sair sob "Caused by:"; lido pelo revisor, não executado).
+- **Próximo:** não li outro item para recomendar.
+
 ### 2026-12-27 — Sessão 148, P-26: quando o comando do pacman não conclui, o erro diz que o Flatpak não rodou (#871)
 
 - **Agora** (textos escolhidos pelo dono): num plano com Flatpak, "o `sudo`/`pacman` não concluiu (<causa>), então o passo do Flatpak não foi executado". Sem passo de Flatpak, o erro não muda. "Não concluiu" porque o código 1 também é o da recusa no `[Y/n]` (medido com `-Syu`; com `-S` é inferência). ADR 0015 (decisão 3) atualizado. **Não aproxima o produto da vez** (anchor).
