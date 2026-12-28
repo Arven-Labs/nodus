@@ -313,7 +313,10 @@ pub fn render_history(entries: &[HistoryEntry]) -> String {
                 );
             }
             (Action::Remove, Some(undoes)) => {
-                let verb = if matches!(entry.result, ExecResult::Ok) {
+                let verb = if matches!(
+                    entry.result,
+                    ExecResult::Ok | ExecResult::Failed { code: None }
+                ) {
                     "desfez"
                 } else {
                     "reversão de"
