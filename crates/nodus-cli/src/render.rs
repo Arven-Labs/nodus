@@ -313,9 +313,14 @@ pub fn render_history(entries: &[HistoryEntry]) -> String {
                 );
             }
             (Action::Remove, Some(undoes)) => {
+                let verb = if matches!(entry.result, ExecResult::Ok) {
+                    "desfez"
+                } else {
+                    "reversão de"
+                };
                 let _ = writeln!(
                     out,
-                    "[{n}] {when}  {result}  desfez [{undoes}]  pedidos {requested}, removidos {missing}, ainda instalados {installed}"
+                    "[{n}] {when}  {result}  {verb} [{undoes}]  pedidos {requested}, removidos {missing}, ainda instalados {installed}"
                 );
                 if !entry.still_missing.is_empty() {
                     let _ = writeln!(out, "  removidos: {}", entry.still_missing.join(", "));
@@ -2048,7 +2053,7 @@ Informe a pasta: `nodusctl workspace <pasta>` ou a variável NODUS_WORKSPACE.\n"
     }
 
     #[test]
-    fn historico_mostra_a_remocao_e_qual_entrada_ela_desfez() {
+    fn historico_mostra_a_remocao_e_de_qual_entrada_ela_e_reversao() {
         let instalou = execucao(0, &["sl", "cowsay"], &["sl", "cowsay"], &[], ExecResult::Ok);
         let desfez = remocao(
             1_794_626_444,
@@ -2063,8 +2068,25 @@ Informe a pasta: `nodusctl workspace <pasta>` ou a variável NODUS_WORKSPACE.\n"
             format!(
                 "Histórico (2 execuções):\n\
                  [1] 1970-01-01T00:00:00Z  ok  pedidos 2, instalados 2, faltando 0\n  instalados: sl, cowsay\n\
-                 [2] 2026-11-14T03:20:44Z  não concluiu (código 1)  desfez [1]  pedidos 2, removidos 1, ainda instalados 1\n  removidos: sl\n  ainda instalados: cowsay\n{NOTA}"
+                 [2] 2026-11-14T03:20:44Z  não concluiu (código 1)  reversão de [1]  pedidos 2, removidos 1, ainda instalados 1\n  removidos: sl\n  ainda instalados: cowsay\n{NOTA}"
             )
+        );
+    }
+
+    #[test]
+    fn historico_de_reversao_sem_codigo_nao_diz_que_desfez() {
+        let e = remocao(
+            0,
+            1,
+            &["sl"],
+            &["sl"],
+            &[],
+            ExecResult::Failed { code: None },
+        );
+        let texto = render_history(&[e]);
+        assert!(
+            texto.contains("  não concluiu  reversão de [1]  pedidos 1, removidos 0"),
+            "{texto}"
         );
     }
 
