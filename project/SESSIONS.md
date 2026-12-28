@@ -2,6 +2,15 @@
 
 Mais recente no topo.
 
+### 2026-12-28 — Sessão 151, P-26: reversão que não concluiu não diz "desfez" (#884)
+
+- **Agora** (texto escolhido pelo dono): quando o resultado de uma reversão de pacote não é ok, o `nodusctl history` diz "reversão de [N]" e a aba Histórico "reversão de #N". Com ok, continua "desfez". **Não aproxima o produto da vez** (anchor).
+- **Testes:** vermelho em `0abb899`, os 2 previstos (run 52351662508 no `CI`, 52351662660 no `CI Desktop`). O revisor achou que a reversão sem código não era coberta; os 2 testes desse caso passam de primeira e são provados por M5 e M6. Verde em `feab0fa` (runs 52352908570 e 52352908526).
+- **Mutações sobre `feab0fa`**, cada uma só nos testes previstos: #885 (2), #886 (1), #887 (1), #888 (2), #889 (1), #890 (1).
+- **Revisão adversária** em `58f05a3`: sem achado crítico nem importante. Depois dela só mudaram testes, formatação e registro.
+- **Limites:** não medido o código de saída do `pacman -Rs` recusado no `[Y/n]`; o texto é repetido em Rust e TypeScript sem teste que una os dois; a aba na janela real (`tauri dev`) não foi vista.
+- **Próximo:** não li outro item para recomendar.
+
 ### 2026-12-28 — Sessão 150, P-26: o histórico diz que o passo não concluiu (#879)
 
 - **Agora** (texto escolhido pelo dono): o `nodusctl history` e a aba Histórico dizem "não concluiu (código N)", ou "não concluiu" sem código, no lugar de "falhou". Aparece em instalação, remoção de pacote e atualização; entrada de dotfile ou de sync com falha a leitura recusa. O `history.jsonl` e o `--json` não mudam. **Não aproxima o produto da vez** (anchor).
