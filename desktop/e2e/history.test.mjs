@@ -224,6 +224,30 @@ test("resultado: ok, não concluiu com código e não concluiu sem código", asy
   await close();
 });
 
+test("uma reversão que não concluiu diz 'reversão de', e não 'desfez'", async () => {
+  const dados = historyFixture();
+  dados.push({
+    version: 3,
+    at_unix: 1700018000,
+    command: ["sudo", "pacman", "-Rs", "--", "sl"],
+    requested: ["sl"],
+    installed: ["sl"],
+    still_missing: [],
+    result: { status: "failed", code: 1 },
+    action: "remove",
+    undoes: 1,
+    manager: "pacman",
+  });
+  const { page, close } = await openApp(browser, app, { handlers: handlers(JSON.stringify(dados)) });
+  await abrirAba(page);
+  await page.getByTestId("history-list").waitFor();
+  const reversao = await page.getByTestId("history-entry").nth(0).innerText();
+  assert.match(reversao, /#6\b/);
+  assert.match(reversao, /reversão de #1\b/);
+  assert.doesNotMatch(reversao, /desfez/);
+  await close();
+});
+
 test("mostra o comando exato que foi executado, como texto", async () => {
   const { page, close } = await openApp(browser, app, { handlers: handlers() });
   await abrirAba(page);

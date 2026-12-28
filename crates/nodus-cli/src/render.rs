@@ -2063,7 +2063,7 @@ Informe a pasta: `nodusctl workspace <pasta>` ou a variável NODUS_WORKSPACE.\n"
             format!(
                 "Histórico (2 execuções):\n\
                  [1] 1970-01-01T00:00:00Z  ok  pedidos 2, instalados 2, faltando 0\n  instalados: sl, cowsay\n\
-                 [2] 2026-11-14T03:20:44Z  não concluiu (código 1)  desfez [1]  pedidos 2, removidos 1, ainda instalados 1\n  removidos: sl\n  ainda instalados: cowsay\n{NOTA}"
+                 [2] 2026-11-14T03:20:44Z  não concluiu (código 1)  reversão de [1]  pedidos 2, removidos 1, ainda instalados 1\n  removidos: sl\n  ainda instalados: cowsay\n{NOTA}"
             )
         );
     }
