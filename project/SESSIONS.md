@@ -8,6 +8,7 @@ Mais recente no topo.
 - **Testes:** vermelho em `2cea106` (run 52394985136, 18 testes); 4 eram do git e voltaram ao texto antigo, então os que provam a versão final são 14. Verde em `bcceef4` (run 52398589793). Sem rodada de mutação à parte: é 1 linha de produção, e a rodada vermelha é a volta dela ao texto antigo.
 - **Revisão adversária** em `6977386`: sem crítico; achou que a aba Repositórios ficaria só com a cor para dizer que é erro (por isso o git ficou de fora). Releitura em `bcceef4`: sem crítico nem importante.
 - **Limites:** não visto em terminal real; o `CI Desktop` não roda nesses arquivos (rodou verde em `6977386`).
+- **Próximo:** nenhuma tarefa de código definida no nodus. O que as linhas lidas do PENDING deixam em aberto depende do dono: verificar no PC dele o `updates apply` (P-26) e o `health` (P-25), e a busca de marca antes de publicar no AUR (P-14 e P-02). O produto da vez é o anchor.
 
 ### 2026-12-28 — Sessão 151, P-26: reversão que não concluiu não diz "desfez" (#884)
 
