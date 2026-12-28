@@ -2,6 +2,13 @@
 
 Mais recente no topo.
 
+### 2026-12-28 — Sessão 152, P-26: comando externo "terminou (código N)", sem "com erro" (#891)
+
+- **Agora** (texto escolhido pelo dono): quando `sudo`, `pacman`, `flatpak` e os demais comandos externos saem com falha, o nodus diz "terminou (código N)" ou "terminou (encerrado por sinal)". O git continua "git terminou com erro (código N)", por decisão do dono. **Não aproxima o produto da vez** (anchor).
+- **Testes:** vermelho em `2cea106` (run 52394985136, 18 testes); 4 eram do git e voltaram ao texto antigo, então os que provam a versão final são 14. Verde em `bcceef4` (run 52398589793). Sem rodada de mutação à parte: é 1 linha de produção, e a rodada vermelha é a volta dela ao texto antigo.
+- **Revisão adversária** em `6977386`: sem crítico; achou que a aba Repositórios ficaria só com a cor para dizer que é erro (por isso o git ficou de fora). Releitura em `bcceef4`: sem crítico nem importante.
+- **Limites:** não visto em terminal real; o `CI Desktop` não roda nesses arquivos (rodou verde em `6977386`).
+
 ### 2026-12-28 — Sessão 151, P-26: reversão que não concluiu não diz "desfez" (#884)
 
 - **Agora** (texto escolhido pelo dono): quando o resultado de uma reversão de pacote não é ok, o `nodusctl history` diz "reversão de [N]" e a aba Histórico "reversão de #N". Com ok, continua "desfez". **Não aproxima o produto da vez** (anchor).
