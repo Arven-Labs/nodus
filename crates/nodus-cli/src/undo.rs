@@ -121,7 +121,7 @@ pub fn undo(
         },
     };
     let what_happened = match &run {
-        Err(e) => format!("o `sudo`/`pacman` falhou ({e:#}) e, além disso, não consegui"),
+        Err(e) => format!("o `sudo`/`pacman` não concluiu ({e:#}) e, além disso, não consegui"),
         Ok(()) => "a remoção foi feita, mas não consegui".to_string(),
     };
     let after = after_installed().with_context(|| {

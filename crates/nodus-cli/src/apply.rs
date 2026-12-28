@@ -172,7 +172,7 @@ pub fn apply_with_history(
             let flatpak_left =
                 matches!(manager, Manager::Pacman) && flatpak_install_command(plan).is_some();
             let what_happened = match &run {
-                Err(e) => format!("o `{program}` falhou ({e:#}) e, além disso, não consegui"),
+                Err(e) => format!("o `{program}` não concluiu ({e:#}) e, além disso, não consegui"),
                 Ok(()) => "a instalação foi feita, mas não consegui".to_string(),
             };
             let after_plan = after().with_context(|| {
