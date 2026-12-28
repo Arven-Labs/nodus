@@ -149,7 +149,7 @@ test("a atualização do sistema (`updates apply`, v6) aparece com o plano, o re
   const flatpak = await itens.nth(0).innerText();
   assert.match(flatpak, /#7\b/);
   assert.match(flatpak, /atualização do sistema/i);
-  assert.match(flatpak, /falhou \(código 1\)/);
+  assert.match(flatpak, /não concluiu \(código 1\)/);
   assert.match(flatpak, /org\.exemplo\.App/);
   assert.match(flatpak, /flatpak update/);
   const pacman = await itens.nth(1).innerText();
@@ -197,7 +197,7 @@ test("histórico só de atualização: a nota do plano aparece e a dos pacotes p
   await close();
 });
 
-test("resultado: ok, falhou com código e falhou sem código", async () => {
+test("resultado: ok, não concluiu com código e não concluiu sem código", async () => {
   const dados = historyFixture();
   dados.push({
     version: 3,
@@ -216,10 +216,10 @@ test("resultado: ok, falhou com código e falhou sem código", async () => {
   const itens = page.getByTestId("history-entry");
   assert.equal(await itens.count(), 6);
   assert.match(await itens.nth(5).innerText(), /\bok\b/);
-  assert.match(await itens.nth(4).innerText(), /falhou \(código 1\)/);
+  assert.match(await itens.nth(4).innerText(), /não concluiu \(código 1\)/);
   const semCodigo = await itens.nth(0).innerText();
   assert.match(semCodigo, /#6\b/);
-  assert.match(semCodigo, /falhou/);
+  assert.match(semCodigo, /não concluiu/);
   assert.doesNotMatch(semCodigo, /código/);
   await close();
 });
