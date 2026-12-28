@@ -93,7 +93,7 @@ pub fn undo(
         },
     };
     let what_happened = match &run {
-        Err(e) => format!("o `flatpak` falhou ({e:#}) e, além disso, não consegui"),
+        Err(e) => format!("o `flatpak` não concluiu ({e:#}) e, além disso, não consegui"),
         Ok(()) => "a remoção foi feita, mas não consegui".to_string(),
     };
     let after = after_installed().with_context(|| {
@@ -309,7 +309,7 @@ mod tests {
             .into_iter()
             .filter_map(|(falha, causa)| {
                 let esperado = format!(
-                    "o `flatpak` falhou ({causa}) e, além disso, não consegui conferir o estado depois, então este passo não foi registrado no histórico: flatpak list falhou"
+                    "o `flatpak` não concluiu ({causa}) e, além disso, não consegui conferir o estado depois, então este passo não foi registrado no histórico: flatpak list falhou"
                 );
                 let s = rodar(Cenario {
                     erro_do_comando: Some(falha.clone()),
@@ -362,7 +362,7 @@ mod tests {
                 );
                 let dito = format!("{:#}", r.resultado.unwrap_err());
                 let esperado = format!(
-                    "o `flatpak` falhou ({causa}) e, além disso, não consegui gravar o histórico: {} não é um arquivo comum",
+                    "o `flatpak` não concluiu ({causa}) e, além disso, não consegui gravar o histórico: {} não é um arquivo comum",
                     path.display()
                 );
                 let certo = dito == esperado && r.executou.len() == 1;

@@ -121,7 +121,7 @@ pub fn undo(
         },
     };
     let what_happened = match &run {
-        Err(e) => format!("o `sudo`/`pacman` falhou ({e:#}) e, além disso, não consegui"),
+        Err(e) => format!("o `sudo`/`pacman` não concluiu ({e:#}) e, além disso, não consegui"),
         Ok(()) => "a remoção foi feita, mas não consegui".to_string(),
     };
     let after = after_installed().with_context(|| {
@@ -361,7 +361,7 @@ mod tests {
             .into_iter()
             .filter_map(|(falha, causa)| {
                 let esperado = format!(
-                    "o `sudo`/`pacman` falhou ({causa}) e, além disso, não consegui conferir o estado depois, então este passo não foi registrado no histórico: pacman -Q falhou"
+                    "o `sudo`/`pacman` não concluiu ({causa}) e, além disso, não consegui conferir o estado depois, então este passo não foi registrado no histórico: pacman -Q falhou"
                 );
                 let s = rodar(Cenario {
                     erro_do_comando: Some(falha.clone()),
@@ -414,7 +414,7 @@ mod tests {
                 );
                 let dito = format!("{:#}", r.resultado.unwrap_err());
                 let esperado = format!(
-                    "o `sudo`/`pacman` falhou ({causa}) e, além disso, não consegui gravar o histórico: {} não é um arquivo comum",
+                    "o `sudo`/`pacman` não concluiu ({causa}) e, além disso, não consegui gravar o histórico: {} não é um arquivo comum",
                     path.display()
                 );
                 let certo = dito == esperado && r.executou.len() == 1;

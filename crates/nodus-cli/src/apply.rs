@@ -172,7 +172,7 @@ pub fn apply_with_history(
             let flatpak_left =
                 matches!(manager, Manager::Pacman) && flatpak_install_command(plan).is_some();
             let what_happened = match &run {
-                Err(e) => format!("o `{program}` falhou ({e:#}) e, além disso, não consegui"),
+                Err(e) => format!("o `{program}` não concluiu ({e:#}) e, além disso, não consegui"),
                 Ok(()) => "a instalação foi feita, mas não consegui".to_string(),
             };
             let after_plan = after().with_context(|| {
@@ -981,7 +981,7 @@ mod tests {
         };
         assert_eq!(
             erro_depois_do_passo(&plano(&["sl"], &[]), Some(falha), false, &path),
-            "o `sudo`/`pacman` falhou (`sudo` terminou com erro (código 1)) e, além disso, não consegui conferir o estado depois, então o passo do pacman não foi registrado no histórico: a leitura falhou"
+            "o `sudo`/`pacman` não concluiu (`sudo` terminou com erro (código 1)) e, além disso, não consegui conferir o estado depois, então o passo do pacman não foi registrado no histórico: a leitura falhou"
         );
         assert!(crate::history::read(&path).unwrap().is_empty());
     }
@@ -996,7 +996,7 @@ mod tests {
         assert_eq!(
             erro_depois_do_passo(&plano(&[], &["org.a.B"]), Some(falha), true, &path),
             format!(
-                "o `flatpak` falhou (`flatpak` não encontrado) e, além disso, não consegui gravar o passo do Flatpak no histórico: {} não é um arquivo comum",
+                "o `flatpak` não concluiu (`flatpak` não encontrado) e, além disso, não consegui gravar o passo do Flatpak no histórico: {} não é um arquivo comum",
                 path.display()
             )
         );
@@ -1114,7 +1114,7 @@ mod tests {
         };
         assert_eq!(
             erro_depois_do_passo(&plano(&["sl"], &["org.a.B"]), Some(falha), false, &path),
-            "o `sudo`/`pacman` falhou (`sudo` terminou com erro (código 1)) e, além disso, não consegui conferir o estado depois, então o passo do pacman não foi registrado no histórico e o passo do Flatpak não foi executado: a leitura falhou"
+            "o `sudo`/`pacman` não concluiu (`sudo` terminou com erro (código 1)) e, além disso, não consegui conferir o estado depois, então o passo do pacman não foi registrado no histórico e o passo do Flatpak não foi executado: a leitura falhou"
         );
     }
 
@@ -1129,7 +1129,7 @@ mod tests {
         assert_eq!(
             erro_depois_do_passo(&plano(&["sl"], &["org.a.B"]), Some(falha), true, &path),
             format!(
-                "o `sudo`/`pacman` falhou (`sudo` terminou com erro (código 1)) e, além disso, não consegui gravar o passo do pacman no histórico (o passo do Flatpak não foi executado): {} não é um arquivo comum",
+                "o `sudo`/`pacman` não concluiu (`sudo` terminou com erro (código 1)) e, além disso, não consegui gravar o passo do pacman no histórico (o passo do Flatpak não foi executado): {} não é um arquivo comum",
                 path.display()
             )
         );
