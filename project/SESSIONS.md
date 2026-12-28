@@ -2,6 +2,15 @@
 
 Mais recente no topo.
 
+### 2026-12-28 — Sessão 150, P-26: o histórico diz que o passo não concluiu (#879)
+
+- **Agora** (texto escolhido pelo dono): o `nodusctl history` e a aba Histórico dizem "não concluiu (código N)", ou "não concluiu" sem código, no lugar de "falhou". Aparece em instalação, remoção de pacote e atualização; entrada de dotfile ou de sync com falha a leitura recusa. O `history.jsonl` e o `--json` não mudam. **Não aproxima o produto da vez** (anchor).
+- **Testes:** vermelho em `cccdb0c`, os 6 previstos (4 no `CI`, run 52345596438; 2 no `CI Desktop`, run 52345596191). Verde em `a0699c1` (runs 52346069228 e 52346069256).
+- **Mutações sobre `a0699c1`**, cada uma só nos testes previstos: #880 (3), #881 (1), #882 (2), #883 (1).
+- **Revisão adversária** em `a0699c1`: nada crítico. 1 importante, anterior ao PR e não mudado: uma reversão que não concluiu ainda diz "desfez" (PENDING, P-26).
+- **Limites:** o texto é repetido em Rust e TypeScript sem teste que una os dois. Não verificado: a aba na janela real (`tauri dev`).
+- **Próximo:** não li outro item para recomendar.
+
 ### 2026-12-28 — Sessão 149, P-26: o erro composto diz que o comando não concluiu (#875)
 
 - **Agora** (texto escolhido pelo dono): quando o comando não termina bem e a conferência do estado ou a gravação do histórico também falha, `preset apply`, `history undo` do pacman e do Flatpak dizem "não concluiu (<causa>)" no lugar de "falhou". Vale para as causas conhecidas (recusa no prompt, Ctrl-C, senha, erro, programa ausente); o nodus só vê o status de saída. **Não aproxima o produto da vez** (anchor).

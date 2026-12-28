@@ -284,8 +284,8 @@ pub fn render_history(entries: &[HistoryEntry]) -> String {
     for (index, entry) in entries.iter().enumerate() {
         let result = match &entry.result {
             ExecResult::Ok => "ok".to_string(),
-            ExecResult::Failed { code: Some(code) } => format!("falhou (código {code})"),
-            ExecResult::Failed { code: None } => "falhou".to_string(),
+            ExecResult::Failed { code: Some(code) } => format!("não concluiu (código {code})"),
+            ExecResult::Failed { code: None } => "não concluiu".to_string(),
         };
         let when = format_utc(entry.at_unix);
         let n = index + 1;
@@ -1747,7 +1747,7 @@ Informe a pasta: `nodusctl workspace <pasta>` ou a variável NODUS_WORKSPACE.\n"
         );
         assert!(
             saida.contains(
-                "[2] 2023-11-14T22:15:00Z  falhou (código 1)  atualização do sistema (flatpak)  plano (nomes registrados, até 50): org.example.App  (sem desfazer)\n"
+                "[2] 2023-11-14T22:15:00Z  não concluiu (código 1)  atualização do sistema (flatpak)  plano (nomes registrados, até 50): org.example.App  (sem desfazer)\n"
             ),
             "{saida}"
         );
@@ -2063,7 +2063,7 @@ Informe a pasta: `nodusctl workspace <pasta>` ou a variável NODUS_WORKSPACE.\n"
             format!(
                 "Histórico (2 execuções):\n\
                  [1] 1970-01-01T00:00:00Z  ok  pedidos 2, instalados 2, faltando 0\n  instalados: sl, cowsay\n\
-                 [2] 2026-11-14T03:20:44Z  falhou (código 1)  desfez [1]  pedidos 2, removidos 1, ainda instalados 1\n  removidos: sl\n  ainda instalados: cowsay\n{NOTA}"
+                 [2] 2026-11-14T03:20:44Z  não concluiu (código 1)  desfez [1]  pedidos 2, removidos 1, ainda instalados 1\n  removidos: sl\n  ainda instalados: cowsay\n{NOTA}"
             )
         );
     }
@@ -2098,7 +2098,7 @@ Informe a pasta: `nodusctl workspace <pasta>` ou a variável NODUS_WORKSPACE.\n"
             format!(
                 "Histórico (2 execuções):\n\
                  [1] 1970-01-01T00:00:00Z  ok  pedidos 1, instalados 1, faltando 0\n  instalados: sl\n\
-                 [2] 2026-11-14T03:20:44Z  falhou (código 1)  pedidos 2, instalados 1, faltando 1\n  instalados: sl\n  faltando: cowsay\n{NOTA}"
+                 [2] 2026-11-14T03:20:44Z  não concluiu (código 1)  pedidos 2, instalados 1, faltando 1\n  instalados: sl\n  faltando: cowsay\n{NOTA}"
             )
         );
     }
@@ -2169,7 +2169,7 @@ Informe a pasta: `nodusctl workspace <pasta>` ou a variável NODUS_WORKSPACE.\n"
         let e = execucao(0, &["sl"], &[], &["sl"], ExecResult::Failed { code: None });
         let texto = render_history(&[e]);
         assert!(
-            texto.contains("  falhou  pedidos 1, instalados 0, faltando 1\n")
+            texto.contains("  não concluiu  pedidos 1, instalados 0, faltando 1\n")
                 && texto.starts_with("Histórico (1 execução):\n[1] "),
             "{texto}"
         );
