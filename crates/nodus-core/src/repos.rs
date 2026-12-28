@@ -116,6 +116,7 @@ pub(crate) fn run_git(
 }
 
 /// Mensagem sem o nome do programa auxiliar (`env`): o usuário pensa em `git`.
+/// Mantém "com erro": a aba Repositórios mostra este texto sem outro rótulo.
 pub(crate) fn git_error(erro: &RunnerError) -> String {
     match erro {
         RunnerError::Failed { code, .. } => {

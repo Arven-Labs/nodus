@@ -22,7 +22,7 @@ pub enum RunnerError {
     NotFound { program: String },
     #[error("não consegui iniciar `{program}`: {reason}")]
     Spawn { program: String, reason: String },
-    #[error("`{program}` terminou com erro ({})", exit_description(*code))]
+    #[error("`{program}` terminou ({})", exit_description(*code))]
     Failed { program: String, code: Option<i32> },
 }
 
@@ -36,7 +36,7 @@ mod tests {
             program: "pacman".into(),
             code: Some(1),
         };
-        assert_eq!(erro.to_string(), "`pacman` terminou com erro (código 1)");
+        assert_eq!(erro.to_string(), "`pacman` terminou (código 1)");
     }
 
     #[test]
@@ -45,9 +45,6 @@ mod tests {
             program: "pacman".into(),
             code: None,
         };
-        assert_eq!(
-            erro.to_string(),
-            "`pacman` terminou com erro (encerrado por sinal)"
-        );
+        assert_eq!(erro.to_string(), "`pacman` terminou (encerrado por sinal)");
     }
 }

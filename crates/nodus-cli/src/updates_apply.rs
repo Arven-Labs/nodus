@@ -621,7 +621,7 @@ mod tests {
         let r = rodar(&so_pacman(), &TERMINAL, "s\n", true);
         let erro = r.resultado.unwrap_err().to_string();
         assert!(erro.contains("`sudo pacman -Syu` não concluiu"), "{erro}");
-        assert!(erro.contains("terminou com erro"), "{erro}");
+        assert!(erro.contains("terminou (código 1)"), "{erro}");
         assert!(!erro.contains("Flatpak"), "{erro}");
     }
 
@@ -847,7 +847,7 @@ mod tests {
         );
         let erro = format!("{:#}", r.resultado.unwrap_err());
         assert!(erro.contains("`sudo pacman -Syu` não concluiu"), "{erro}");
-        assert!(erro.contains("terminou com erro"), "{erro}");
+        assert!(erro.contains("terminou (código 1)"), "{erro}");
         assert!(erro.contains("não consegui gravar o histórico"), "{erro}");
     }
 

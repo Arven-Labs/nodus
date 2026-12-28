@@ -223,14 +223,14 @@ mod tests {
                     program: program(),
                     code: Some(1),
                 },
-                "`sudo` terminou com erro (código 1)",
+                "`sudo` terminou (código 1)",
             ),
             (
                 RunnerError::Failed {
                     program: program(),
                     code: None,
                 },
-                "`sudo` terminou com erro (encerrado por sinal)",
+                "`sudo` terminou (encerrado por sinal)",
             ),
             (
                 RunnerError::NotFound { program: program() },
