@@ -1163,8 +1163,8 @@ mod tests {
     #[test]
     fn repos_texto_erro_fetch_e_upstream_sumido() {
         let mut com_erro = repo("e");
-        com_erro.error = Some("git terminou (código 128)".into());
-        assert!(render_repos(&[com_erro]).contains("  e ERRO: git terminou (código 128)\n"));
+        com_erro.error = Some("git terminou com erro".into());
+        assert!(render_repos(&[com_erro]).contains("  e ERRO: git terminou com erro\n"));
         let mut falho = repo("f");
         falho.fetch = Some(FetchResult::Failed("sem remoto origin".into()));
         assert!(render_repos(&[falho]).contains("[fetch falhou: sem remoto origin]"));
