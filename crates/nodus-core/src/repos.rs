@@ -280,10 +280,7 @@ mod tests {
 
     #[test]
     fn git_error_com_codigo_diz_o_numero_sem_some() {
-        assert_eq!(
-            git_error(&falhou("env", 128)),
-            "git terminou com erro (código 128)"
-        );
+        assert_eq!(git_error(&falhou("env", 128)), "git terminou (código 128)");
     }
 
     #[test]
@@ -292,10 +289,7 @@ mod tests {
             program: "env".into(),
             code: None,
         };
-        assert_eq!(
-            git_error(&morto),
-            "git terminou com erro (encerrado por sinal)"
-        );
+        assert_eq!(git_error(&morto), "git terminou (encerrado por sinal)");
     }
 
     fn falhou(programa: &str, code: i32) -> RunnerError {

@@ -183,14 +183,14 @@ mod tests {
                     program: program(),
                     code: Some(1),
                 },
-                "`flatpak` terminou com erro (código 1)",
+                "`flatpak` terminou (código 1)",
             ),
             (
                 RunnerError::Failed {
                     program: program(),
                     code: None,
                 },
-                "`flatpak` terminou com erro (encerrado por sinal)",
+                "`flatpak` terminou (encerrado por sinal)",
             ),
             (
                 RunnerError::NotFound { program: program() },

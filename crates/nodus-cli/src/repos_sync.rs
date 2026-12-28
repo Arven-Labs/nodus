@@ -691,7 +691,7 @@ mod tests {
         let erro = r.resultado.unwrap_err().to_string();
         assert_eq!(
             erro,
-            "o avanço de beta falhou: git terminou com erro (código 128). Já avançaram: alfa."
+            "o avanço de beta falhou: git terminou (código 128). Já avançaram: alfa."
         );
         assert_eq!(
             falso.merges(),
@@ -717,7 +717,7 @@ mod tests {
         assert_eq!(
             erro,
             "o merge de beta concluiu, mas não consegui ler o commit novo; o histórico de beta \
-             não foi gravado. Commit de antes: 1a2b3c4. git terminou com erro (código 128). Já \
+             não foi gravado. Commit de antes: 1a2b3c4. git terminou (código 128). Já \
              avançaram: alfa."
         );
         assert_eq!(

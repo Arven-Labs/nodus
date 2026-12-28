@@ -159,10 +159,7 @@ mod tests {
                 code: None
             }
         );
-        assert_eq!(
-            erro.to_string(),
-            "`sh` terminou com erro (encerrado por sinal)"
-        );
+        assert_eq!(erro.to_string(), "`sh` terminou (encerrado por sinal)");
     }
 
     #[test]

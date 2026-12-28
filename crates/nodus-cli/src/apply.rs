@@ -272,7 +272,7 @@ mod tests {
             |manager, cmd| {
                 executados.push((manager, cmd.to_vec()));
                 if falha_em == Some(manager) {
-                    anyhow::bail!("o comando terminou com erro (código 1)")
+                    anyhow::bail!("o comando terminou (código 1)")
                 }
                 Ok(())
             },
@@ -776,7 +776,7 @@ mod tests {
         let plan = plano(&["sl"], &["org.a.B"]);
         assert_eq!(
             erro_do_comando(&plan, Manager::Pacman, "sudo"),
-            "o `sudo`/`pacman` não concluiu (`sudo` terminou com erro (código 1)), então o passo do Flatpak não foi executado"
+            "o `sudo`/`pacman` não concluiu (`sudo` terminou (código 1)), então o passo do Flatpak não foi executado"
         );
         for (falha, causa) in [
             (
@@ -784,7 +784,7 @@ mod tests {
                     program: "sudo".into(),
                     code: None,
                 },
-                "`sudo` terminou com erro (encerrado por sinal)",
+                "`sudo` terminou (encerrado por sinal)",
             ),
             (
                 RunnerError::NotFound {
@@ -813,11 +813,11 @@ mod tests {
     fn comando_que_falha_sem_passo_por_rodar_mantem_o_erro_do_comando() {
         assert_eq!(
             erro_do_comando(&plano(&["sl"], &[]), Manager::Pacman, "sudo"),
-            "`sudo` terminou com erro (código 1)"
+            "`sudo` terminou (código 1)"
         );
         assert_eq!(
             erro_do_comando(&plano(&["sl"], &["org.a.B"]), Manager::Flatpak, "flatpak"),
-            "`flatpak` terminou com erro (código 1)"
+            "`flatpak` terminou (código 1)"
         );
     }
 
@@ -981,7 +981,7 @@ mod tests {
         };
         assert_eq!(
             erro_depois_do_passo(&plano(&["sl"], &[]), Some(falha), false, &path),
-            "o `sudo`/`pacman` não concluiu (`sudo` terminou com erro (código 1)) e, além disso, não consegui conferir o estado depois, então o passo do pacman não foi registrado no histórico: a leitura falhou"
+            "o `sudo`/`pacman` não concluiu (`sudo` terminou (código 1)) e, além disso, não consegui conferir o estado depois, então o passo do pacman não foi registrado no histórico: a leitura falhou"
         );
         assert!(crate::history::read(&path).unwrap().is_empty());
     }
@@ -1114,7 +1114,7 @@ mod tests {
         };
         assert_eq!(
             erro_depois_do_passo(&plano(&["sl"], &["org.a.B"]), Some(falha), false, &path),
-            "o `sudo`/`pacman` não concluiu (`sudo` terminou com erro (código 1)) e, além disso, não consegui conferir o estado depois, então o passo do pacman não foi registrado no histórico e o passo do Flatpak não foi executado: a leitura falhou"
+            "o `sudo`/`pacman` não concluiu (`sudo` terminou (código 1)) e, além disso, não consegui conferir o estado depois, então o passo do pacman não foi registrado no histórico e o passo do Flatpak não foi executado: a leitura falhou"
         );
     }
 
@@ -1129,7 +1129,7 @@ mod tests {
         assert_eq!(
             erro_depois_do_passo(&plano(&["sl"], &["org.a.B"]), Some(falha), true, &path),
             format!(
-                "o `sudo`/`pacman` não concluiu (`sudo` terminou com erro (código 1)) e, além disso, não consegui gravar o passo do pacman no histórico (o passo do Flatpak não foi executado): {} não é um arquivo comum",
+                "o `sudo`/`pacman` não concluiu (`sudo` terminou (código 1)) e, além disso, não consegui gravar o passo do pacman no histórico (o passo do Flatpak não foi executado): {} não é um arquivo comum",
                 path.display()
             )
         );

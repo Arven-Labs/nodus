@@ -36,7 +36,7 @@ mod tests {
             program: "pacman".into(),
             code: Some(1),
         };
-        assert_eq!(erro.to_string(), "`pacman` terminou com erro (código 1)");
+        assert_eq!(erro.to_string(), "`pacman` terminou (código 1)");
     }
 
     #[test]
@@ -45,9 +45,6 @@ mod tests {
             program: "pacman".into(),
             code: None,
         };
-        assert_eq!(
-            erro.to_string(),
-            "`pacman` terminou com erro (encerrado por sinal)"
-        );
+        assert_eq!(erro.to_string(), "`pacman` terminou (encerrado por sinal)");
     }
 }
