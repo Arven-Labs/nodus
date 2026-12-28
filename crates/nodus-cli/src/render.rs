@@ -313,11 +313,7 @@ pub fn render_history(entries: &[HistoryEntry]) -> String {
                 );
             }
             (Action::Remove, Some(undoes)) => {
-                let verb = if matches!(entry.result, ExecResult::Ok) {
-                    "desfez"
-                } else {
-                    "reversão de"
-                };
+                let verb = "reversão de";
                 let _ = writeln!(
                     out,
                     "[{n}] {when}  {result}  {verb} [{undoes}]  pedidos {requested}, removidos {missing}, ainda instalados {installed}"
