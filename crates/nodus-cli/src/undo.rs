@@ -361,7 +361,7 @@ mod tests {
             .into_iter()
             .filter_map(|(falha, causa)| {
                 let esperado = format!(
-                    "o `sudo`/`pacman` falhou ({causa}) e, além disso, não consegui conferir o estado depois, então este passo não foi registrado no histórico: pacman -Q falhou"
+                    "o `sudo`/`pacman` não concluiu ({causa}) e, além disso, não consegui conferir o estado depois, então este passo não foi registrado no histórico: pacman -Q falhou"
                 );
                 let s = rodar(Cenario {
                     erro_do_comando: Some(falha.clone()),
@@ -414,7 +414,7 @@ mod tests {
                 );
                 let dito = format!("{:#}", r.resultado.unwrap_err());
                 let esperado = format!(
-                    "o `sudo`/`pacman` falhou ({causa}) e, além disso, não consegui gravar o histórico: {} não é um arquivo comum",
+                    "o `sudo`/`pacman` não concluiu ({causa}) e, além disso, não consegui gravar o histórico: {} não é um arquivo comum",
                     path.display()
                 );
                 let certo = dito == esperado && r.executou.len() == 1;

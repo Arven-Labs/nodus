@@ -309,7 +309,7 @@ mod tests {
             .into_iter()
             .filter_map(|(falha, causa)| {
                 let esperado = format!(
-                    "o `flatpak` falhou ({causa}) e, além disso, não consegui conferir o estado depois, então este passo não foi registrado no histórico: flatpak list falhou"
+                    "o `flatpak` não concluiu ({causa}) e, além disso, não consegui conferir o estado depois, então este passo não foi registrado no histórico: flatpak list falhou"
                 );
                 let s = rodar(Cenario {
                     erro_do_comando: Some(falha.clone()),
@@ -362,7 +362,7 @@ mod tests {
                 );
                 let dito = format!("{:#}", r.resultado.unwrap_err());
                 let esperado = format!(
-                    "o `flatpak` falhou ({causa}) e, além disso, não consegui gravar o histórico: {} não é um arquivo comum",
+                    "o `flatpak` não concluiu ({causa}) e, além disso, não consegui gravar o histórico: {} não é um arquivo comum",
                     path.display()
                 );
                 let certo = dito == esperado && r.executou.len() == 1;
