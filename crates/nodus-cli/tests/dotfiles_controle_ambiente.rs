@@ -38,7 +38,10 @@ fn escrever_config(config_home: &Path, fonte: &Path) {
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700)).unwrap();
     let arquivo = dir.join("config.toml");
-    let texto = format!("version = 1\ndotfiles_dir = {:?}\n", fonte.to_str().unwrap());
+    let texto = format!(
+        "version = 1\ndotfiles_dir = {:?}\n",
+        fonte.to_str().unwrap()
+    );
     std::fs::write(&arquivo, texto).unwrap();
     std::fs::set_permissions(&arquivo, std::fs::Permissions::from_mode(0o600)).unwrap();
 }
@@ -52,13 +55,7 @@ fn escrever_historico(state_home: &Path, linha: &str) {
     std::fs::set_permissions(&arquivo, std::fs::Permissions::from_mode(0o600)).unwrap();
 }
 
-fn rodar(
-    raiz: &Path,
-    home: &Path,
-    config_home: &Path,
-    state_home: &Path,
-    args: &[&str],
-) -> Saida {
+fn rodar(raiz: &Path, home: &Path, config_home: &Path, state_home: &Path, args: &[&str]) -> Saida {
     let saida = Command::new(env!("CARGO_BIN_EXE_nodusctl"))
         .env_clear()
         .env("PATH", "/usr/bin:/bin")
@@ -199,8 +196,9 @@ fn link_erro_escapa_controle_no_home() {
     );
     assert!(
         !r.sucesso
-            && r.stderr
-                .contains("home?[31m/.config é um symlink; o nodus só liga em pastas comuns do HOME")
+            && r.stderr.contains(
+                "home?[31m/.config é um symlink; o nodus só liga em pastas comuns do HOME"
+            )
             && sem_controle(&r.stdout)
             && sem_controle(&r.stderr),
         "sucesso={} stdout={:?} stderr={:?}",
