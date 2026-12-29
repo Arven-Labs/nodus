@@ -623,8 +623,7 @@ fn workspace_set(dir: &std::path::Path) -> Result<()> {
 /// variável (pelo caminho real), como no `adopt`.
 fn dotfiles_dir_set(dir: &std::path::Path) -> Result<()> {
     let home = dotfiles::canonical_home(std::env::var("HOME").ok().as_deref())?;
-    let real = std::fs::canonicalize(dir)
-        .with_context(|| format!("abrindo {}", dotfiles::sem_controle(dir)))?;
+    let real = std::fs::canonicalize(dir).with_context(|| format!("abrindo {}", dir.display()))?;
     if !real.is_dir() {
         anyhow::bail!("{} não é uma pasta", dotfiles::sem_controle(dir));
     }
