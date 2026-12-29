@@ -49,7 +49,8 @@ pub fn canonical_home(home: Option<&str>) -> Result<PathBuf> {
 /// comum) é "ausente"; qualquer outro erro ao resolvê-la (loop de symlink, permissão) falha
 /// fechado, dizendo qual pasta, e vale para todo comando que passa por aqui. A recusa diz qual
 /// pasta de segredo bateu. `dir` precisa já ser canônico. É para os comandos que ESCREVEM na
-/// pasta-fonte ou a escolhem.
+/// pasta-fonte ou a escolhem. A recusa mostra o destino resolvido da pasta de segredo que bateu
+/// (não o caminho lógico do symlink, quando diferem).
 pub fn check_source_dir(home: &Path, dir: &Path) -> Result<()> {
     check_secret_dirs(home, dir, true)
 }
@@ -67,12 +68,27 @@ pub fn check_source_dir_inside(home: &Path, dir: &Path) -> Result<()> {
 const CONTAINS_HINT: &str = "Aponte `dotfiles_dir` para uma pasta que não o contenha (quem \
                              espelha o HOME inteiro precisa tirar o segredo da pasta-fonte)";
 
+/// Teto de profundidade de `resolve_secret_dir` (P-29 S4): cada passo desce um componente do
+/// caminho ou segue um symlink; acima dele a resolução falha fechada em vez de crescer a pilha
+/// sem limite.
+const MAX_RESOLVE_DEPTH: usize = 64;
+
 /// Resolve um caminho mesmo quando o destino ainda não existe (P-29): segue symlinks componente a
 /// componente, como o kernel faria, e devolve o caminho onde ele cairia. Usado nas pastas de segredo
 /// e em `check_not_history`. `None` quando um componente existente não é pasta (nada pode existir
 /// ali, como sob um `~/.config` arquivo comum) ou há `..` depois de pasta ausente. Erro de
-/// resolução (permissão, loop de symlink) sobe.
+/// resolução (permissão, loop de symlink, teto de profundidade) sobe.
 fn resolve_secret_dir(path: &Path) -> Result<Option<PathBuf>> {
+    resolve_secret_dir_com_teto(path, MAX_RESOLVE_DEPTH)
+}
+
+fn resolve_secret_dir_com_teto(path: &Path, restante: usize) -> Result<Option<PathBuf>> {
+    if restante == 0 {
+        bail!(
+            "resolvendo {}: limite de {MAX_RESOLVE_DEPTH} níveis (cadeia de symlinks ou caminho profundo demais)",
+            path.display()
+        );
+    }
     match std::fs::canonicalize(path) {
         Ok(real) => return Ok(Some(real)),
         Err(e)
@@ -88,7 +104,7 @@ fn resolve_secret_dir(path: &Path) -> Result<Option<PathBuf>> {
     let Some(parent) = path.parent() else {
         return Ok(None);
     };
-    let Some(parent_real) = resolve_secret_dir(parent)? else {
+    let Some(parent_real) = resolve_secret_dir_com_teto(parent, restante - 1)? else {
         return Ok(None);
     };
     match std::fs::symlink_metadata(&parent_real) {
@@ -109,7 +125,7 @@ fn resolve_secret_dir(path: &Path) -> Result<Option<PathBuf>> {
             } else {
                 parent_real.join(target)
             };
-            resolve_secret_dir(&target)
+            resolve_secret_dir_com_teto(&target, restante - 1)
         }
         Ok(_) => Ok(Some(candidate)),
         Err(e)
@@ -172,7 +188,7 @@ fn check_secret_dirs(home: &Path, dir: &Path, also_contains: bool) -> Result<()>
             anyhow::anyhow!(
                 "pasta-fonte {}: {e} (dentro do destino de {})",
                 dir.display(),
-                denied.display()
+                real.display()
             )
         })?;
         if also_contains {
@@ -181,7 +197,7 @@ fn check_secret_dirs(home: &Path, dir: &Path, also_contains: bool) -> Result<()>
                 anyhow::anyhow!(
                     "pasta-fonte {}: contém o destino de {}, um caminho de segredo ou credencial. {CONTAINS_HINT}",
                     dir.display(),
-                    denied.display()
+                    real.display()
                 )
             })?;
         }
