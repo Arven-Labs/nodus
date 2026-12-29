@@ -899,10 +899,32 @@ fn undo_recusa_dir_dentro_do_destino_de_uma_variante_symlink() {
     );
 }
 
+/// P-29 a4 (variantes, revisão). HOME existente sem permissão de leitura faz `dir set` falhar
+/// fechado antes de olhar as variantes (antes o erro de `read_dir` sumia).
+#[test]
+fn dir_set_falha_fechado_se_nao_consegue_listar_o_home() {
+    let c = cenario("a4-home-sem-leitura");
+    let fonte = c.raiz.join("dotfiles");
+    std::fs::create_dir_all(&fonte).unwrap();
+    std::fs::set_permissions(&c.real, std::fs::Permissions::from_mode(0o100)).unwrap();
+    let r = rodar(
+        &c,
+        &c.home,
+        &["dotfiles", "dir", "set", fonte.to_str().unwrap()],
+    );
+    std::fs::set_permissions(&c.real, std::fs::Permissions::from_mode(0o755)).unwrap();
+    assert!(
+        !r.sucesso && r.stderr.contains("listando o HOME") && !config_foi_escrito(&c),
+        "sucesso={} stderr={}",
+        r.sucesso,
+        r.stderr
+    );
+}
+
 /// Controle: variante comum (arquivo regular, sem symlink) e variante symlink apontando para FORA
 /// da pasta-fonte não recusam uma pasta-fonte dentro do HOME.
 #[test]
-fn variantes_comuns_no_home_nao_recusam_pasta_fonte_fora() {
+fn variantes_comuns_no_home_nao_recusam_pasta_fonte_dentro_do_home() {
     let c = cenario("a4-variante-controle");
     let fonte = c.real.join("dotfiles");
     let cofre = c.raiz.join("cofre");
