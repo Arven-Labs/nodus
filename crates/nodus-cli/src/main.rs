@@ -30,6 +30,8 @@ mod undo_flatpak;
 mod updates_apply;
 mod workspace;
 
+use dotfiles::CaminhoSeguro;
+
 /// Toda saída de comando passa por aqui, não por `print!`: o `print!` do std entra em pânico com o
 /// stdout fechado (`| head`, `| jq` ausente), porque o Rust ignora o `SIGPIPE` e o `write` falha com
 /// `EPIPE`. Pipe fechado encerra em silêncio com 141 (128 + SIGPIPE, como `cat` e `ls`); qualquer
@@ -121,8 +123,7 @@ fn main() -> Result<()> {
 
 fn read_and_parse_file(file: &std::path::Path) -> Result<nodus_core::preset::PresetFile> {
     let text = preset_file::read_preset(file)?;
-    nodus_core::preset::parse_preset_file(&text)
-        .with_context(|| format!("lendo {}", file.display()))
+    nodus_core::preset::parse_preset_file(&text).with_context(|| format!("lendo {}", file.seguro()))
 }
 
 /// O que `[machines.<rótulo>]` fez no preset desta máquina, para o plano dizer.
@@ -508,7 +509,7 @@ fn preset_adopt(file: &std::path::Path, machine: Option<&str>) -> Result<()> {
     use std::io::IsTerminal;
     let old_text = preset_file::read_preset(file)?;
     let parsed = nodus_core::preset::parse_preset_file(&old_text)
-        .with_context(|| format!("lendo {}", file.display()))?;
+        .with_context(|| format!("lendo {}", file.seguro()))?;
     let (effective, _) = resolve_for_machine(&parsed, machine)?;
     let mut suggestions =
         nodus_core::preset::collect_suggestions(&process::RealRunner, &effective)?;
@@ -554,7 +555,7 @@ fn preset_adopt(file: &std::path::Path, machine: Option<&str>) -> Result<()> {
         preset_file::write_preset(file, &old_text, &new_text)?;
         report.push_str(&format!(
             "Adotado em {}: pacman {} ({}), flatpak {} ({}).\n",
-            file.display(),
+            file.seguro(),
             adoption.pacman.len(),
             adoption.pacman.join(", "),
             adoption.flatpak.len(),
@@ -578,7 +579,7 @@ fn preset_adopt(file: &std::path::Path, machine: Option<&str>) -> Result<()> {
         })?;
         report.push_str(&format!(
             "Ignorados para sempre (config {}): pacman {} ({}), flatpak {} ({}).\n",
-            config_path.display(),
+            config_path.seguro(),
             adoption.ignored_pacman.len(),
             adoption.ignored_pacman.join(", "),
             adoption.ignored_flatpak.len(),
@@ -612,9 +613,9 @@ fn workspace_set(dir: &std::path::Path) -> Result<()> {
     }
     emit(&format!(
         "Workspace gravado: {} (repositórios: {}); config: {}\n",
-        chosen.path.display(),
+        chosen.path.seguro(),
         chosen.repo_count,
-        file.display()
+        file.seguro()
     ))
 }
 
@@ -636,11 +637,11 @@ fn dotfiles_dir_set(dir: &std::path::Path) -> Result<()> {
     config::write_dotfiles_dir(&file, &real)?;
     let mut text = format!(
         "Pasta-fonte dos dotfiles gravada: {}; config: {}\n",
-        real.display(),
-        file.display()
+        real.seguro(),
+        file.seguro()
     );
     if let Some(old) = previous.filter(|old| *old != real) {
-        text.push_str(&format!("Antes era: {}\n", old.display()));
+        text.push_str(&format!("Antes era: {}\n", old.seguro()));
     }
     emit(&text)
 }
@@ -698,11 +699,11 @@ fn dotfiles_source_dir() -> Result<std::path::PathBuf> {
     let source_dir = config::read(&config_path)?.dotfiles_dir.with_context(|| {
         format!(
             "falta a pasta-fonte: acrescente `dotfiles_dir = \"/caminho/absoluto\"` em {}",
-            config_path.display()
+            config_path.seguro()
         )
     })?;
     std::fs::canonicalize(&source_dir)
-        .with_context(|| format!("a pasta-fonte {} não existe", source_dir.display()))
+        .with_context(|| format!("a pasta-fonte {} não existe", source_dir.seguro()))
 }
 
 /// A pasta-fonte de `adopt` e `link`: a do config, canônica, e fora do destino de uma pasta de
@@ -793,9 +794,9 @@ fn workspace_repos(dir: Option<&std::path::Path>) -> Result<Vec<discovery::RepoD
     )?;
     if let Some(source) = source {
         // stderr: o stdout fica só com o resultado (`--json` continua JSON puro).
-        eprintln!("Workspace: {} ({})", dir.display(), source.label());
+        eprintln!("Workspace: {} ({})", dir.seguro(), source.label());
     }
-    discovery::find_repos(&dir).with_context(|| format!("lendo {}", dir.display()))
+    discovery::find_repos(&dir).with_context(|| format!("lendo {}", dir.seguro()))
 }
 
 fn repos_sync_command(dir: Option<&std::path::Path>, only: &[String], json: bool) -> Result<()> {
@@ -830,7 +831,7 @@ fn repos(dir: Option<&std::path::Path>, fetch: bool, json: bool) -> Result<()> {
         let path = repo
             .path
             .to_str()
-            .with_context(|| format!("caminho fora de UTF-8: {}", repo.path.display()))?;
+            .with_context(|| format!("caminho fora de UTF-8: {}", repo.path.seguro()))?;
         statuses.push(nodus_core::repos::inspect_repo(
             &process::RealRunner,
             &repo.name,
@@ -1098,7 +1099,7 @@ fn snapshot_command(name: Option<String>) -> Result<()> {
     let path = snapshot::write(&dir, &snapshot)?;
     emit(&format!(
         "Snapshot gravado em {}\nO commit e o push são seus: o nodus não roda git.\n",
-        path.display()
+        path.seguro()
     ))
 }
 

@@ -2,6 +2,7 @@
 //! entrada por linha, só acrescenta. É estado do usuário e entrada externa na leitura
 //! (SECURITY.md T5): diretório 0700, arquivo 0600, sem symlink, leitura estrita.
 
+use crate::dotfiles::CaminhoSeguro;
 use anyhow::{Context, Result, bail};
 use nodus_core::history::{ExecResult, HistoryEntry, parse_line, to_line};
 use std::fs::{DirBuilder, File, OpenOptions};
@@ -35,19 +36,19 @@ pub(crate) fn check_file(path: &Path) -> Result<bool> {
     let meta = match std::fs::symlink_metadata(path) {
         Ok(meta) => meta,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(false),
-        Err(e) => return Err(e).with_context(|| format!("examinando {}", path.display())),
+        Err(e) => return Err(e).with_context(|| format!("examinando {}", path.seguro())),
     };
     if meta.file_type().is_symlink() {
-        bail!("{} é um symlink; recuso seguir", path.display());
+        bail!("{} é um symlink; recuso seguir", path.seguro());
     }
     if !meta.file_type().is_file() {
-        bail!("{} não é um arquivo comum", path.display());
+        bail!("{} não é um arquivo comum", path.seguro());
     }
     let mode = meta.mode() & 0o777;
     if mode & 0o077 != 0 {
         bail!(
             "{} tem permissão {mode:o}, mais larga que 600; corrija com `chmod 600`",
-            path.display()
+            path.seguro()
         );
     }
     Ok(true)
@@ -63,17 +64,17 @@ fn open_for_append(path: &Path) -> Result<File> {
         .recursive(true)
         .mode(0o700)
         .create(dir)
-        .with_context(|| format!("criando {}", dir.display()))?;
+        .with_context(|| format!("criando {}", dir.seguro()))?;
     check_file(path)?;
     let file = OpenOptions::new()
         .create(true)
         .append(true)
         .mode(0o600)
         .open(path)
-        .with_context(|| format!("abrindo {}", path.display()))?;
+        .with_context(|| format!("abrindo {}", path.seguro()))?;
     let tamanho = file
         .metadata()
-        .with_context(|| format!("examinando {}", path.display()))?
+        .with_context(|| format!("examinando {}", path.seguro()))?
         .len();
     if tamanho >= MAX_HISTORY_BYTES {
         return Err(erro_de_limite(path));
@@ -89,7 +90,7 @@ pub fn check_writable(path: &Path, bytes: u64) -> Result<()> {
     let file = open_for_append(path)?;
     let tamanho = file
         .metadata()
-        .with_context(|| format!("examinando {}", path.display()))?
+        .with_context(|| format!("examinando {}", path.seguro()))?
         .len();
     if tamanho.saturating_add(bytes) > MAX_HISTORY_BYTES {
         return Err(erro_de_limite(path));
@@ -146,7 +147,7 @@ fn check(
         let cause = match (erro.downcast_ref::<HistoryFull>(), by_hand) {
             (Some(HistoryFull(file)), Some(by_hand)) => format!(
                 "o histórico {} passaria de 8 MiB. Mover o arquivo libera espaço, mas o `history undo` deixa de achar as entradas dele; para desfazer esta, {by_hand}",
-                file.display()
+                file.seguro()
             ),
             _ => format!("{erro:#}"),
         };
@@ -167,7 +168,7 @@ impl std::fmt::Display for HistoryFull {
         write!(
             f,
             "o histórico {} passaria de 8 MiB; mova o arquivo para outro lugar e tente de novo",
-            self.0.display()
+            self.0.seguro()
         )
     }
 }
@@ -191,13 +192,13 @@ pub fn append(path: &Path, entry: &HistoryEntry) -> Result<()> {
     line.push('\n');
     let tamanho = file
         .metadata()
-        .with_context(|| format!("examinando {}", path.display()))?
+        .with_context(|| format!("examinando {}", path.seguro()))?
         .len();
     if tamanho.saturating_add(line.len() as u64) > MAX_HISTORY_BYTES {
         return Err(erro_de_limite(path));
     }
     write_line(&mut file, line.as_bytes(), |f, b| f.write(b))
-        .with_context(|| format!("gravando em {}", path.display()))
+        .with_context(|| format!("gravando em {}", path.seguro()))
 }
 
 /// Grava `bytes` chamando `write` (um `write(2)`, devolve quantos bytes entraram) até acabar. `write`
@@ -249,21 +250,21 @@ pub fn read(path: &Path) -> Result<Vec<HistoryEntry>> {
     if !check_file(path)? {
         return Ok(vec![]);
     }
-    let file = File::open(path).with_context(|| format!("abrindo {}", path.display()))?;
+    let file = File::open(path).with_context(|| format!("abrindo {}", path.seguro()))?;
     // Lê no máximo um byte além do limite: não confia no tamanho informado pelo sistema de arquivos.
     let mut bytes = Vec::new();
     file.take(MAX_HISTORY_BYTES + 1)
         .read_to_end(&mut bytes)
-        .with_context(|| format!("lendo {}", path.display()))?;
+        .with_context(|| format!("lendo {}", path.seguro()))?;
     if bytes.len() as u64 > MAX_HISTORY_BYTES {
-        bail!("{} é maior que 8 MiB", path.display());
+        bail!("{} é maior que 8 MiB", path.seguro());
     }
     let text =
-        String::from_utf8(bytes).with_context(|| format!("{} não é UTF-8", path.display()))?;
+        String::from_utf8(bytes).with_context(|| format!("{} não é UTF-8", path.seguro()))?;
     text.lines()
         .enumerate()
         .map(|(i, line)| {
-            parse_line(line).with_context(|| format!("linha {} de {}", i + 1, path.display()))
+            parse_line(line).with_context(|| format!("linha {} de {}", i + 1, path.seguro()))
         })
         .collect()
 }

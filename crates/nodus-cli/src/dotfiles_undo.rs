@@ -5,7 +5,7 @@
 //! revalidados pelo core (contra o HOME real) e aqui (contra o texto cru do `$HOME`). A troca é atômica: cópia para um temporário ao lado do symlink, conferida
 //! byte a byte, e `rename` por cima.
 
-use crate::dotfiles::{check_source_dir_inside, observe};
+use crate::dotfiles::{CaminhoSeguro, check_source_dir_inside, observe};
 use crate::dotfiles_adopt::{check_parents, snapshot};
 use anyhow::{Context, Result, bail};
 use nodus_core::dotfiles::{
@@ -55,14 +55,14 @@ fn render_plan(plan: &Plan) -> String {
             plan.path,
             plan.size,
             plan.mode,
-            plan.source.display(),
-            plan.link.display()
+            plan.source.seguro(),
+            plan.link.seguro()
         ),
         Plan::Unlink(plan) => format!(
             "Desfazer a ligação do dotfile: {}\n  remover o symlink {} -> {}\nA pasta-fonte não é alterada; as pastas que o link tenha criado no HOME ficam.\n",
             plan.path,
-            plan.link.display(),
-            plan.target.display()
+            plan.link.seguro(),
+            plan.target.seguro()
         ),
     }
 }
@@ -98,7 +98,7 @@ fn make_plan(request: &Request, kind: DotfileKind, path: &str, dir: &Path) -> Re
             ) => {}
         Err(e) => {
             return Err(e)
-                .with_context(|| format!("resolvendo a pasta-fonte {}", dir.display()))
+                .with_context(|| format!("resolvendo a pasta-fonte {}", dir.seguro()))
                 .with_context(context);
         }
     }
@@ -173,15 +173,15 @@ pub fn undo_dotfile(
             restore_file(plan),
             format!(
                 "Desfeito: {} agora é um arquivo comum (cópia de {}; a pasta-fonte não foi alterada)",
-                plan.link.display(),
-                plan.source.display()
+                plan.link.seguro(),
+                plan.source.seguro()
             ),
         ),
         Plan::Unlink(plan) => (
             remove_link(plan),
             format!(
                 "Desfeito: {} removido (o arquivo na pasta-fonte não foi alterado)",
-                plan.link.display()
+                plan.link.seguro()
             ),
         ),
     };
@@ -198,14 +198,14 @@ pub fn undo_dotfile(
 /// do texto). Nunca segue o link nem toca no alvo.
 fn remove_link(plan: &UndoLinkPlan) -> Result<()> {
     let target = fs::read_link(&plan.link)
-        .with_context(|| format!("o symlink {} mudou durante a reversão", plan.link.display()))?;
+        .with_context(|| format!("o symlink {} mudou durante a reversão", plan.link.seguro()))?;
     if target.as_os_str() != plan.target.as_os_str() {
         bail!(
             "o symlink {} mudou durante a reversão; nada foi removido",
-            plan.link.display()
+            plan.link.seguro()
         );
     }
-    fs::remove_file(&plan.link).with_context(|| format!("removendo {}", plan.link.display()))
+    fs::remove_file(&plan.link).with_context(|| format!("removendo {}", plan.link.seguro()))
 }
 
 /// Copia a fonte para um temporário ao lado do symlink, confere, reconfere o symlink e troca por
@@ -220,7 +220,7 @@ fn restore_file(plan: &UndoAdoptPlan) -> Result<()> {
         );
     }
     let mut source =
-        File::open(&plan.source).with_context(|| format!("abrindo {}", plan.source.display()))?;
+        File::open(&plan.source).with_context(|| format!("abrindo {}", plan.source.seguro()))?;
     let opened = source.metadata().context("lendo a fonte aberta")?;
     if opened.dev() != before.dev || opened.ino() != before.ino {
         bail!("a fonte mudou: foi trocada enquanto era aberta");
@@ -230,7 +230,7 @@ fn restore_file(plan: &UndoAdoptPlan) -> Result<()> {
     (&mut source)
         .take(plan.size + 1)
         .read_to_end(&mut data)
-        .with_context(|| format!("lendo {}", plan.source.display()))?;
+        .with_context(|| format!("lendo {}", plan.source.seguro()))?;
     if data.len() as u64 != plan.size {
         bail!(
             "a fonte mudou: tem mais de {} bytes, eram {}",
@@ -252,7 +252,7 @@ fn restore_file(plan: &UndoAdoptPlan) -> Result<()> {
         .create_new(true)
         .mode(0o600)
         .open(&tmp)
-        .with_context(|| format!("criando {}", tmp.display()))?;
+        .with_context(|| format!("criando {}", tmp.seguro()))?;
     // O temporário é nosso (`create_new`): se algo falhar até o `rename`, só ele é removido.
     let outcome = write_verify_swap(plan, out, &data, &tmp);
     if outcome.is_err() {
@@ -263,28 +263,28 @@ fn restore_file(plan: &UndoAdoptPlan) -> Result<()> {
 
 fn write_verify_swap(plan: &UndoAdoptPlan, mut out: File, data: &[u8], tmp: &Path) -> Result<()> {
     out.write_all(data)
-        .with_context(|| format!("gravando {}", tmp.display()))?;
+        .with_context(|| format!("gravando {}", tmp.seguro()))?;
     // Permissão exata (fchmod ignora o umask), só os 9 bits que o plano trouxe.
     out.set_permissions(fs::Permissions::from_mode(plan.mode))
         .context("ajustando a permissão da cópia")?;
     out.sync_all().context("gravando a cópia no disco")?;
     drop(out);
 
-    let copied = fs::read(tmp).with_context(|| format!("relendo {}", tmp.display()))?;
+    let copied = fs::read(tmp).with_context(|| format!("relendo {}", tmp.seguro()))?;
     if copied != data {
         bail!("a cópia não confere com a fonte; nada foi trocado");
     }
 
     // O symlink não pode ter mudado desde o plano: só se troca o que o nodus criou.
     let target = fs::read_link(&plan.link)
-        .with_context(|| format!("o symlink {} mudou durante a reversão", plan.link.display()))?;
+        .with_context(|| format!("o symlink {} mudou durante a reversão", plan.link.seguro()))?;
     if target != plan.source {
         bail!(
             "o symlink {} mudou durante a reversão; nada foi trocado",
-            plan.link.display()
+            plan.link.seguro()
         );
     }
-    fs::rename(tmp, &plan.link).with_context(|| format!("trocando {}", plan.link.display()))
+    fs::rename(tmp, &plan.link).with_context(|| format!("trocando {}", plan.link.seguro()))
 }
 
 #[cfg(test)]

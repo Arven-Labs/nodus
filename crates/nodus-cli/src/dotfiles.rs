@@ -23,6 +23,19 @@ pub(crate) fn sem_controle(path: &Path) -> String {
         .collect()
 }
 
+/// Extensão para pôr um caminho em texto de terminal (`display()` substituído por `seguro()`):
+/// caracteres de controle viram `?` (P-29). Caminhos vindos de `HOME`/`XDG_*`, do config, do
+/// histórico ou de argumentos não podem injetar sequência de terminal na saída.
+pub(crate) trait CaminhoSeguro {
+    fn seguro(&self) -> String;
+}
+
+impl CaminhoSeguro for Path {
+    fn seguro(&self) -> String {
+        sem_controle(self)
+    }
+}
+
 /// O `$HOME`, que precisa ser absoluto: é a raiz de todos os caminhos da lista.
 pub fn home_dir(home: Option<&str>) -> Result<PathBuf> {
     match home {

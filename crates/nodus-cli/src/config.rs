@@ -4,6 +4,7 @@
 //! leitura estrita e com limite, gravação atômica. Toda escrita lê o config, muda o campo certo e
 //! grava tudo de volta, para uma escrita não apagar os outros campos.
 
+use crate::dotfiles::CaminhoSeguro;
 use crate::history::check_file;
 use anyhow::{Context, Result, anyhow, bail};
 use nodus_core::dotfiles;
@@ -71,18 +72,18 @@ pub fn read(path: &Path) -> Result<Config> {
     if !check_file(path)? {
         return Ok(Config::default());
     }
-    let file = File::open(path).with_context(|| format!("abrindo {}", path.display()))?;
+    let file = File::open(path).with_context(|| format!("abrindo {}", path.seguro()))?;
     // Lê no máximo um byte além do limite: não confia no tamanho informado pelo sistema de arquivos.
     let mut bytes = Vec::new();
     file.take(MAX_CONFIG_BYTES + 1)
         .read_to_end(&mut bytes)
-        .with_context(|| format!("lendo {}", path.display()))?;
+        .with_context(|| format!("lendo {}", path.seguro()))?;
     if bytes.len() as u64 > MAX_CONFIG_BYTES {
-        bail!("{} é maior que 64 KiB", path.display());
+        bail!("{} é maior que 64 KiB", path.seguro());
     }
     let text =
-        String::from_utf8(bytes).with_context(|| format!("{} não é UTF-8", path.display()))?;
-    parse(&text).with_context(|| format!("lendo {}", path.display()))
+        String::from_utf8(bytes).with_context(|| format!("{} não é UTF-8", path.seguro()))?;
+    parse(&text).with_context(|| format!("lendo {}", path.seguro()))
 }
 
 /// A mensagem do `toml` copia a linha do arquivo, e um `ESC` ali chegaria ao terminal de quem lê o
@@ -205,7 +206,7 @@ pub fn write_workspace(path: &Path, workspace: &Path) -> Result<()> {
     if !workspace.is_absolute() {
         bail!(
             "a pasta do workspace precisa ser um caminho absoluto: {}",
-            workspace.display()
+            workspace.seguro()
         );
     }
     let mut config = read(path)?;
@@ -217,8 +218,7 @@ pub fn write_workspace(path: &Path, workspace: &Path) -> Result<()> {
 /// leitura recusaria (absoluta, sem componente estranho): gravar outra coisa deixaria o config
 /// ilegível para todos os comandos. HOME e denylist são do `validate_dir`, que o CLI chama antes.
 pub fn write_dotfiles_dir(path: &Path, dir: &Path) -> Result<()> {
-    dotfiles::check_dir_shape(dir)
-        .map_err(|e| anyhow!("`dotfiles_dir`: {}: {e}", dir.display()))?;
+    dotfiles::check_dir_shape(dir).map_err(|e| anyhow!("`dotfiles_dir`: {}: {e}", dir.seguro()))?;
     let mut config = read(path)?;
     config.dotfiles_dir = Some(dir.to_path_buf());
     store(path, &config)
@@ -290,7 +290,7 @@ pub fn remove_ignored(path: &Path, names: &[String]) -> Result<()> {
 fn store(path: &Path, config: &Config) -> Result<()> {
     if config.is_empty() {
         if check_file(path)? {
-            std::fs::remove_file(path).with_context(|| format!("apagando {}", path.display()))?;
+            std::fs::remove_file(path).with_context(|| format!("apagando {}", path.seguro()))?;
         }
         return Ok(());
     }
@@ -299,13 +299,13 @@ fn store(path: &Path, config: &Config) -> Result<()> {
     if let Some(workspace) = &config.workspace {
         let value = workspace
             .to_str()
-            .with_context(|| format!("caminho fora de UTF-8: {}", workspace.display()))?;
+            .with_context(|| format!("caminho fora de UTF-8: {}", workspace.seguro()))?;
         table.insert("workspace".into(), toml::Value::String(value.into()));
     }
     if let Some(dir) = &config.dotfiles_dir {
         let value = dir
             .to_str()
-            .with_context(|| format!("caminho fora de UTF-8: {}", dir.display()))?;
+            .with_context(|| format!("caminho fora de UTF-8: {}", dir.seguro()))?;
         table.insert("dotfiles_dir".into(), toml::Value::String(value.into()));
     }
     for (key, names) in [
@@ -329,7 +329,7 @@ fn store(path: &Path, config: &Config) -> Result<()> {
         .recursive(true)
         .mode(0o700)
         .create(dir)
-        .with_context(|| format!("criando {}", dir.display()))?;
+        .with_context(|| format!("criando {}", dir.seguro()))?;
     check_file(path)?;
     let tmp = dir.join(format!(".config.toml.{}.tmp", std::process::id()));
     let file = OpenOptions::new()
@@ -337,9 +337,9 @@ fn store(path: &Path, config: &Config) -> Result<()> {
         .write(true)
         .mode(0o600)
         .open(&tmp)
-        .with_context(|| format!("criando {}", tmp.display()))?;
+        .with_context(|| format!("criando {}", tmp.seguro()))?;
     let written =
-        commit(file, &body, &tmp, path).with_context(|| format!("gravando {}", path.display()));
+        commit(file, &body, &tmp, path).with_context(|| format!("gravando {}", path.seguro()));
     if written.is_err() {
         let _ = std::fs::remove_file(&tmp);
     }

@@ -3,7 +3,7 @@
 //! não mudou, e só então troca (um `rename` atômico por cima). Antes da troca, qualquer falha deixa
 //! o original intacto e remove só a cópia que este código criou (`create_new`).
 
-use crate::dotfiles::observe;
+use crate::dotfiles::{CaminhoSeguro, observe};
 use anyhow::{Context, Result, bail};
 use nodus_core::dotfiles::{AdoptPlan, plan_adopt};
 use nodus_core::history::entry_from_adopt;
@@ -39,9 +39,9 @@ fn render_plan(plan: &AdoptPlan) -> String {
         plan.path,
         plan.size,
         plan.mode,
-        plan.dest.display(),
-        plan.source.display(),
-        plan.dest.display()
+        plan.dest.seguro(),
+        plan.source.seguro(),
+        plan.dest.seguro()
     )
 }
 
@@ -93,8 +93,8 @@ pub fn adopt(
     writeln!(
         output,
         "Adotado: {} -> {}",
-        plan.source.display(),
-        plan.dest.display()
+        plan.source.seguro(),
+        plan.dest.seguro()
     )
     .context("escrevendo a saída")?;
     Ok(Outcome::Adopted)
@@ -113,11 +113,11 @@ pub(crate) struct Snapshot {
 }
 
 pub(crate) fn snapshot(path: &Path) -> Result<Snapshot> {
-    let meta = fs::symlink_metadata(path).with_context(|| format!("lendo {}", path.display()))?;
+    let meta = fs::symlink_metadata(path).with_context(|| format!("lendo {}", path.seguro()))?;
     if !meta.file_type().is_file() {
         bail!(
             "o original mudou: {} não é mais um arquivo comum",
-            path.display()
+            path.seguro()
         );
     }
     Ok(Snapshot {
@@ -137,15 +137,15 @@ pub(crate) fn check_parents(home: &Path, path: &str) -> Result<()> {
     for part in &parts[..parts.len() - 1] {
         current.push(part);
         let meta = fs::symlink_metadata(&current)
-            .with_context(|| format!("lendo {}", current.display()))?;
+            .with_context(|| format!("lendo {}", current.seguro()))?;
         if meta.file_type().is_symlink() {
             bail!(
                 "{} é um symlink; o nodus só adota arquivo em pastas comuns",
-                current.display()
+                current.seguro()
             );
         }
         if !meta.is_dir() {
-            bail!("{} não é uma pasta", current.display());
+            bail!("{} não é uma pasta", current.seguro());
         }
     }
     Ok(())
@@ -155,9 +155,9 @@ pub(crate) fn check_parents(home: &Path, path: &str) -> Result<()> {
 /// seguiria um symlink e criaria pasta fora da pasta-fonte.
 pub(crate) fn ensure_dirs(dir: &Path, path: &str) -> Result<()> {
     let meta =
-        fs::metadata(dir).with_context(|| format!("lendo a pasta-fonte {}", dir.display()))?;
+        fs::metadata(dir).with_context(|| format!("lendo a pasta-fonte {}", dir.seguro()))?;
     if !meta.is_dir() {
-        bail!("a pasta-fonte {} não é uma pasta", dir.display());
+        bail!("a pasta-fonte {} não é uma pasta", dir.seguro());
     }
     let parts: Vec<&str> = path.split('/').collect();
     let mut current: PathBuf = dir.to_path_buf();
@@ -166,18 +166,18 @@ pub(crate) fn ensure_dirs(dir: &Path, path: &str) -> Result<()> {
         match fs::symlink_metadata(&current) {
             Ok(meta) if meta.file_type().is_symlink() => bail!(
                 "o destino escapa da pasta-fonte: {} é um symlink",
-                current.display()
+                current.seguro()
             ),
             Ok(meta) if meta.is_dir() => {}
-            Ok(_) => bail!("{} existe e não é uma pasta", current.display()),
+            Ok(_) => bail!("{} existe e não é uma pasta", current.seguro()),
             Err(erro) if erro.kind() == ErrorKind::NotFound => {
                 DirBuilder::new()
                     .mode(0o700)
                     .create(&current)
-                    .with_context(|| format!("criando {}", current.display()))?;
+                    .with_context(|| format!("criando {}", current.seguro()))?;
             }
             Err(erro) => {
-                return Err(erro).with_context(|| format!("lendo {}", current.display()));
+                return Err(erro).with_context(|| format!("lendo {}", current.seguro()));
             }
         }
     }
@@ -211,7 +211,7 @@ pub fn adopt_file(
     ensure_dirs(dir, &plan.path)?;
 
     let mut source =
-        File::open(&plan.source).with_context(|| format!("abrindo {}", plan.source.display()))?;
+        File::open(&plan.source).with_context(|| format!("abrindo {}", plan.source.seguro()))?;
     let opened = source.metadata().context("lendo o original aberto")?;
     if opened.dev() != before.dev || opened.ino() != before.ino {
         bail!("o original mudou: foi trocado enquanto era aberto");
@@ -221,7 +221,7 @@ pub fn adopt_file(
     (&mut source)
         .take(plan.size + 1)
         .read_to_end(&mut data)
-        .with_context(|| format!("lendo {}", plan.source.display()))?;
+        .with_context(|| format!("lendo {}", plan.source.seguro()))?;
     if data.len() as u64 != plan.size {
         bail!(
             "o original mudou: tem mais de {} bytes, eram {}",
@@ -239,10 +239,10 @@ pub fn adopt_file(
         Ok(file) => file,
         Err(erro) if erro.kind() == ErrorKind::AlreadyExists => bail!(
             "o destino {} já existe; o nodus nunca sobrescreve",
-            plan.dest.display()
+            plan.dest.seguro()
         ),
         Err(erro) => {
-            return Err(erro).with_context(|| format!("criando {}", plan.dest.display()));
+            return Err(erro).with_context(|| format!("criando {}", plan.dest.seguro()));
         }
     };
     // A cópia é nossa (`create_new`): se algo falhar daqui até a troca, só ela é removida.
@@ -262,7 +262,7 @@ fn copy_verify_swap(
     before_swap: impl FnOnce(),
 ) -> Result<()> {
     out.write_all(data)
-        .with_context(|| format!("gravando {}", plan.dest.display()))?;
+        .with_context(|| format!("gravando {}", plan.dest.seguro()))?;
     // Permissão exata (fchmod ignora o umask), só os 9 bits que o plano trouxe.
     out.set_permissions(fs::Permissions::from_mode(plan.mode))
         .context("ajustando a permissão da cópia")?;
@@ -270,8 +270,7 @@ fn copy_verify_swap(
     drop(out);
 
     after_copy(&plan.dest);
-    let copied =
-        fs::read(&plan.dest).with_context(|| format!("relendo {}", plan.dest.display()))?;
+    let copied = fs::read(&plan.dest).with_context(|| format!("relendo {}", plan.dest.seguro()))?;
     if copied != data {
         bail!("a cópia não confere com o original; nada foi trocado");
     }
@@ -290,10 +289,10 @@ fn copy_verify_swap(
     let tmp = plan
         .source
         .with_file_name(format!(".{name}.nodus-{}", std::process::id()));
-    symlink(&plan.dest, &tmp).with_context(|| format!("criando o link {}", tmp.display()))?;
+    symlink(&plan.dest, &tmp).with_context(|| format!("criando o link {}", tmp.seguro()))?;
     if let Err(erro) = fs::rename(&tmp, &plan.source) {
         let _ = fs::remove_file(&tmp);
-        return Err(erro).with_context(|| format!("trocando {}", plan.source.display()));
+        return Err(erro).with_context(|| format!("trocando {}", plan.source.seguro()));
     }
     Ok(())
 }
