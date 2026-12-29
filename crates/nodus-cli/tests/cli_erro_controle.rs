@@ -111,6 +111,7 @@ fn argv0_com_controle_sai_escapado_no_usage_e_no_help() {
         stderr.contains("Usage:") && stderr.contains("nod?us") && !stderr.contains('\u{7}'),
         "stderr={stderr:?}"
     );
+    assert!(erro.stdout.is_empty());
     let ajuda = rodar_com_argv0(OsStr::new("nod\u{7}us"), &["--help"], true);
     let stdout = texto(&ajuda.stdout);
     assert_eq!(
@@ -139,6 +140,7 @@ fn argv0_fora_de_utf8_com_controle_no_basename_sai_escapado() {
         stderr.contains("Usage:") && stderr.contains("nod?us") && !stderr.contains('\u{7}'),
         "stderr={stderr:?}"
     );
+    assert!(erro.stdout.is_empty());
     let ajuda = rodar_com_argv0(argv0, &["--help"], true);
     let stdout = texto(&ajuda.stdout);
     assert_eq!(
@@ -152,6 +154,22 @@ fn argv0_fora_de_utf8_com_controle_no_basename_sai_escapado() {
         "stdout={stdout:?}"
     );
     assert!(ajuda.stderr.is_empty());
+}
+
+/// Caracterização: `argv[0]` normal (sem controle) continua aparecendo no `Usage`/`--help`.
+#[test]
+fn argv0_normal_customizado_aparece_no_usage_e_no_help() {
+    let ajuda = rodar_com_argv0(OsStr::new("meu-nodus"), &["--help"], false);
+    let stdout = texto(&ajuda.stdout);
+    let stderr = texto(&ajuda.stderr);
+    assert_eq!(ajuda.status.code(), Some(0), "stderr={stderr:?}");
+    assert!(stdout.contains("Usage: meu-nodus"), "stdout={stdout:?}");
+    assert!(stderr.is_empty());
+    let erro = rodar_com_argv0(OsStr::new("meu-nodus"), &["--xyz"], false);
+    let stderr = texto(&erro.stderr);
+    assert_eq!(erro.status.code(), Some(2), "stderr={stderr:?}");
+    assert!(stderr.contains("Usage: meu-nodus"), "stderr={stderr:?}");
+    assert!(erro.stdout.is_empty());
 }
 
 /// Caracterização: erro comum (sem controle) continua colorido quando o terminal pede cor.
