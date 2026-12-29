@@ -1,5 +1,6 @@
 use anyhow::{Context, Result};
 use clap::Parser;
+use clap::error::{ContextKind, ContextValue};
 use cli::{
     Cli, Command, DotfilesAction, DotfilesDirAction, HistoryAction, PresetAction, ReposAction,
     UpdatesAction, WorkspaceAction,
@@ -67,8 +68,88 @@ fn emit(text: &str) -> Result<()> {
     }
 }
 
+/// `Cli::parse()` sem caractere de controle vindo do argv no erro do `clap` (P-29). O `clap`
+/// ecoa o argumento inválido cru, e em terminal isso injeta sequência de terminal. O `argv[0]`
+/// (que vira `bin_name` no `Usage` e no `--help`) é sanitizado antes do parse; nos contextos do
+/// erro os valores viram `?` e a mensagem sai em texto plano (sem cor e sem a dica `Suggested`,
+/// que copia o valor cru). Os outros erros, `--help`, `--version`, cor e código de saída seguem
+/// pelo `Error::exit` do `clap`.
+fn parse_cli() -> Cli {
+    let mut argv = std::env::args_os();
+    let argv0 = argv.next().map(|nome| argv0_sem_controle(&nome));
+    match Cli::try_parse_from(argv0.into_iter().chain(argv)) {
+        Ok(cli) => cli,
+        Err(mut erro) => {
+            if escapar_contexto_do_erro(&mut erro) {
+                escrever_erro(&erro.to_string());
+                std::process::exit(erro.exit_code());
+            }
+            erro.exit();
+        }
+    }
+}
+
+/// Troca caractere de controle no `argv[0]` por `?` (P-29): o `clap` usa o basename do
+/// executável no `Usage`/`--help`, fora dos contextos do erro. Olha o texto lossy porque o
+/// `clap` extrai o basename (pode ser UTF-8 válido com controle mesmo com byte inválido na
+/// pasta). Nome normal fica igual.
+fn argv0_sem_controle(nome: &std::ffi::OsStr) -> std::ffi::OsString {
+    let lossy = nome.to_string_lossy();
+    if lossy.chars().any(char::is_control) {
+        sem_controle(lossy.as_ref()).into()
+    } else {
+        nome.to_os_string()
+    }
+}
+
+/// Escapa os valores do argv guardados nos contextos do erro do `clap`; `true` se algum mudou.
+/// Os contextos são os do `clap` 4.6.7 do lockfile; um `value_parser` novo que ecoe o valor cru no
+/// próprio `source` de `ValueValidation` precisaria sanitizar o erro dele (o `u32` de hoje não
+/// ecoa, e `Error::raw` do derive não recebe argv alcançável pelo `Cli`).
+fn escapar_contexto_do_erro(erro: &mut clap::Error) -> bool {
+    let mut mudou = false;
+    for kind in [
+        ContextKind::InvalidArg,
+        ContextKind::InvalidValue,
+        ContextKind::InvalidSubcommand,
+        ContextKind::PriorArg,
+        ContextKind::TrailingArg,
+    ] {
+        let Some(valor) = erro.get(kind).cloned() else {
+            continue;
+        };
+        let novo = match &valor {
+            ContextValue::String(texto) => ContextValue::String(sem_controle(texto)),
+            ContextValue::Strings(lista) => {
+                ContextValue::Strings(lista.iter().map(|s| sem_controle(s.as_str())).collect())
+            }
+            _ => continue,
+        };
+        if novo != valor {
+            let _ = erro.insert(kind, novo);
+            mudou = true;
+        }
+    }
+    if mudou {
+        let _ = erro.remove(ContextKind::Suggested);
+    }
+    mudou
+}
+
+/// Escreve a mensagem do erro de parse com controle no stderr, ignorando erro de escrita como o
+/// `Error::print` do `clap` (pipe fechado). Só erro de parse (stream do `clap`: stderr) chega
+/// aqui; `--help`/`--version` não têm contexto de argv sanitizado.
+fn escrever_erro(texto: &str) {
+    use std::io::Write;
+    let mut saida = std::io::stderr().lock();
+    let _ = saida
+        .write_all(texto.as_bytes())
+        .and_then(|()| saida.flush());
+}
+
 fn main() -> Result<()> {
-    match Cli::parse().command {
+    let cli = parse_cli();
+    match cli.command {
         Command::Inventory { json } => inventory(json),
         Command::Updates { json, action } => match action {
             None => updates(json),
