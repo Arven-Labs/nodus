@@ -577,10 +577,12 @@ fn o_snapshot_recusa_pasta_fonte_dentro_do_destino_de_uma_pasta_de_segredo_symli
     symlink(&cofre, c.home.join(".ssh")).unwrap();
     config_com_fonte(&c, &fonte);
     let s = rodar(&c, &["snapshot", "--name", "teste"]);
+    let frase = format!(
+        "está dentro do destino de ~/.ssh ({}), um caminho de segredo ou credencial",
+        cofre.display()
+    );
     assert!(
-        recusou_por_segredo(&s)
-            && s.stderr.contains("dentro do destino de")
-            && !fonte.join(".nodus").exists(),
+        recusou_por_segredo(&s) && s.stderr.contains(&frase) && !fonte.join(".nodus").exists(),
         "sucesso={} stderr={}",
         s.sucesso,
         s.stderr

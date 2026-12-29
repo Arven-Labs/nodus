@@ -467,18 +467,18 @@ fn dir_set_recusa_pasta_dentro_do_destino_de_uma_pasta_de_segredo_que_e_symlink(
         r.sucesso,
         r.stderr
     );
-    // A recusa diz o destino resolvido de `~/.ssh`, não o caminho lógico do link (P-29 S3).
+    // A recusa diz o nome lógico `~/.ssh` e o destino resolvido (P-29, decisão do dono).
     let destino = std::fs::canonicalize(c.real.join(".ssh")).unwrap();
-    let frase = format!("dentro do destino de {}", destino.display());
+    let frase = format!("está dentro do destino de ~/.ssh ({})", destino.display());
     assert!(
         r.stderr.contains(&frase),
         "esperava {frase:?} em {}",
         r.stderr
     );
-    let logico = format!("dentro do destino de {}", c.real.join(".ssh").display());
+    let absoluto = c.real.join(".ssh").display().to_string();
     assert!(
-        !r.stderr.contains(&logico),
-        "o caminho lógico não devia aparecer: {}",
+        !r.stderr.contains(&absoluto),
+        "o caminho lógico absoluto não devia aparecer: {}",
         r.stderr
     );
 }
@@ -645,18 +645,21 @@ fn dir_set_recusa_pasta_dentro_do_destino_de_dot_claude_que_e_symlink() {
         r.sucesso,
         r.stderr
     );
-    // A mensagem nomeia o destino resolvido da pasta que bateu (`.claude` não é o 1º item).
+    // A mensagem nomeia o segredo que bateu (`.claude` não é o 1º item) e o destino resolvido.
     let destino = std::fs::canonicalize(c.real.join(".claude")).unwrap();
-    let frase = format!("dentro do destino de {}", destino.display());
+    let frase = format!(
+        "está dentro do destino de ~/.claude ({})",
+        destino.display()
+    );
     assert!(
         r.stderr.contains(&frase),
         "esperava {frase:?} em {}",
         r.stderr
     );
-    let logico = format!("dentro do destino de {}", c.real.join(".claude").display());
+    let absoluto = c.real.join(".claude").display().to_string();
     assert!(
-        !r.stderr.contains(&logico),
-        "o caminho lógico não devia aparecer: {}",
+        !r.stderr.contains(&absoluto),
+        "o caminho lógico absoluto não devia aparecer: {}",
         r.stderr
     );
 }
@@ -737,12 +740,15 @@ fn cenario_com_segredo_dentro_da_fonte(nome: &str, segredo: &str) -> (Cenario, P
 
 fn recusou_por_conter(r: &Saida, c: &Cenario, segredo: &str) -> bool {
     let destino = std::fs::canonicalize(c.real.join(segredo)).unwrap();
-    let frase = format!("contém o destino de {}", destino.display());
-    let logico = format!("contém o destino de {}", c.real.join(segredo).display());
+    let frase = format!(
+        "contém ~/{segredo} ({}), um caminho de segredo ou credencial",
+        destino.display()
+    );
+    let absoluto = format!("contém {}", c.real.join(segredo).display());
     // A frase da recusa "dentro" seria falsa aqui: a pasta contém o segredo, não está dentro dele.
     !r.sucesso
         && r.stderr.contains(&frase)
-        && !r.stderr.contains(&logico)
+        && !r.stderr.contains(&absoluto)
         && r.stderr.contains("Aponte `dotfiles_dir`")
         && !r.stderr.contains("está dentro de")
 }
@@ -839,11 +845,14 @@ fn dir_set_recusa_variante_com_nome_fora_de_utf8() {
         &c.home,
         &["dotfiles", "dir", "set", fonte.to_str().unwrap()],
     );
+    let frase = format!(
+        "contém ~/.claude-\u{fffd} ({}), um caminho de segredo ou credencial",
+        destino.display()
+    );
     assert!(
         !r.sucesso
             && r.stderr.contains("segredo ou credencial")
-            && r.stderr
-                .contains(&format!("contém o destino de {}", destino.display()))
+            && r.stderr.contains(&frase)
             && !config_foi_escrito(&c),
         "sucesso={} stderr={}",
         r.sucesso,
@@ -872,11 +881,14 @@ fn dir_set_recusa_variante_pendurada_com_destino_na_fonte() {
         &c.home,
         &["dotfiles", "dir", "set", fonte.to_str().unwrap()],
     );
+    let frase = format!(
+        "contém ~/.bash_history ({}), um caminho de segredo ou credencial",
+        alvo.display()
+    );
     assert!(
         !r.sucesso
             && r.stderr.contains("segredo ou credencial")
-            && r.stderr
-                .contains(&format!("contém o destino de {}", alvo.display()))
+            && r.stderr.contains(&frase)
             && !config_foi_escrito(&c),
         "sucesso={} stderr={}",
         r.sucesso,
@@ -1028,11 +1040,15 @@ fn variantes_comuns_no_home_nao_recusam_pasta_fonte_dentro_do_home() {
     assert!(config_foi_escrito(&c));
 }
 
-/// A recusa léxica (a pasta de segredo é comum, sem symlink): "contém <pasta>", sem "o destino de".
+/// A recusa léxica (a pasta de segredo é comum, sem symlink): só o nome lógico, sem repetir o
+/// destino quando ele coincide com o lógico.
 fn recusou_por_conter_a_pasta(r: &Saida, c: &Cenario, segredo: &str) -> bool {
-    let frase = format!("contém {}", c.real.join(segredo).display());
+    let frase = format!("contém ~/{segredo}, um caminho de segredo ou credencial");
+    let absoluto = format!("contém {}", c.real.join(segredo).display());
     !r.sucesso
         && r.stderr.contains(&frase)
+        && !r.stderr.contains(&absoluto)
+        && !r.stderr.contains(&format!("~/{segredo} ("))
         && r.stderr.contains("Aponte `dotfiles_dir`")
         && !r.stderr.contains("está dentro de")
 }
@@ -1141,12 +1157,15 @@ fn dir_set_recusa_pasta_que_contem_o_destino_pendurado_de_uma_pasta_de_segredo()
                 &c.home,
                 &["dotfiles", "dir", "set", fonte.to_str().unwrap()],
             );
-            // A recusa nomeia o destino resolvido do segredo, não o caminho lógico do link (S3).
-            let frase = format!("contém o destino de {}", destino.display());
-            let logico = format!("contém o destino de {}", c.real.join(segredo).display());
+            // A recusa nomeia o segredo lógico e o destino resolvido.
+            let frase = format!(
+                "contém ~/{segredo} ({}), um caminho de segredo ou credencial",
+                destino.display()
+            );
+            let absoluto = format!("contém {}", c.real.join(segredo).display());
             let recusou = !r.sucesso
                 && r.stderr.contains(&frase)
-                && !r.stderr.contains(&logico)
+                && !r.stderr.contains(&absoluto)
                 && r.stderr.contains("Aponte `dotfiles_dir`")
                 && !config_foi_escrito(&c);
             (!recusou).then(|| {
@@ -1180,11 +1199,14 @@ fn adopt_link_e_link_all_recusam_fonte_que_contem_destino_pendurado() {
                 cmd => vec!["dotfiles", cmd, ".bashrc"],
             };
             let r = rodar(&c, &c.home, &args);
-            let frase = format!("contém o destino de {}", fonte.join("ssh").display());
-            let logico = format!("contém o destino de {}", c.real.join(".ssh").display());
+            let frase = format!(
+                "contém ~/.ssh ({}), um caminho de segredo ou credencial",
+                fonte.join("ssh").display()
+            );
+            let absoluto = format!("contém {}", c.real.join(".ssh").display());
             let recusou = !r.sucesso
                 && r.stderr.contains(&frase)
-                && !r.stderr.contains(&logico)
+                && !r.stderr.contains(&absoluto)
                 && r.stderr.contains("Aponte `dotfiles_dir`");
             (!recusou).then(|| format!("{comando}: sucesso={} stderr={}", r.sucesso, r.stderr))
         })
@@ -1215,12 +1237,15 @@ fn dir_set_recusa_pasta_que_contem_destino_pendurado_por_cadeia_de_symlinks() {
         &c.home,
         &["dotfiles", "dir", "set", fonte.to_str().unwrap()],
     );
-    let frase = format!("contém o destino de {}", fonte.join("ssh").display());
-    let logico = format!("contém o destino de {}", c.real.join(".ssh").display());
+    let frase = format!(
+        "contém ~/.ssh ({}), um caminho de segredo ou credencial",
+        fonte.join("ssh").display()
+    );
+    let absoluto = format!("contém {}", c.real.join(".ssh").display());
     assert!(
         !r.sucesso
             && r.stderr.contains(&frase)
-            && !r.stderr.contains(&logico)
+            && !r.stderr.contains(&absoluto)
             && r.stderr.contains("Aponte `dotfiles_dir`"),
         "sucesso={} stderr={}",
         r.sucesso,
@@ -1349,9 +1374,8 @@ fn dir_set_respeita_o_teto_exato_de_profundidade() {
     assert!(errados.is_empty(), "{errados:#?}");
 }
 
-/// P-29 S3, exceção da checagem léxica. Com a pasta-fonte sendo um ancestral do HOME e `~/.ssh`
-/// um symlink para fora, quem contém é o link lógico `~/.ssh` (não o destino): a frase de "contém"
-/// mostra o caminho lógico, que é o que a pasta-fonte de fato contém.
+/// P-29 S3, checagem léxica. Com a pasta-fonte sendo um ancestral do HOME e `~/.ssh` um symlink
+/// para fora, a pasta contém o link lógico `~/.ssh`; a frase mostra o lógico e o destino.
 #[test]
 fn dir_set_recusa_ancestral_do_home_com_pasta_de_segredo_symlink_nomeando_o_link() {
     let c = cenario("s3-ancestral-symlink");
@@ -1369,11 +1393,15 @@ fn dir_set_recusa_ancestral_do_home_com_pasta_de_segredo_symlink_nomeando_o_link
         &c.home,
         &["dotfiles", "dir", "set", ancestral.to_str().unwrap()],
     );
-    let frase = format!("contém {}", c.real.join(".ssh").display());
+    let frase = format!(
+        "contém ~/.ssh ({}), um caminho de segredo ou credencial",
+        cofre.display()
+    );
+    let absoluto = format!("contém {}", c.real.join(".ssh").display());
     assert!(
         !r.sucesso
             && r.stderr.contains(&frase)
-            && !r.stderr.contains("contém o destino de")
+            && !r.stderr.contains(&absoluto)
             && r.stderr.contains("Aponte `dotfiles_dir`"),
         "sucesso={} stderr={}",
         r.sucesso,
@@ -1403,15 +1431,15 @@ fn dir_set_recusa_config_symlink_relativo_para_destino_pendurado_na_fonte() {
         &c.home,
         &["dotfiles", "dir", "set", fonte.to_str().unwrap()],
     );
-    let frase = format!("contém o destino de {}", fonte.join("config/gh").display());
-    let logico = format!(
-        "contém o destino de {}",
-        c.real.join(".config/gh").display()
+    let frase = format!(
+        "contém ~/.config/gh ({}), um caminho de segredo ou credencial",
+        fonte.join("config/gh").display()
     );
+    let absoluto = format!("contém {}", c.real.join(".config/gh").display());
     assert!(
         !r.sucesso
             && r.stderr.contains(&frase)
-            && !r.stderr.contains(&logico)
+            && !r.stderr.contains(&absoluto)
             && r.stderr.contains("Aponte `dotfiles_dir`"),
         "sucesso={} stderr={}",
         r.sucesso,
@@ -1443,12 +1471,15 @@ fn dir_set_recusa_cadeia_com_symlink_relativo_no_meio() {
         &c.home,
         &["dotfiles", "dir", "set", fonte.to_str().unwrap()],
     );
-    let frase = format!("contém o destino de {}", fonte.join("ssh").display());
-    let logico = format!("contém o destino de {}", c.real.join(".ssh").display());
+    let frase = format!(
+        "contém ~/.ssh ({}), um caminho de segredo ou credencial",
+        fonte.join("ssh").display()
+    );
+    let absoluto = format!("contém {}", c.real.join(".ssh").display());
     assert!(
         !r.sucesso
             && r.stderr.contains(&frase)
-            && !r.stderr.contains(&logico)
+            && !r.stderr.contains(&absoluto)
             && r.stderr.contains("Aponte `dotfiles_dir`"),
         "sucesso={} stderr={}",
         r.sucesso,

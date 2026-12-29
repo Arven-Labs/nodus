@@ -572,7 +572,7 @@ mod tests {
         symlink(&ssh, home.join(".ssh")).unwrap();
         let erro = format!("{:#}", check_source_dir(&home, &dentro).unwrap_err());
         assert!(
-            erro.contains("dentro do destino de")
+            erro.contains("está dentro do destino de ~/.ssh (")
                 && erro.contains("cofre?[31m")
                 && !erro.chars().any(|ch| ch.is_control() && ch != '\n'),
             "{erro:?}"
@@ -580,14 +580,32 @@ mod tests {
     }
 
     #[test]
-    fn check_source_dir_escapa_controle_no_nome_lexico_contido() {
+    fn check_source_dir_nao_mostra_o_home_real_no_nome_lexico_contido() {
         let tmp = TmpDir::novo();
         let home = tmp.path().join("home\u{1b}[31m");
         fs::create_dir_all(&home).unwrap();
         let erro = format!("{:#}", check_source_dir(&home, tmp.path()).unwrap_err());
         assert!(
-            erro.contains("contém")
-                && erro.contains("home?[31m/.ssh")
+            erro.contains("contém ~/.ssh, um caminho de segredo ou credencial")
+                && !erro.contains("home\u{1b}")
+                && !erro.chars().any(|ch| ch.is_control() && ch != '\n'),
+            "{erro:?}"
+        );
+    }
+
+    #[test]
+    fn check_source_dir_escapa_controle_no_nome_logico_de_variante() {
+        let tmp = TmpDir::novo();
+        let home = tmp.path().join("home");
+        let fonte = tmp.path().join("dotfiles");
+        let destino = fonte.join("segredo");
+        fs::create_dir_all(&destino).unwrap();
+        fs::create_dir_all(&home).unwrap();
+        symlink(&destino, home.join(".claude\u{1b}[31m")).unwrap();
+        let erro = format!("{:#}", check_source_dir(&home, &fonte).unwrap_err());
+        assert!(
+            erro.contains("contém ~/.claude?[31m (")
+                && erro.contains("segredo")
                 && !erro.chars().any(|ch| ch.is_control() && ch != '\n'),
             "{erro:?}"
         );
