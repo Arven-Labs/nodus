@@ -58,13 +58,15 @@ pub fn canonical_home(home: Option<&str>) -> Result<PathBuf> {
 /// para "dentro" e "contém". Um componente existente que não é pasta (como `~/.config` arquivo
 /// comum) é "ausente"; qualquer outro erro ao resolvê-la (loop de symlink, permissão, teto de
 /// profundidade) falha fechado, dizendo qual pasta, e vale para todo comando que passa por aqui.
-/// A recusa diz qual pasta de segredo bateu. `dir` precisa já ser canônico. É para os comandos que
-/// ESCREVEM na pasta-fonte ou a escolhem. Além dos nomes fixos de `denied_dirs`, resolve as
-/// variantes do primeiro nível do HOME (`.claude*` e `*_history`, via `denied_variants`); as
-/// `*_history` aninhadas ficam de fora, porque não se varre o HOME inteiro. Nas frases "dentro do
-/// destino de" e "contém o destino de", a recusa mostra o destino resolvido da pasta de segredo; a
-/// checagem léxica ("contém <caminho lógico>") mostra o link como está no HOME, que é o que a
-/// pasta-fonte contém quando é ancestral do HOME.
+/// A recusa diz qual segredo conhecido bateu, pelo nome lógico sob o HOME (`~/.ssh`,
+/// `~/.config/gh`) e, quando o destino resolvido difere dele, pelo destino entre parênteses
+/// (`~/.ssh (/mnt/cofre/ssh)`); iguais ou sem destino resolvido, mostra só o lógico. Na checagem
+/// léxica o destino é resolvido só para a mensagem: um erro de resolução não troca a recusa
+/// "contém" pelo erro. `dir`
+/// precisa já ser canônico. É para os comandos que ESCREVEM na pasta-fonte ou a escolhem. Além dos
+/// nomes fixos de `denied_dirs`, resolve as variantes do primeiro nível do HOME (`.claude*` e
+/// `*_history`, via `denied_variants`); as `*_history` aninhadas ficam de fora, porque não se varre
+/// o HOME inteiro.
 pub fn check_source_dir(home: &Path, dir: &Path) -> Result<()> {
     check_secret_dirs(home, dir, true)
 }
@@ -219,40 +221,61 @@ fn denied_variants(home: &Path) -> Result<Vec<PathBuf>> {
     Ok(paths)
 }
 
+/// O nome lógico do segredo sob o HOME (`~/.ssh`, `~/.config/gh`) e o destino resolvido entre
+/// parênteses só quando difere dele: `~/.ssh (/mnt/cofre/ssh)` ou `~/.ssh`; sem destino resolvido
+/// (erro de resolução ou componente que não é pasta), mostra só o lógico. O lógico e o destino saem
+/// por `sem_controle` (nomes lidos do disco e HOME).
+fn nome_do_segredo(home: &Path, denied: &Path, destino: Option<&Path>) -> String {
+    let logico = if let Ok(rel) = denied.strip_prefix(home) {
+        format!("~/{}", sem_controle(rel))
+    } else {
+        sem_controle(denied)
+    };
+    match destino {
+        Some(destino) if destino != denied => format!("{logico} ({})", sem_controle(destino)),
+        _ => logico,
+    }
+}
+
 fn check_secret_dirs(home: &Path, dir: &Path, also_contains: bool) -> Result<()> {
     for denied in denied_dirs(home).into_iter().chain(denied_variants(home)?) {
+        let resolvido = resolve_secret_dir(&denied);
         // `dir == denied` é "dentro" (o `validate_dir` recusa, ou o `link --all` pula o item), não
         // "contém": só um ancestral estrito entra aqui.
         if also_contains && dir != denied {
+            let destino = match &resolvido {
+                Ok(Some(real)) => Some(real.as_path()),
+                _ => None,
+            };
             // Sem `{e}`: o texto de `Denied` diz "está dentro de", falso para "contém".
             check_dir_contains(dir, std::slice::from_ref(&denied)).map_err(|_| {
                 anyhow::anyhow!(
-                    "pasta-fonte {}: contém {}, um caminho de segredo ou credencial. {CONTAINS_HINT}",
+                    "a pasta-fonte {} contém {}, um caminho de segredo ou credencial. {CONTAINS_HINT}",
                     sem_controle(dir),
-                    sem_controle(&denied)
+                    nome_do_segredo(home, &denied, destino)
                 )
             })?;
         }
-        let Some(real) = resolve_secret_dir(&denied)? else {
+        let Some(real) = resolvido? else {
             continue;
         };
         if real == denied {
             continue;
         }
-        check_dir_resolved(dir, std::slice::from_ref(&real)).map_err(|e| {
+        check_dir_resolved(dir, std::slice::from_ref(&real)).map_err(|_| {
             anyhow::anyhow!(
-                "pasta-fonte {}: {e} (dentro do destino de {})",
+                "a pasta-fonte {} está dentro do destino de {}, um caminho de segredo ou credencial",
                 sem_controle(dir),
-                sem_controle(&real)
+                nome_do_segredo(home, &denied, Some(&real))
             )
         })?;
         if also_contains {
             // Sem `{e}`: o texto de `Denied` diz "está dentro de", falso para "contém".
             check_dir_contains(dir, std::slice::from_ref(&real)).map_err(|_| {
                 anyhow::anyhow!(
-                    "pasta-fonte {}: contém o destino de {}, um caminho de segredo ou credencial. {CONTAINS_HINT}",
+                    "a pasta-fonte {} contém {}, um caminho de segredo ou credencial. {CONTAINS_HINT}",
                     sem_controle(dir),
-                    sem_controle(&real)
+                    nome_do_segredo(home, &denied, Some(&real))
                 )
             })?;
         }
@@ -562,17 +585,39 @@ mod tests {
     }
 
     #[test]
+    fn nome_do_segredo_mostra_logico_e_destino_so_quando_diferem() {
+        let home = Path::new("/data/u");
+        assert_eq!(
+            nome_do_segredo(home, &home.join(".ssh"), Some(&home.join(".ssh"))),
+            "~/.ssh"
+        );
+        assert_eq!(
+            nome_do_segredo(home, &home.join(".config/gh"), None),
+            "~/.config/gh"
+        );
+        assert_eq!(
+            nome_do_segredo(home, &home.join(".ssh"), Some(Path::new("/mnt/cofre/ssh"))),
+            "~/.ssh (/mnt/cofre/ssh)"
+        );
+        assert_eq!(
+            nome_do_segredo(home, Path::new("/outro/.ssh"), None),
+            "/outro/.ssh"
+        );
+    }
+
+    #[test]
     fn check_source_dir_escapa_controle_no_destino_resolvido() {
         let tmp = TmpDir::novo();
-        let home = tmp.path().join("home");
+        let base = std::fs::canonicalize(tmp.path()).unwrap();
+        let home = base.join("home");
         fs::create_dir_all(&home).unwrap();
-        let ssh = tmp.path().join("cofre\u{1b}[31m/ssh");
+        let ssh = base.join("cofre\u{1b}[31m/ssh");
         let dentro = ssh.join("dot");
         fs::create_dir_all(&dentro).unwrap();
         symlink(&ssh, home.join(".ssh")).unwrap();
         let erro = format!("{:#}", check_source_dir(&home, &dentro).unwrap_err());
         assert!(
-            erro.contains("dentro do destino de")
+            erro.contains("está dentro do destino de ~/.ssh (")
                 && erro.contains("cofre?[31m")
                 && !erro.chars().any(|ch| ch.is_control() && ch != '\n'),
             "{erro:?}"
@@ -580,14 +625,34 @@ mod tests {
     }
 
     #[test]
-    fn check_source_dir_escapa_controle_no_nome_lexico_contido() {
+    fn check_source_dir_nao_mostra_o_home_real_no_nome_lexico_contido() {
         let tmp = TmpDir::novo();
-        let home = tmp.path().join("home\u{1b}[31m");
+        let base = std::fs::canonicalize(tmp.path()).unwrap();
+        let home = base.join("home\u{1b}[31m");
         fs::create_dir_all(&home).unwrap();
-        let erro = format!("{:#}", check_source_dir(&home, tmp.path()).unwrap_err());
+        let erro = format!("{:#}", check_source_dir(&home, &base).unwrap_err());
         assert!(
-            erro.contains("contém")
-                && erro.contains("home?[31m/.ssh")
+            erro.contains("contém ~/.ssh, um caminho de segredo ou credencial")
+                && !erro.contains(&sem_controle(&home))
+                && !erro.chars().any(|ch| ch.is_control() && ch != '\n'),
+            "{erro:?}"
+        );
+    }
+
+    #[test]
+    fn check_source_dir_escapa_controle_no_nome_logico_de_variante() {
+        let tmp = TmpDir::novo();
+        let base = std::fs::canonicalize(tmp.path()).unwrap();
+        let home = base.join("home");
+        let fonte = base.join("dotfiles");
+        let destino = fonte.join("segredo");
+        fs::create_dir_all(&destino).unwrap();
+        fs::create_dir_all(&home).unwrap();
+        symlink(&destino, home.join(".claude\u{1b}[31m")).unwrap();
+        let erro = format!("{:#}", check_source_dir(&home, &fonte).unwrap_err());
+        assert!(
+            erro.contains("contém ~/.claude?[31m (")
+                && erro.contains("segredo")
                 && !erro.chars().any(|ch| ch.is_control() && ch != '\n'),
             "{erro:?}"
         );
