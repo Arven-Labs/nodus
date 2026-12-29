@@ -113,7 +113,7 @@ fn resolve_secret_dir_com_teto(
     let Some(parent) = path.parent() else {
         return Ok(None);
     };
-    let Some(parent_real) = resolve_secret_dir_com_teto(original, parent, restante - 1)? else {
+    let Some(parent_real) = resolve_secret_dir_com_teto(original, parent, restante)? else {
         return Ok(None);
     };
     match std::fs::symlink_metadata(&parent_real) {
