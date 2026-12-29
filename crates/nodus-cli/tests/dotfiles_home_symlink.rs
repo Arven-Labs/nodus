@@ -816,35 +816,44 @@ fn dir_set_recusa_pasta_que_contem_o_destino_pendurado_de_uma_pasta_de_segredo()
     let (c_pend, f_pend) = cenario_com_gh_pendurado("a4-dangling-config-pendente", true);
     let (c_gh, f_gh) = cenario_com_gh_pendurado("a4-dangling-gh-ausente", false);
     let casos = vec![
-        ("ssh-absoluto", c_abs, f_abs.clone(), f_abs.join("ssh")),
-        ("ssh-relativo", c_rel, f_rel.clone(), f_rel.join("ssh")),
+        (
+            "ssh-absoluto",
+            c_abs,
+            f_abs.clone(),
+            ".ssh",
+            f_abs.join("ssh"),
+        ),
+        (
+            "ssh-relativo",
+            c_rel,
+            f_rel.clone(),
+            ".ssh",
+            f_rel.join("ssh"),
+        ),
         (
             "config-pendente",
             c_pend,
             f_pend.clone(),
+            ".config/gh",
             f_pend.join("config/gh"),
         ),
         (
             "config-existente-gh-ausente",
             c_gh,
             f_gh.clone(),
+            ".config/gh",
             f_gh.join("config/gh"),
         ),
     ];
     let errados: Vec<String> = casos
         .into_iter()
-        .filter_map(|(rotulo, c, fonte, destino)| {
+        .filter_map(|(rotulo, c, fonte, segredo, destino)| {
             let r = rodar(
                 &c,
                 &c.home,
                 &["dotfiles", "dir", "set", fonte.to_str().unwrap()],
             );
             // A recusa nomeia o destino resolvido do segredo, não o caminho lógico do link (S3).
-            let segredo = if rotulo.starts_with("ssh") {
-                ".ssh"
-            } else {
-                ".config/gh"
-            };
             let frase = format!("contém o destino de {}", destino.display());
             let logico = format!("contém o destino de {}", c.real.join(segredo).display());
             let recusou = !r.sucesso
@@ -1000,9 +1009,9 @@ fn dir_set_falha_fechado_quando_a_resolucao_passa_do_teto_de_profundidade() {
     );
 }
 
-/// P-29 S4, limite exato. A chamada inicial, a descida até o pai e o salto do symlink em `~/.ssh`
-/// consomem 3 níveis dos 64; um alvo pendurado com 62 componentes cabe (64º nível é o pai
-/// existente) e com 63 estoura no 65º, falhando fechado com o caminho da pasta de segredo.
+/// P-29 S4, limite exato. A chamada inicial e o salto do symlink em `~/.ssh` consomem 2 níveis
+/// dos 64; o alvo pendurado com 62 componentes desce 62 vezes até o pai existente (64º nível) e
+/// com 63 estoura no 65º, falhando fechado com o caminho da pasta de segredo.
 #[test]
 fn dir_set_respeita_o_teto_exato_de_profundidade() {
     let errados: Vec<String> = [(62usize, true), (63, false)]
