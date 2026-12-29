@@ -95,7 +95,7 @@ fn resolve_secret_dir_com_teto(
     if restante == 0 {
         bail!(
             "resolvendo {}: limite de {MAX_RESOLVE_DEPTH} níveis (cadeia de symlinks ou caminho profundo demais)",
-            original.display()
+            path.display()
         );
     }
     match std::fs::canonicalize(path) {
