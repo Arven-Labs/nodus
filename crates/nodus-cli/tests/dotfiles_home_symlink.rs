@@ -921,6 +921,58 @@ fn dir_set_falha_fechado_se_nao_consegue_listar_o_home() {
     );
 }
 
+/// P-29 a4 (variantes, revisão). O destino de uma variante symlink com caractere de controle no
+/// nome não sai cru no stderr: vira `?` antes de ir para a tela.
+#[test]
+fn dir_set_escapa_controle_no_destino_de_variante() {
+    let c = cenario("a4-variante-controle-destino");
+    let fonte = c.raiz.join("dotfiles");
+    std::fs::create_dir_all(&fonte).unwrap();
+    let alvo = fonte.join("segredo\u{1b}[31m");
+    std::fs::write(&alvo, "token\n").unwrap();
+    symlink(&alvo, c.real.join(".bash_history")).unwrap();
+    let r = rodar(
+        &c,
+        &c.home,
+        &["dotfiles", "dir", "set", fonte.to_str().unwrap()],
+    );
+    assert!(
+        !r.sucesso
+            && r.stderr.contains("segredo?[31m")
+            && !r.stderr.chars().any(|ch| ch.is_control() && ch != '\n')
+            && !config_foi_escrito(&c),
+        "sucesso={} stderr={:?}",
+        r.sucesso,
+        r.stderr
+    );
+}
+
+/// P-29 a4 (variantes, revisão). O nome da variante em loop com caractere de controle também não
+/// sai cru no stderr do erro de resolução.
+#[test]
+fn dir_set_escapa_controle_no_nome_de_variante_em_loop() {
+    let c = cenario("a4-variante-controle-nome");
+    let fonte = c.raiz.join("dotfiles");
+    std::fs::create_dir_all(&fonte).unwrap();
+    let ponto = c.real.join(".bash\u{1b}[31m_history");
+    symlink(&ponto, &ponto).unwrap();
+    let r = rodar(
+        &c,
+        &c.home,
+        &["dotfiles", "dir", "set", fonte.to_str().unwrap()],
+    );
+    assert!(
+        !r.sucesso
+            && r.stderr.contains("resolvendo")
+            && r.stderr.contains("?[31m_history")
+            && !r.stderr.chars().any(|ch| ch.is_control() && ch != '\n')
+            && !config_foi_escrito(&c),
+        "sucesso={} stderr={:?}",
+        r.sucesso,
+        r.stderr
+    );
+}
+
 /// Controle: variante comum (arquivo regular, sem symlink) e variante symlink apontando para FORA
 /// da pasta-fonte não recusam uma pasta-fonte dentro do HOME.
 #[test]
