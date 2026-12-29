@@ -94,12 +94,7 @@ fn parse_cli() -> Cli {
 /// `clap` extrai o basename (pode ser UTF-8 válido com controle mesmo com byte inválido na
 /// pasta). Nome normal fica igual.
 fn argv0_sem_controle(nome: &std::ffi::OsStr) -> std::ffi::OsString {
-    let lossy = nome.to_string_lossy();
-    if lossy.chars().any(char::is_control) {
-        sem_controle(lossy.as_ref()).into()
-    } else {
-        nome.to_os_string()
-    }
+    nome.to_os_string()
 }
 
 /// Escapa os valores do argv guardados nos contextos do erro do `clap`; `true` se algum mudou.
