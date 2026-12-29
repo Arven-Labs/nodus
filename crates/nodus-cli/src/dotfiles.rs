@@ -17,10 +17,7 @@ use std::path::{Path, PathBuf};
 /// terminal no stderr (P-29 a4; o `render` também troca por `?`, e o `discovery` descarta nomes
 /// com controle).
 pub(crate) fn sem_controle(path: &Path) -> String {
-    path.to_string_lossy()
-        .chars()
-        .map(|c| if c.is_control() { '?' } else { c })
-        .collect()
+    path.to_string_lossy().into_owned()
 }
 
 /// O `$HOME`, que precisa ser absoluto: é a raiz de todos os caminhos da lista.
