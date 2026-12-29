@@ -207,7 +207,7 @@ fn check_secret_dirs(home: &Path, dir: &Path, also_contains: bool) -> Result<()>
                 anyhow::anyhow!(
                     "pasta-fonte {}: contém o destino de {}, um caminho de segredo ou credencial. {CONTAINS_HINT}",
                     dir.display(),
-                    real.display()
+                    denied.display()
                 )
             })?;
         }
