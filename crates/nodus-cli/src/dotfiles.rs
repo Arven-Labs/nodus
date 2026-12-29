@@ -227,7 +227,7 @@ fn denied_variants(home: &Path) -> Result<Vec<PathBuf>> {
 /// por `sem_controle` (nomes lidos do disco e HOME).
 fn nome_do_segredo(home: &Path, denied: &Path, destino: Option<&Path>) -> String {
     let logico = if let Ok(rel) = denied.strip_prefix(home) {
-        format!("~/{}", sem_controle(rel))
+        format!("{}/{}", sem_controle(home), sem_controle(rel))
     } else {
         sem_controle(denied)
     };
