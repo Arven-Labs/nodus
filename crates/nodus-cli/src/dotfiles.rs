@@ -92,7 +92,7 @@ fn resolve_secret_dir_com_teto(
     path: &Path,
     restante: usize,
 ) -> Result<Option<PathBuf>> {
-    if restante == 0 {
+    if restante <= 1 {
         bail!(
             "resolvendo {}: limite de {MAX_RESOLVE_DEPTH} níveis (cadeia de symlinks ou caminho profundo demais)",
             original.display()
