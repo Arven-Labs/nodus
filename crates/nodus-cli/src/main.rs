@@ -69,16 +69,19 @@ fn emit(text: &str) -> Result<()> {
 }
 
 /// `Cli::parse()` sem caractere de controle vindo do argv no erro do `clap` (P-29). O `clap`
-/// ecoa o argumento inválido cru, e em terminal isso injeta sequência de terminal. Quando os
-/// contextos do erro têm controle, os valores viram `?` e a mensagem sai em texto plano (sem cor
-/// e sem a dica `tip:`, que copia o valor cru); os outros erros, `--help`, `--version` e o código
-/// de saída seguem pelo `Error::exit` do `clap`.
+/// ecoa o argumento inválido cru, e em terminal isso injeta sequência de terminal. O `argv[0]`
+/// (que vira `bin_name` no `Usage` e no `--help`) é sanitizado antes do parse; nos contextos do
+/// erro os valores viram `?` e a mensagem sai em texto plano (sem cor e sem a dica `Suggested`,
+/// que copia o valor cru). Os outros erros, `--help`, `--version`, cor e código de saída seguem
+/// pelo `Error::exit` do `clap`.
 fn parse_cli() -> Cli {
-    match Cli::try_parse() {
+    let mut argv = std::env::args_os();
+    let argv0 = argv.next().map(|nome| argv0_sem_controle(&nome));
+    match Cli::try_parse_from(argv0.into_iter().chain(argv)) {
         Ok(cli) => cli,
         Err(mut erro) => {
             if escapar_contexto_do_erro(&mut erro) {
-                escrever_saida_do_erro(&erro.to_string(), erro.use_stderr());
+                escrever_erro(&erro.to_string());
                 std::process::exit(erro.exit_code());
             }
             erro.exit();
@@ -86,7 +89,20 @@ fn parse_cli() -> Cli {
     }
 }
 
+/// Troca caractere de controle no `argv[0]` por `?` (P-29): o `clap` usa o basename do
+/// executável no `Usage`/`--help`, fora dos contextos do erro. Nome normal fica igual; UTF-8
+/// inválido fica como veio (o `clap` não o usa como `bin_name`).
+fn argv0_sem_controle(nome: &std::ffi::OsStr) -> std::ffi::OsString {
+    match nome.to_str() {
+        Some(texto) if texto.chars().any(char::is_control) => sem_controle(texto).into(),
+        _ => nome.to_os_string(),
+    }
+}
+
 /// Escapa os valores do argv guardados nos contextos do erro do `clap`; `true` se algum mudou.
+/// Os contextos são os do `clap` 4.6.7 do lockfile; um `value_parser` novo que ecoe o valor cru no
+/// próprio `source` de `ValueValidation` precisaria sanitizar o erro dele (o `u32` de hoje não
+/// ecoa, e `Error::raw` do derive não recebe argv alcançável pelo `Cli`).
 fn escapar_contexto_do_erro(erro: &mut clap::Error) -> bool {
     let mut mudou = false;
     for kind in [
@@ -117,22 +133,15 @@ fn escapar_contexto_do_erro(erro: &mut clap::Error) -> bool {
     mudou
 }
 
-/// Escreve a mensagem do erro de parsing no stream de sempre, ignorando erro de escrita como o
-/// `Error::print` do `clap` (pipe fechado).
-fn escrever_saida_do_erro(texto: &str, stderr: bool) {
+/// Escreve a mensagem do erro de parse com controle no stderr, ignorando erro de escrita como o
+/// `Error::print` do `clap` (pipe fechado). Só erro de parse (stream do `clap`: stderr) chega
+/// aqui; `--help`/`--version` não têm contexto de argv sanitizado.
+fn escrever_erro(texto: &str) {
     use std::io::Write;
-    let resultado = if stderr {
-        let mut saida = std::io::stderr().lock();
-        saida
-            .write_all(texto.as_bytes())
-            .and_then(|()| saida.flush())
-    } else {
-        let mut saida = std::io::stdout().lock();
-        saida
-            .write_all(texto.as_bytes())
-            .and_then(|()| saida.flush())
-    };
-    let _ = resultado;
+    let mut saida = std::io::stderr().lock();
+    let _ = saida
+        .write_all(texto.as_bytes())
+        .and_then(|()| saida.flush());
 }
 
 fn main() -> Result<()> {

@@ -4,12 +4,27 @@
 
 use std::process::{Command, Output, Stdio};
 
-fn rodar(args: &[&str], clicolor_force: bool) -> Output {
+fn comando(clicolor_force: bool) -> Command {
     let mut cmd = Command::new(env!("CARGO_BIN_EXE_nodusctl"));
     cmd.env_clear().env("PATH", "/usr/bin:/bin");
     if clicolor_force {
         cmd.env("CLICOLOR_FORCE", "1");
     }
+    cmd
+}
+
+fn rodar(args: &[&str], clicolor_force: bool) -> Output {
+    comando(clicolor_force)
+        .args(args)
+        .stdin(Stdio::null())
+        .output()
+        .unwrap()
+}
+
+fn rodar_com_argv0(argv0: &str, args: &[&str], clicolor_force: bool) -> Output {
+    use std::os::unix::process::CommandExt;
+    let mut cmd = comando(clicolor_force);
+    cmd.arg0(argv0);
     cmd.args(args).stdin(Stdio::null()).output().unwrap()
 }
 
@@ -30,7 +45,7 @@ fn argumento_desconhecido_com_controle_sai_escapado() {
     assert!(
         stderr.contains("unexpected argument '--?[31m' found")
             && sem_controle(&stderr)
-            && sem_controle(&texto(&r.stdout)),
+            && r.stdout.is_empty(),
         "stderr={stderr:?} stdout={:?}",
         texto(&r.stdout)
     );
@@ -45,14 +60,14 @@ fn valor_invalido_com_controle_sai_escapado() {
     assert!(
         stderr.contains("invalid value 'a?b??[31m' for '<N>'")
             && sem_controle(&stderr)
-            && sem_controle(&texto(&r.stdout)),
+            && r.stdout.is_empty(),
         "stderr={stderr:?} stdout={:?}",
         texto(&r.stdout)
     );
 }
 
 /// P-29 (limite da Sessão 158). Quando há controle, a mensagem sai em texto plano e sem a dica
-/// `tip:` (ela copia o argumento cru dentro de um `StyledStr`).
+/// `Suggested` (ela copia o argumento cru dentro de um `StyledStr`).
 #[test]
 fn dica_nao_repete_o_argumento_com_controle() {
     let r = rodar(&["preset", "unignore", "--a\u{7}b"], true);
@@ -62,10 +77,52 @@ fn dica_nao_repete_o_argumento_com_controle() {
         stderr.contains("unexpected argument '--a?b' found")
             && !stderr.contains("tip:")
             && sem_controle(&stderr)
-            && sem_controle(&texto(&r.stdout)),
+            && r.stdout.is_empty(),
         "stderr={stderr:?} stdout={:?}",
         texto(&r.stdout)
     );
+}
+
+/// P-29 (achado da revisão da Sessão 159). Subcomando desconhecido com controle também escapa
+/// (contexto `InvalidSubcommand`).
+#[test]
+fn subcomando_desconhecido_com_controle_sai_escapado() {
+    let r = rodar(&["\u{1b}[31m"], true);
+    let stderr = texto(&r.stderr);
+    assert_eq!(r.status.code(), Some(2), "stderr={stderr:?}");
+    assert!(
+        stderr.contains("unrecognized subcommand '?[31m'")
+            && sem_controle(&stderr)
+            && r.stdout.is_empty(),
+        "stderr={stderr:?} stdout={:?}",
+        texto(&r.stdout)
+    );
+}
+
+/// P-29 (achado do `security-auditor` da Sessão 159). O `argv[0]` com controle não sai cru no
+/// `Usage` do erro nem no `--help`.
+#[test]
+fn argv0_com_controle_sai_escapado_no_usage_e_no_help() {
+    let erro = rodar_com_argv0("nod\u{7}us", &["--xyz"], true);
+    let stderr = texto(&erro.stderr);
+    assert_eq!(erro.status.code(), Some(2), "stderr={stderr:?}");
+    assert!(
+        stderr.contains("Usage:") && stderr.contains("nod?us") && !stderr.contains('\u{7}'),
+        "stderr={stderr:?}"
+    );
+    let ajuda = rodar_com_argv0("nod\u{7}us", &["--help"], true);
+    let stdout = texto(&ajuda.stdout);
+    assert_eq!(
+        ajuda.status.code(),
+        Some(0),
+        "stderr={:?}",
+        texto(&ajuda.stderr)
+    );
+    assert!(
+        stdout.contains("nod?us") && !stdout.contains('\u{7}'),
+        "stdout={stdout:?}"
+    );
+    assert!(ajuda.stderr.is_empty());
 }
 
 /// Caracterização: erro comum (sem controle) continua colorido quando o terminal pede cor.
