@@ -211,7 +211,7 @@ fn denied_variants(home: &Path) -> Result<Vec<PathBuf>> {
 }
 
 fn check_secret_dirs(home: &Path, dir: &Path, also_contains: bool) -> Result<()> {
-    for denied in denied_dirs(home).into_iter().chain(denied_variants(home)?) {
+    for denied in denied_dirs(home) {
         // `dir == denied` é "dentro" (o `validate_dir` recusa, ou o `link --all` pula o item), não
         // "contém": só um ancestral estrito entra aqui.
         if also_contains && dir != denied {
