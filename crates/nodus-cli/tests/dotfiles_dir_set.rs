@@ -213,6 +213,72 @@ fn pasta_inexistente_ou_arquivo_recusa_sem_alterar_o_que_estava_gravado() {
     assert!(errados.is_empty(), "{errados:#?}");
 }
 
+/// P-29 a4 (revisão). O argumento `dir` com caractere de controle não sai cru no stderr nem em
+/// `abrindo`, nem em "não é uma pasta", nem na recusa de forma; e nada é gravado.
+#[test]
+fn dir_set_escapa_controle_no_argumento() {
+    let c = cenario("argumento-controle");
+    let inexistente = c.raiz.join("nao-existe\u{1b}[31m");
+    let arquivo = c.raiz.join("arquivo\u{1b}[31m");
+    std::fs::write(&arquivo, "x").unwrap();
+    let pasta = c.raiz.join("pasta\u{1b}[31m");
+    std::fs::create_dir_all(&pasta).unwrap();
+    let casos = [
+        (inexistente, "abrindo", "nao-existe?[31m"),
+        (arquivo, "não é uma pasta", "arquivo?[31m"),
+        (pasta, "pasta-fonte", "pasta?[31m"),
+    ];
+    let errados: Vec<String> = casos
+        .iter()
+        .filter_map(|(caminho, contexto, escapado)| {
+            let r = rodar(&c, &[caminho.to_str().unwrap()]);
+            (!r.sucesso
+                && r.stderr.contains(contexto)
+                && r.stderr.contains(escapado)
+                && !r.stderr.chars().any(|ch| ch.is_control() && ch != '\n')
+                && config_texto(&c).is_none())
+            .then(|| format!("{contexto}: sucesso={} stderr={:?}", r.sucesso, r.stderr))
+        })
+        .collect();
+    assert!(errados.is_empty(), "{errados:#?}");
+}
+
+/// P-29 a4 (revisão). HOME que é symlink em loop com caractere de controle no nome: o erro de
+/// `canonical_home` troca o controle por `?` no stderr.
+#[test]
+fn dir_set_escapa_controle_no_home_em_loop() {
+    let c = cenario("home-loop-controle");
+    let fonte = pasta(&c, "dotfiles");
+    let home = c.raiz.join("home\u{1b}[31m");
+    symlink(&home, &home).unwrap();
+    assert!(
+        std::fs::canonicalize(&home).is_err(),
+        "premissa: o HOME do cenário é um loop"
+    );
+    let saida = Command::new(env!("CARGO_BIN_EXE_nodusctl"))
+        .env_clear()
+        .env("PATH", "/usr/bin:/bin")
+        .env("HOME", &home)
+        .env("XDG_CONFIG_HOME", &c.config_home)
+        .env("XDG_STATE_HOME", c.raiz.join("state"))
+        .current_dir(&c.raiz)
+        .args(["dotfiles", "dir", "set", fonte.to_str().unwrap()])
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .output()
+        .unwrap();
+    let stderr = String::from_utf8_lossy(&saida.stderr);
+    assert!(
+        !saida.status.success()
+            && stderr.contains("resolvendo o HOME")
+            && stderr.contains("home?[31m")
+            && !stderr.chars().any(|ch| ch.is_control() && ch != '\n')
+            && config_texto(&c).is_none(),
+        "stderr={stderr:?}"
+    );
+}
+
 #[test]
 fn pasta_invalida_sem_config_antes_nao_cria_o_config() {
     let c = cenario("sem-config");

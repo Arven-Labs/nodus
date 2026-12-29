@@ -542,8 +542,17 @@ mod tests {
 
     #[test]
     fn sem_controle_troca_caractere_de_controle_por_interrogacao() {
-        assert_eq!(sem_controle(Path::new("/x/a\u{1b}[31mb")), "/x/a?[31mb");
-        assert_eq!(sem_controle(Path::new("/x/normal")), "/x/normal");
+        for (entrada, esperado) in [
+            ("/x/a\u{1b}[31mb", "/x/a?[31mb"),
+            ("/x/a\u{9b}b", "/x/a?b"),
+            ("/x/a\u{7f}b", "/x/a?b"),
+            ("/x/a\nb", "/x/a?b"),
+            ("/x/a\tb", "/x/a?b"),
+            ("/x/a\u{0}b", "/x/a?b"),
+            ("/x/normal", "/x/normal"),
+        ] {
+            assert_eq!(sem_controle(Path::new(entrada)), esperado, "{entrada:?}");
+        }
     }
 
     #[test]
