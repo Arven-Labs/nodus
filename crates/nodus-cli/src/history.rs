@@ -39,7 +39,7 @@ pub(crate) fn check_file(path: &Path) -> Result<bool> {
         Err(e) => return Err(e).with_context(|| format!("examinando {}", path.seguro())),
     };
     if meta.file_type().is_symlink() {
-        bail!("{} é um symlink; recuso seguir", path.seguro());
+        bail!("{} é um symlink; recuso seguir", path.display());
     }
     if !meta.file_type().is_file() {
         bail!("{} não é um arquivo comum", path.seguro());
