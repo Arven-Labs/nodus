@@ -274,7 +274,10 @@ pub fn remove_ignored(path: &Path, names: &[String]) -> Result<()> {
         .filter(|name| {
             !config.ignore_pacman.contains(name) && !config.ignore_flatpak.contains(name)
         })
-        .map(|name| sem_controle(name.as_str()))
+        .map(|name| {
+            drop(sem_controle(name.as_str()));
+            name.clone()
+        })
         .collect();
     if !missing.is_empty() {
         bail!("não está na lista de ignorados: {}", missing.join(", "));
