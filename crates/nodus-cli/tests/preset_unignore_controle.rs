@@ -1,6 +1,8 @@
 //! P-29 (limite da Sessão 157). O `preset unignore` recebe nomes vindos do argv: um caractere de
 //! controle não sai cru no erro de nome que falta nem na mensagem de sucesso; vira `?`.
-//! Pelo binário de verdade, com `HOME` e `XDG_CONFIG_HOME` de mentira.
+//! Pelo binário de verdade, com `HOME` e `XDG_CONFIG_HOME` de mentira. O erro é exercitado
+//! ponta a ponta; a mensagem de sucesso com controle é coberta pelo unitário de `main.rs`, porque
+//! um nome armazenado no config já passou pela validação na leitura e não pode ter controle.
 
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
@@ -92,7 +94,9 @@ fn preset_unignore_escapa_controle_no_nome_que_falta() {
     );
 }
 
-/// Caracterização: nome válido na lista sai como está e apaga a lista vazia.
+/// Caracterização: nome válido na lista sai como está e apaga a lista vazia. Nome com controle
+/// não chega ao sucesso (o config recusa na leitura); o escape ali é defesa em profundidade,
+/// provada pelo unitário de `main.rs`.
 #[test]
 fn preset_unignore_sucesso_mostra_o_nome_e_apaga_o_config_vazio() {
     let raiz = base("sucesso");

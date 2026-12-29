@@ -30,8 +30,8 @@ mod undo_flatpak;
 mod updates_apply;
 mod workspace;
 
-/// Troca caractere de controle por `?` antes de pôr texto no terminal (P-29). Vale para caminhos e
-/// para nomes vindos do argv ou de arquivo, que não podem injetar sequência de terminal.
+/// Troca caractere de controle por `?` antes de pôr texto no terminal (P-29). Vale para caminhos
+/// do ambiente/config e para nomes vindos do argv, que não podem injetar sequência de terminal.
 pub(crate) fn sem_controle(texto: &str) -> String {
     texto
         .chars()

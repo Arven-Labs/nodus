@@ -554,6 +554,14 @@ mod tests {
     }
 
     #[test]
+    fn sem_controle_preserva_utf8_invalido_como_replacement() {
+        use std::ffi::OsStr;
+        use std::os::unix::ffi::OsStrExt;
+        let path = Path::new(OsStr::from_bytes(b"/x/\xff"));
+        assert_eq!(sem_controle(path), "/x/\u{fffd}");
+    }
+
+    #[test]
     fn check_source_dir_escapa_controle_no_destino_resolvido() {
         let tmp = TmpDir::novo();
         let home = tmp.path().join("home");
