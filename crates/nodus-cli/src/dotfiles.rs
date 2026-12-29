@@ -5,7 +5,8 @@
 
 use anyhow::{Context, Result, bail};
 use nodus_core::dotfiles::{
-    Entry, Observed, check_dir_contains, check_dir_resolved, classify, denied_dirs, validate_path,
+    Entry, Observed, check_dir_contains, check_dir_resolved, classify, denied_dirs,
+    is_denied_home_variant, validate_path,
 };
 use nodus_core::snapshot::{DotfileEntry, dotfile_state};
 use std::path::{Path, PathBuf};
@@ -174,8 +175,29 @@ pub(crate) fn check_not_history(home: &Path, path: &str, history_path: &Path) ->
     Ok(())
 }
 
+/// Variantes da denylist sem nome fixo no primeiro nível do HOME (`.claude*` e `*_history`), lidas
+/// do diretório: o caminho lógico basta para resolver o destino, como nos nomes fixos. Se o HOME
+/// não puder ser listado, sobram só os nomes fixos (como antes); `*_history` aninhadas não entram
+/// (não se varre o HOME inteiro).
+fn denied_variants(home: &Path) -> Vec<PathBuf> {
+    let Ok(entries) = std::fs::read_dir(home) else {
+        return Vec::new();
+    };
+    let mut paths: Vec<PathBuf> = entries
+        .flatten()
+        .filter_map(|entry| {
+            let name = entry.file_name();
+            let name = name.to_str()?;
+            // `.claude` já está em `denied_dirs`.
+            (name != ".claude" && is_denied_home_variant(name)).then(|| home.join(name))
+        })
+        .collect();
+    paths.sort();
+    paths
+}
+
 fn check_secret_dirs(home: &Path, dir: &Path, also_contains: bool) -> Result<()> {
-    for denied in denied_dirs(home) {
+    for denied in denied_dirs(home).into_iter().chain(denied_variants(home)) {
         // `dir == denied` é "dentro" (o `validate_dir` recusa, ou o `link --all` pula o item), não
         // "contém": só um ancestral estrito entra aqui.
         if also_contains && dir != denied {
