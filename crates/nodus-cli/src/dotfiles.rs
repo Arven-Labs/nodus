@@ -239,14 +239,11 @@ fn nome_do_segredo(home: &Path, denied: &Path, destino: Option<&Path>) -> String
 
 fn check_secret_dirs(home: &Path, dir: &Path, also_contains: bool) -> Result<()> {
     for denied in denied_dirs(home).into_iter().chain(denied_variants(home)?) {
-        let resolvido = resolve_secret_dir(&denied);
+        let resolvido = resolve_secret_dir(&denied)?;
         // `dir == denied` é "dentro" (o `validate_dir` recusa, ou o `link --all` pula o item), não
         // "contém": só um ancestral estrito entra aqui.
         if also_contains && dir != denied {
-            let destino = match &resolvido {
-                Ok(Some(real)) => Some(real.as_path()),
-                _ => None,
-            };
+            let destino = resolvido.as_deref();
             // Sem `{e}`: o texto de `Denied` diz "está dentro de", falso para "contém".
             check_dir_contains(dir, std::slice::from_ref(&denied)).map_err(|_| {
                 anyhow::anyhow!(
@@ -256,7 +253,7 @@ fn check_secret_dirs(home: &Path, dir: &Path, also_contains: bool) -> Result<()>
                 )
             })?;
         }
-        let Some(real) = resolvido? else {
+        let Some(real) = resolvido else {
             continue;
         };
         if real == denied {
