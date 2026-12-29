@@ -521,7 +521,7 @@ fn leaves_home(real: &Path, homes: &[&Path], link_dir: &Path, target: &str) -> b
             Component::RootDir | Component::CurDir | Component::Prefix(_) => {}
         }
     }
-    !stack.as_slice().starts_with(real_parts.as_slice())
+    !stack.starts_with(&real_parts)
 }
 
 fn path_parts(path: &Path) -> Vec<OsString> {
