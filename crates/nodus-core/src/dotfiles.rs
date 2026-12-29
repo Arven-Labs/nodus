@@ -430,7 +430,7 @@ pub fn plan_undo_link(
         Observed::Symlink { target: found } => {
             return Err(UndoLinkError::WrongTarget {
                 expected: sem_controle(&expected),
-                found: sem_controle(found),
+                found: found.clone(),
             });
         }
         _ => return Err(UndoLinkError::NotALink),
