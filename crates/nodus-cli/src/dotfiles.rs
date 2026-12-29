@@ -11,6 +11,16 @@ use nodus_core::dotfiles::{
 use nodus_core::snapshot::{DotfileEntry, dotfile_state};
 use std::path::{Path, PathBuf};
 
+/// Troca caractere de controle por `?` antes de pôr um caminho numa mensagem: nomes lidos do
+/// HOME/disco (variantes da denylist, alvos de symlink) não são validados e não podem injetar
+/// sequência de terminal no stderr (P-29 a4; mesma regra de `render` e `discovery`).
+fn sem_controle(path: &Path) -> String {
+    path.to_string_lossy()
+        .chars()
+        .map(|c| if c.is_control() { '?' } else { c })
+        .collect()
+}
+
 /// O `$HOME`, que precisa ser absoluto: é a raiz de todos os caminhos da lista.
 pub fn home_dir(home: Option<&str>) -> Result<PathBuf> {
     match home {
@@ -34,7 +44,8 @@ pub fn home_dir(home: Option<&str>) -> Result<PathBuf> {
 /// o HOME não resolve.
 pub fn canonical_home(home: Option<&str>) -> Result<PathBuf> {
     let home = home_dir(home)?;
-    std::fs::canonicalize(&home).with_context(|| format!("resolvendo o HOME {}", home.display()))
+    std::fs::canonicalize(&home)
+        .with_context(|| format!("resolvendo o HOME {}", sem_controle(&home)))
 }
 
 /// Recusa uma pasta-fonte canônica que cai dentro do destino de uma pasta de segredo que é symlink
@@ -98,7 +109,7 @@ fn resolve_secret_dir_com_teto(
     if restante == 0 {
         bail!(
             "resolvendo {}: limite de {MAX_RESOLVE_DEPTH} níveis (cadeia de symlinks ou caminho profundo demais)",
-            original.display()
+            sem_controle(original)
         );
     }
     match std::fs::canonicalize(path) {
@@ -108,7 +119,7 @@ fn resolve_secret_dir_com_teto(
                 e.kind(),
                 std::io::ErrorKind::NotFound | std::io::ErrorKind::NotADirectory
             ) => {}
-        Err(e) => return Err(e).with_context(|| format!("resolvendo {}", path.display())),
+        Err(e) => return Err(e).with_context(|| format!("resolvendo {}", sem_controle(path))),
     }
     let Some(name) = path.file_name() else {
         return Ok(None);
@@ -124,14 +135,14 @@ fn resolve_secret_dir_com_teto(
         Ok(_) => {}
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
         Err(e) => {
-            return Err(e).with_context(|| format!("resolvendo {}", parent_real.display()));
+            return Err(e).with_context(|| format!("resolvendo {}", sem_controle(&parent_real)));
         }
     }
     let candidate = parent_real.join(name);
     match std::fs::symlink_metadata(&candidate) {
         Ok(meta) if meta.file_type().is_symlink() => {
             let target = std::fs::read_link(&candidate)
-                .with_context(|| format!("lendo o symlink {}", candidate.display()))?;
+                .with_context(|| format!("lendo o symlink {}", sem_controle(&candidate)))?;
             let target = if target.is_absolute() {
                 target
             } else {
@@ -148,7 +159,7 @@ fn resolve_secret_dir_com_teto(
         {
             Ok(Some(candidate))
         }
-        Err(e) => Err(e).with_context(|| format!("resolvendo {}", candidate.display())),
+        Err(e) => Err(e).with_context(|| format!("resolvendo {}", sem_controle(&candidate))),
     }
 }
 
@@ -193,12 +204,12 @@ fn denied_variants(home: &Path) -> Result<Vec<PathBuf>> {
             return Ok(Vec::new());
         }
         Err(e) => {
-            return Err(e).with_context(|| format!("listando o HOME {}", home.display()));
+            return Err(e).with_context(|| format!("listando o HOME {}", sem_controle(home)));
         }
     };
     let mut paths = Vec::new();
     for entry in entries {
-        let entry = entry.with_context(|| format!("listando o HOME {}", home.display()))?;
+        let entry = entry.with_context(|| format!("listando o HOME {}", sem_controle(home)))?;
         let name = entry.file_name();
         // Os padrões são ASCII: `to_string_lossy` casa nomes fora de UTF-8 e `entry.path()`
         // preserva o caminho original.
@@ -219,8 +230,8 @@ fn check_secret_dirs(home: &Path, dir: &Path, also_contains: bool) -> Result<()>
             check_dir_contains(dir, std::slice::from_ref(&denied)).map_err(|_| {
                 anyhow::anyhow!(
                     "pasta-fonte {}: contém {}, um caminho de segredo ou credencial. {CONTAINS_HINT}",
-                    dir.display(),
-                    denied.display()
+                    sem_controle(dir),
+                    sem_controle(&denied)
                 )
             })?;
         }
@@ -233,8 +244,8 @@ fn check_secret_dirs(home: &Path, dir: &Path, also_contains: bool) -> Result<()>
         check_dir_resolved(dir, std::slice::from_ref(&real)).map_err(|e| {
             anyhow::anyhow!(
                 "pasta-fonte {}: {e} (dentro do destino de {})",
-                dir.display(),
-                real.display()
+                sem_controle(dir),
+                sem_controle(&real)
             )
         })?;
         if also_contains {
@@ -242,8 +253,8 @@ fn check_secret_dirs(home: &Path, dir: &Path, also_contains: bool) -> Result<()>
             check_dir_contains(dir, std::slice::from_ref(&real)).map_err(|_| {
                 anyhow::anyhow!(
                     "pasta-fonte {}: contém o destino de {}, um caminho de segredo ou credencial. {CONTAINS_HINT}",
-                    dir.display(),
-                    real.display()
+                    sem_controle(dir),
+                    sem_controle(&real)
                 )
             })?;
         }
@@ -258,12 +269,12 @@ pub fn observe(home: &Path, path: &str) -> Result<Observed> {
     let meta = match std::fs::symlink_metadata(&full) {
         Ok(meta) => meta,
         Err(erro) if erro.kind() == std::io::ErrorKind::NotFound => return Ok(Observed::Missing),
-        Err(erro) => return Err(erro).with_context(|| format!("lendo {}", full.display())),
+        Err(erro) => return Err(erro).with_context(|| format!("lendo {}", sem_controle(&full))),
     };
     let kind = meta.file_type();
     if kind.is_symlink() {
         let target = std::fs::read_link(&full)
-            .with_context(|| format!("lendo o link {}", full.display()))?;
+            .with_context(|| format!("lendo o link {}", sem_controle(&full)))?;
         Ok(Observed::Symlink {
             target: target.to_string_lossy().into_owned(),
         })
@@ -527,6 +538,12 @@ mod tests {
         );
         assert_eq!(entradas[1].kind, Kind::Missing);
         assert_eq!(entradas[2].kind, Kind::File { size: 1 });
+    }
+
+    #[test]
+    fn sem_controle_troca_caractere_de_controle_por_interrogacao() {
+        assert_eq!(sem_controle(Path::new("/x/a\u{1b}[31mb")), "/x/a?[31mb");
+        assert_eq!(sem_controle(Path::new("/x/normal")), "/x/normal");
     }
 
     #[test]
