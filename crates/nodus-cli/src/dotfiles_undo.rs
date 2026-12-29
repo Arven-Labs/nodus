@@ -174,7 +174,7 @@ pub fn undo_dotfile(
             restore_file(plan),
             format!(
                 "Desfeito: {} agora é um arquivo comum (cópia de {}; a pasta-fonte não foi alterada)",
-                plan.link.seguro(),
+                plan.link.display(),
                 plan.source.seguro()
             ),
         ),
