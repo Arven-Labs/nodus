@@ -4,8 +4,8 @@
 //! leitura estrita e com limite, gravação atômica. Toda escrita lê o config, muda o campo certo e
 //! grava tudo de volta, para uma escrita não apagar os outros campos.
 
-use crate::CaminhoSeguro;
 use crate::history::check_file;
+use crate::{CaminhoSeguro, sem_controle};
 use anyhow::{Context, Result, anyhow, bail};
 use nodus_core::dotfiles;
 use nodus_core::preset::{is_valid_flatpak_id, is_valid_pacman_name};
@@ -269,12 +269,12 @@ fn push_new(list: &mut Vec<String>, names: &[String]) -> bool {
 /// ignorado, é erro e nada é gravado.
 pub fn remove_ignored(path: &Path, names: &[String]) -> Result<()> {
     let mut config = read(path)?;
-    let missing: Vec<&str> = names
+    let missing: Vec<String> = names
         .iter()
         .filter(|name| {
             !config.ignore_pacman.contains(name) && !config.ignore_flatpak.contains(name)
         })
-        .map(String::as_str)
+        .map(|name| sem_controle(name.as_str()))
         .collect();
     if !missing.is_empty() {
         bail!("não está na lista de ignorados: {}", missing.join(", "));
@@ -849,6 +849,27 @@ mod tests {
         assert!(
             erro.contains("nao-esta") && erro.contains("outro"),
             "{erro}"
+        );
+        assert_eq!(fs::read_to_string(&path).unwrap(), antes);
+    }
+
+    #[test]
+    fn remove_ignored_escapa_controle_no_nome_que_falta() {
+        let tmp = TmpDir::novo();
+        let path = caminho(&tmp);
+        add_ignored(&path, &nomes(&["a"]), &[]).unwrap();
+        let antes = fs::read_to_string(&path).unwrap();
+        let erro = format!(
+            "{:#}",
+            remove_ignored(&path, &nomes(&["a", "b\u{1b}[31mc\u{7}"])).unwrap_err()
+        );
+        assert!(
+            erro.contains("não está na lista de ignorados: b?[31mc?"),
+            "{erro:?}"
+        );
+        assert!(
+            !erro.chars().any(|c| c.is_control() && c != '\n'),
+            "{erro:?}"
         );
         assert_eq!(fs::read_to_string(&path).unwrap(), antes);
     }
