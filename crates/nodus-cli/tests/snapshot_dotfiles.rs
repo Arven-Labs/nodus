@@ -602,6 +602,26 @@ fn o_snapshot_aceita_pasta_fonte_que_contem_o_destino_de_uma_pasta_de_segredo_sy
     assert!(arquivo_do_snapshot(&c, "teste").exists());
 }
 
+/// P-29 S5 (caracterização). Pasta de segredo pendurada apontando para dentro da pasta-fonte não
+/// impede o snapshot: o lado "dentro" não a inclui, e resolver o pendurado não falha.
+#[test]
+fn o_snapshot_aceita_pasta_de_segredo_pendurada() {
+    let c = cenario("a4c-pendurado", "");
+    montar_home(&c);
+    let destino = c.fonte.join("ssh");
+    symlink(&destino, c.home.join(".ssh")).unwrap();
+    assert_eq!(
+        std::fs::canonicalize(c.home.join(".ssh"))
+            .unwrap_err()
+            .kind(),
+        std::io::ErrorKind::NotFound,
+        "premissa: ~/.ssh pendurado não resolve"
+    );
+    let s = rodar(&c, &["snapshot", "--name", "teste"]);
+    assert!(s.sucesso, "stderr={}", s.stderr);
+    assert!(arquivo_do_snapshot(&c, "teste").exists());
+}
+
 /// Um HOME absoluto que não existe não impede o snapshot (antes do a4c ele gravava, com tudo
 /// `missing`): sem HOME resolvível a pasta-fonte, que existe, não pode estar dentro dele.
 #[test]
