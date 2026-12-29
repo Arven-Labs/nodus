@@ -1,5 +1,6 @@
 use anyhow::{Context, Result};
 use clap::Parser;
+use clap::error::{ContextKind, ContextValue};
 use cli::{
     Cli, Command, DotfilesAction, DotfilesDirAction, HistoryAction, PresetAction, ReposAction,
     UpdatesAction, WorkspaceAction,
@@ -67,8 +68,76 @@ fn emit(text: &str) -> Result<()> {
     }
 }
 
+/// `Cli::parse()` sem caractere de controle vindo do argv no erro do `clap` (P-29). O `clap`
+/// ecoa o argumento inválido cru, e em terminal isso injeta sequência de terminal. Quando os
+/// contextos do erro têm controle, os valores viram `?` e a mensagem sai em texto plano (sem cor
+/// e sem a dica `tip:`, que copia o valor cru); os outros erros, `--help`, `--version` e o código
+/// de saída seguem pelo `Error::exit` do `clap`.
+fn parse_cli() -> Cli {
+    match Cli::try_parse() {
+        Ok(cli) => cli,
+        Err(mut erro) => {
+            if escapar_contexto_do_erro(&mut erro) {
+                escrever_saida_do_erro(&erro.to_string(), erro.use_stderr());
+                std::process::exit(erro.exit_code());
+            }
+            erro.exit();
+        }
+    }
+}
+
+/// Escapa os valores do argv guardados nos contextos do erro do `clap`; `true` se algum mudou.
+fn escapar_contexto_do_erro(erro: &mut clap::Error) -> bool {
+    let mut mudou = false;
+    for kind in [
+        ContextKind::InvalidArg,
+        ContextKind::InvalidValue,
+        ContextKind::InvalidSubcommand,
+        ContextKind::PriorArg,
+        ContextKind::TrailingArg,
+    ] {
+        let Some(valor) = erro.get(kind).cloned() else {
+            continue;
+        };
+        let novo = match &valor {
+            ContextValue::String(texto) => ContextValue::String(sem_controle(texto)),
+            ContextValue::Strings(lista) => {
+                ContextValue::Strings(lista.iter().map(|s| sem_controle(s.as_str())).collect())
+            }
+            _ => continue,
+        };
+        if novo != valor {
+            let _ = erro.insert(kind, novo);
+            mudou = true;
+        }
+    }
+    if mudou {
+        let _ = erro.remove(ContextKind::Suggested);
+    }
+    mudou
+}
+
+/// Escreve a mensagem do erro de parsing no stream de sempre, ignorando erro de escrita como o
+/// `Error::print` do `clap` (pipe fechado).
+fn escrever_saida_do_erro(texto: &str, stderr: bool) {
+    use std::io::Write;
+    let resultado = if stderr {
+        let mut saida = std::io::stderr().lock();
+        saida
+            .write_all(texto.as_bytes())
+            .and_then(|()| saida.flush())
+    } else {
+        let mut saida = std::io::stdout().lock();
+        saida
+            .write_all(texto.as_bytes())
+            .and_then(|()| saida.flush())
+    };
+    let _ = resultado;
+}
+
 fn main() -> Result<()> {
-    match Cli::parse().command {
+    let cli = parse_cli();
+    match cli.command {
         Command::Inventory { json } => inventory(json),
         Command::Updates { json, action } => match action {
             None => updates(json),
