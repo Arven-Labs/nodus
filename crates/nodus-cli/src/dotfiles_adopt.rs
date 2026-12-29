@@ -41,7 +41,7 @@ fn render_plan(plan: &AdoptPlan) -> String {
         plan.size,
         plan.mode,
         plan.dest.seguro(),
-        plan.source.seguro(),
+        plan.source.display(),
         plan.dest.seguro()
     )
 }
