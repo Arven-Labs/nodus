@@ -3,6 +3,8 @@
 //! então esse caso nunca era montado. `HOME`, `XDG_CONFIG_HOME` e `XDG_STATE_HOME` apontam para
 //! pastas temporárias do teste.
 
+use std::ffi::OsString;
+use std::os::unix::ffi::OsStringExt;
 use std::os::unix::fs::{PermissionsExt, symlink};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -816,21 +818,106 @@ fn adopt_link_e_link_all_recusam_pasta_fonte_com_variante_de_segredo() {
     assert!(errados.is_empty(), "{errados:#?}");
 }
 
-/// Controle: variantes comuns (arquivo regular, sem symlink) no HOME não recusam uma pasta-fonte
-/// fora dele.
+/// P-29 a4 (variantes, revisão). Nome de variante fora de UTF-8 ainda casa pelos bytes ASCII e o
+/// destino dentro da pasta-fonte é recusado.
+#[test]
+fn dir_set_recusa_variante_com_nome_fora_de_utf8() {
+    let c = cenario("a4-variante-nao-utf8");
+    let fonte = c.raiz.join("dotfiles");
+    let destino = fonte.join("segredo-versionado");
+    std::fs::create_dir_all(&fonte).unwrap();
+    std::fs::write(&destino, "token\n").unwrap();
+    let nome = OsString::from_vec(b".claude-\xff".to_vec());
+    symlink(&destino, c.real.join(&nome)).unwrap();
+    let r = rodar(
+        &c,
+        &c.home,
+        &["dotfiles", "dir", "set", fonte.to_str().unwrap()],
+    );
+    assert!(
+        !r.sucesso
+            && r.stderr.contains("segredo ou credencial")
+            && r.stderr
+                .contains(&format!("contém o destino de {}", destino.display()))
+            && !config_foi_escrito(&c),
+        "sucesso={} stderr={}",
+        r.sucesso,
+        r.stderr
+    );
+}
+
+/// P-29 a4 (variantes, revisão). Variante pendurada apontando para dentro da pasta-fonte também é
+/// resolvida e recusada antes de o destino existir.
+#[test]
+fn dir_set_recusa_variante_pendurada_com_destino_na_fonte() {
+    let c = cenario("a4-variante-pendurada");
+    let fonte = c.raiz.join("dotfiles");
+    std::fs::create_dir_all(&fonte).unwrap();
+    let alvo = fonte.join("segredo-versionado");
+    symlink(&alvo, c.real.join(".bash_history")).unwrap();
+    assert_eq!(
+        std::fs::canonicalize(c.real.join(".bash_history"))
+            .unwrap_err()
+            .kind(),
+        std::io::ErrorKind::NotFound,
+        "premissa: o symlink da variante está pendurado"
+    );
+    let r = rodar(
+        &c,
+        &c.home,
+        &["dotfiles", "dir", "set", fonte.to_str().unwrap()],
+    );
+    assert!(
+        !r.sucesso
+            && r.stderr.contains("segredo ou credencial")
+            && r.stderr
+                .contains(&format!("contém o destino de {}", alvo.display()))
+            && !config_foi_escrito(&c),
+        "sucesso={} stderr={}",
+        r.sucesso,
+        r.stderr
+    );
+}
+
+/// P-29 a4 (variantes, revisão). O `history undo` também recusa um `dir` dentro do destino de uma
+/// variante symlink (lado "dentro", `check_source_dir_inside`).
+#[test]
+fn undo_recusa_dir_dentro_do_destino_de_uma_variante_symlink() {
+    let c = cenario("a4-variante-undo");
+    let destino = c.raiz.join("cofre/hist");
+    let dentro = destino.join("dot");
+    std::fs::create_dir_all(&dentro).unwrap();
+    symlink(&destino, c.real.join(".bash_history")).unwrap();
+    let r = desfazer_com_historico_de(&c, "link", &dentro);
+    assert!(
+        !r.sucesso
+            && r.stderr.contains("segredo ou credencial")
+            && r.stderr.contains("pasta-fonte inválida"),
+        "sucesso={} stderr={}",
+        r.sucesso,
+        r.stderr
+    );
+}
+
+/// Controle: variante comum (arquivo regular, sem symlink) e variante symlink apontando para FORA
+/// da pasta-fonte não recusam uma pasta-fonte dentro do HOME.
 #[test]
 fn variantes_comuns_no_home_nao_recusam_pasta_fonte_fora() {
     let c = cenario("a4-variante-controle");
-    let fonte = c.raiz.join("dotfiles");
+    let fonte = c.real.join("dotfiles");
+    let cofre = c.raiz.join("cofre");
     std::fs::create_dir_all(&fonte).unwrap();
+    std::fs::create_dir_all(&cofre).unwrap();
+    std::fs::write(cofre.join("hist"), "ls\n").unwrap();
     std::fs::write(c.real.join(".claude.json"), "{}\n").unwrap();
-    std::fs::write(c.real.join(".bash_history"), "ls\n").unwrap();
+    symlink(cofre.join("hist"), c.real.join(".bash_history")).unwrap();
     let r = rodar(
         &c,
         &c.home,
         &["dotfiles", "dir", "set", fonte.to_str().unwrap()],
     );
     assert!(r.sucesso, "stderr={}", r.stderr);
+    assert!(config_foi_escrito(&c));
 }
 
 /// A recusa léxica (a pasta de segredo é comum, sem symlink): "contém <pasta>", sem "o destino de".

@@ -50,10 +50,12 @@ pub fn canonical_home(home: Option<&str>) -> Result<PathBuf> {
 /// comum) é "ausente"; qualquer outro erro ao resolvê-la (loop de symlink, permissão, teto de
 /// profundidade) falha fechado, dizendo qual pasta, e vale para todo comando que passa por aqui.
 /// A recusa diz qual pasta de segredo bateu. `dir` precisa já ser canônico. É para os comandos que
-/// ESCREVEM na pasta-fonte ou a escolhem. Nas frases "dentro do destino de" e "contém o destino
-/// de", a recusa mostra o destino resolvido da pasta de segredo; a checagem léxica ("contém
-/// <caminho lógico>") mostra o link como está no HOME, que é o que a pasta-fonte contém quando é
-/// ancestral do HOME.
+/// ESCREVEM na pasta-fonte ou a escolhem. Além dos nomes fixos de `denied_dirs`, resolve as
+/// variantes do primeiro nível do HOME (`.claude*` e `*_history`, via `denied_variants`); as
+/// `*_history` aninhadas ficam de fora, porque não se varre o HOME inteiro. Nas frases "dentro do
+/// destino de" e "contém o destino de", a recusa mostra o destino resolvido da pasta de segredo; a
+/// checagem léxica ("contém <caminho lógico>") mostra o link como está no HOME, que é o que a
+/// pasta-fonte contém quando é ancestral do HOME.
 pub fn check_source_dir(home: &Path, dir: &Path) -> Result<()> {
     check_secret_dirs(home, dir, true)
 }
@@ -176,28 +178,40 @@ pub(crate) fn check_not_history(home: &Path, path: &str, history_path: &Path) ->
 }
 
 /// Variantes da denylist sem nome fixo no primeiro nível do HOME (`.claude*` e `*_history`), lidas
-/// do diretório: o caminho lógico basta para resolver o destino, como nos nomes fixos. Se o HOME
-/// não puder ser listado, sobram só os nomes fixos (como antes); `*_history` aninhadas não entram
-/// (não se varre o HOME inteiro).
-fn denied_variants(home: &Path) -> Vec<PathBuf> {
-    let Ok(entries) = std::fs::read_dir(home) else {
-        return Vec::new();
+/// do diretório: o caminho lógico basta para resolver o destino, como nos nomes fixos. HOME
+/// ausente ou que não é pasta (o `snapshot` com HOME inexistente) não tem variantes; outro erro ao
+/// listar falha fechado. `*_history` aninhadas não entram (não se varre o HOME inteiro).
+fn denied_variants(home: &Path) -> Result<Vec<PathBuf>> {
+    let entries = match std::fs::read_dir(home) {
+        Ok(entries) => entries,
+        Err(e)
+            if matches!(
+                e.kind(),
+                std::io::ErrorKind::NotFound | std::io::ErrorKind::NotADirectory
+            ) =>
+        {
+            return Ok(Vec::new());
+        }
+        Err(e) => {
+            return Err(e).with_context(|| format!("listando o HOME {}", home.display()));
+        }
     };
-    let mut paths: Vec<PathBuf> = entries
-        .flatten()
-        .filter_map(|entry| {
-            let name = entry.file_name();
-            let name = name.to_str()?;
-            // `.claude` já está em `denied_dirs`.
-            (name != ".claude" && is_denied_home_variant(name)).then(|| home.join(name))
-        })
-        .collect();
+    let mut paths = Vec::new();
+    for entry in entries {
+        let entry = entry.with_context(|| format!("listando o HOME {}", home.display()))?;
+        let name = entry.file_name();
+        // Os padrões são ASCII: `to_string_lossy` casa nomes fora de UTF-8 e `entry.path()`
+        // preserva o caminho original.
+        if is_denied_home_variant(&name.to_string_lossy()) {
+            paths.push(entry.path());
+        }
+    }
     paths.sort();
-    paths
+    Ok(paths)
 }
 
 fn check_secret_dirs(home: &Path, dir: &Path, also_contains: bool) -> Result<()> {
-    for denied in denied_dirs(home).into_iter().chain(denied_variants(home)) {
+    for denied in denied_dirs(home).into_iter().chain(denied_variants(home)?) {
         // `dir == denied` é "dentro" (o `validate_dir` recusa, ou o `link --all` pula o item), não
         // "contém": só um ancestral estrito entra aqui.
         if also_contains && dir != denied {
