@@ -111,7 +111,6 @@ fn escapar_contexto_do_erro(erro: &mut clap::Error) -> bool {
     for kind in [
         ContextKind::InvalidArg,
         ContextKind::InvalidValue,
-        ContextKind::InvalidSubcommand,
         ContextKind::PriorArg,
         ContextKind::TrailingArg,
     ] {
