@@ -118,8 +118,10 @@ pub struct Entry {
 ///
 /// Limite: a comparação é léxica depois de `real` e das formas conhecidas do HOME (`homes`); uma
 /// terceira forma numa cadeia de symlinks (além do texto cru e do real) e symlinks arbitrários no
-/// caminho, inclusive num alvo absoluto, não são seguidos. O efeito é só a nota "(fora do HOME)"
-/// errada. `homes` precisa ter ao menos uma forma; `link_dir` precisa vir já física do CLI.
+/// caminho, inclusive num alvo absoluto, não são seguidos. `.` e `..` no texto cru do HOME são
+/// normalizados lexicalmente; um `..` que atravesse symlink intermediário nesse texto cai no mesmo
+/// limite. O efeito é só a nota "(fora do HOME)" errada. `homes` precisa ter ao menos uma forma;
+/// `link_dir` precisa vir já física do CLI.
 pub fn classify(
     real: &Path,
     homes: &[&Path],
@@ -915,7 +917,9 @@ mod tests {
         }
     }
 
-    /// HOME cru com `..` (`HOME=<base>/x/../link`) normaliza para o alias antes de casar.
+    /// HOME cru com `..` num componente comum (`/data/x/..`): `path_parts` normaliza o `..` do
+    /// texto lexicalmente antes de casar o alias, e o alvo absoluto pelo alias cai dentro do real.
+    /// (Se `x` fosse symlink, seria o limite de symlink intermediário no texto cru.)
     #[test]
     fn home_cru_com_dois_pontos_e_normalizado_para_o_alias() {
         let real = Path::new("/data/target");
@@ -927,7 +931,7 @@ mod tests {
             Kind::Symlink { outside_home, .. } => {
                 assert!(
                     !outside_home,
-                    "o kernel segue o link e cai dentro do HOME real"
+                    "o alias normalizado leva o alvo para dentro do real"
                 );
             }
             outro => panic!("esperava symlink, veio {outro:?}"),
