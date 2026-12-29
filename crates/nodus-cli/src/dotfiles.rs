@@ -200,9 +200,10 @@ fn denied_variants(home: &Path) -> Result<Vec<PathBuf>> {
     for entry in entries {
         let entry = entry.with_context(|| format!("listando o HOME {}", home.display()))?;
         let name = entry.file_name();
-        // Os padrões são ASCII: `to_string_lossy` casa nomes fora de UTF-8 e `entry.path()`
-        // preserva o caminho original.
-        if is_denied_home_variant(&name.to_string_lossy()) {
+        let Some(text) = name.to_str() else {
+            continue;
+        };
+        if is_denied_home_variant(text) {
             paths.push(entry.path());
         }
     }
