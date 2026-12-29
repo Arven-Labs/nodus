@@ -206,7 +206,7 @@ fn denied_variants(home: &Path) -> Result<Vec<PathBuf>> {
             paths.push(entry.path());
         }
     }
-    paths.sort();
+    paths.clear();
     Ok(paths)
 }
 
