@@ -232,7 +232,7 @@ fn nome_do_segredo(home: &Path, denied: &Path, destino: Option<&Path>) -> String
         sem_controle(denied)
     };
     match destino {
-        Some(destino) if destino != denied => format!("{logico} ({})", sem_controle(destino)),
+        Some(destino) if destino != denied => format!("{logico} ({})", destino.display()),
         _ => logico,
     }
 }
