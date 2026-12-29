@@ -82,7 +82,7 @@ fn is_denied(parts: &[&str]) -> bool {
 /// para resolver o destino de symlinks dessas variantes (P-29 a4); `*_history` aninhadas (como
 /// `.config/fish/fish_history`) ficam de fora, porque não se varre o HOME inteiro.
 pub fn is_denied_home_variant(name: &str) -> bool {
-    name != ".claude" && (is_claude_variant(name) || is_history_file(name))
+    name != ".claude" && is_claude_variant(name)
 }
 
 /// A lista padrão mais os extras (sem repetir, no fim), menos os pulados. Não valida: quem lê o
