@@ -145,8 +145,9 @@ fn resolve_secret_dir_com_teto(path: &Path, restante: usize) -> Result<Option<Pa
 /// dois caminhos resolvidos, porque o `home` dos dotfiles é o real e o do histórico vem do texto cru
 /// de `HOME` ou `XDG_STATE_HOME`.
 ///
-/// Caminho que não resolve (permissão, laço de symlink) passa aqui. No histórico, quem recusa é o
-/// `history::check_before`, com o erro dele; um erro aqui viraria "pulado" no `link --all`. No
+/// Caminho que não resolve (permissão, laço de symlink, teto de profundidade) passa aqui. No
+/// histórico, quem recusa é o `history::check_before`, com o erro dele; um erro aqui viraria
+/// "pulado" no `link --all`. No
 /// destino, quem recusa são as checagens seguintes do `link`, com o texto de sempre.
 ///
 /// Não vê hardlink, bind mount, nome que só difere em maiúsculas num sistema de arquivos que as
