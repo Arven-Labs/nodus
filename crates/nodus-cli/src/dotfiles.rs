@@ -81,7 +81,7 @@ const MAX_RESOLVE_DEPTH: usize = 64;
 /// ali, como sob um `~/.config` arquivo comum) ou há `..` depois de pasta ausente. Erro de
 /// resolução (permissão, loop de symlink, teto de profundidade) sobe.
 fn resolve_secret_dir(path: &Path) -> Result<Option<PathBuf>> {
-    resolve_secret_dir_com_teto(path, path, MAX_RESOLVE_DEPTH)
+    resolve_secret_dir_com_teto(path, path, usize::MAX)
 }
 
 /// `original` é o caminho da chamada de fora, que a mensagem do teto mostra; `path` é o passo
