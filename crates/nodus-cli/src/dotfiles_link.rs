@@ -5,6 +5,7 @@
 //! depois da confirmação. A conferência do histórico, antes da pergunta, cria a pasta dele (no
 //! layout padrão, dentro de `~/.local/state`) e um arquivo vazio, mesmo que a resposta seja não.
 
+use crate::CaminhoSeguro;
 use crate::dotfiles::{check_not_history, observe};
 use crate::dotfiles_adopt::{check_parents, ensure_dirs};
 use anyhow::{Context, Result, bail};
@@ -44,8 +45,8 @@ fn render_plan(plan: &LinkPlan, missing_dirs: &[String]) -> String {
         "Ligar dotfile: {} ({} bytes)\n{dirs}  criar symlink: {} -> {}\nO destino não existe e o nodus nunca sobrescreve; a pasta-fonte não é alterada.\nAtenção: ligar um arquivo de shell (.bashrc, .profile) faz o shell executar o conteúdo dele no próximo login. Só ligue de uma pasta-fonte em que você confia; o nodus não olha o conteúdo.\n",
         plan.path,
         plan.size,
-        plan.link.display(),
-        plan.target.display()
+        plan.link.seguro(),
+        plan.target.seguro()
     )
 }
 
@@ -70,13 +71,13 @@ fn missing_home_dirs(home: &Path, path: &str) -> Result<Vec<String>> {
         match fs::symlink_metadata(&current) {
             Ok(meta) if meta.file_type().is_symlink() => bail!(
                 "{} é um symlink; o nodus só liga em pastas comuns do HOME",
-                current.display()
+                current.seguro()
             ),
             Ok(meta) if meta.is_dir() => {}
-            Ok(_) => bail!("{} existe e não é uma pasta", current.display()),
+            Ok(_) => bail!("{} existe e não é uma pasta", current.seguro()),
             Err(erro) if erro.kind() == ErrorKind::NotFound => missing.push(relative.clone()),
             Err(erro) => {
-                return Err(erro).with_context(|| format!("lendo {}", current.display()));
+                return Err(erro).with_context(|| format!("lendo {}", current.seguro()));
             }
         }
     }
@@ -129,10 +130,10 @@ fn execute(
         Ok(()) => {}
         Err(erro) if erro.kind() == ErrorKind::AlreadyExists => bail!(
             "o destino {} apareceu durante a ligação; o nodus nunca sobrescreve",
-            plan.link.display()
+            plan.link.seguro()
         ),
         Err(erro) => {
-            return Err(erro).with_context(|| format!("criando o link {}", plan.link.display()));
+            return Err(erro).with_context(|| format!("criando o link {}", plan.link.seguro()));
         }
     }
 
@@ -200,8 +201,8 @@ pub fn link(
     writeln!(
         output,
         "Ligado: {} -> {}",
-        prepared.plan.link.display(),
-        prepared.plan.target.display()
+        prepared.plan.link.seguro(),
+        prepared.plan.target.seguro()
     )
     .context("escrevendo a saída")?;
     Ok(Outcome::Linked)
@@ -236,8 +237,8 @@ fn render_batch_plan(ready: &[Prepared], skipped: &[(String, String)]) -> String
                 "  {} ({} bytes): {} -> {}\n",
                 item.plan.path,
                 item.plan.size,
-                item.plan.link.display(),
-                item.plan.target.display()
+                item.plan.link.seguro(),
+                item.plan.target.seguro()
             ));
             for dir in &item.missing_dirs {
                 if !dirs.contains(&dir.as_str()) {
@@ -325,8 +326,8 @@ pub fn link_all(
         writeln!(
             output,
             "Ligado: {} -> {}",
-            item.plan.link.display(),
-            item.plan.target.display()
+            item.plan.link.seguro(),
+            item.plan.target.seguro()
         )
         .context("escrevendo a saída")?;
     }
@@ -818,6 +819,30 @@ mod tests {
             fs::symlink_metadata(c.home.join(".bashrc"))
                 .unwrap()
                 .is_symlink()
+        );
+    }
+
+    #[test]
+    fn ligar_com_home_controle_escapa_o_caminho_na_saida() {
+        let tmp = TmpDir::novo();
+        let home = tmp.path().join("home\u{1b}[31m");
+        let dir = tmp.path().join("dot");
+        let state = tmp.path().join("state");
+        fs::create_dir_all(&home).unwrap();
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join(".bashrc"), b"alias x=y\n").unwrap();
+        let c = Cenario {
+            history: state.join("nodus/history.jsonl"),
+            tmp,
+            home,
+            dir,
+        };
+        let (resultado, saida) = roda(&c, ".bashrc", true, "s\n");
+        assert_eq!(resultado.unwrap(), Outcome::Linked);
+        assert!(saida.contains("home?[31m/.bashrc"), "{saida:?}");
+        assert!(
+            !saida.chars().any(|ch| ch.is_control() && ch != '\n'),
+            "{saida:?}"
         );
     }
 }
