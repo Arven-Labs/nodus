@@ -1074,8 +1074,7 @@ fn snapshot_command(name: Option<String>) -> Result<()> {
         Ok(real) => real,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => home.clone(),
         Err(e) => {
-            return Err(e)
-                .with_context(|| format!("resolvendo o HOME {}", dotfiles::sem_controle(&home)));
+            return Err(e).with_context(|| format!("resolvendo o HOME {}", home.display()));
         }
     };
     let dir = dotfiles_source_dir()?;
