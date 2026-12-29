@@ -81,21 +81,17 @@ const MAX_RESOLVE_DEPTH: usize = 64;
 /// ali, como sob um `~/.config` arquivo comum) ou há `..` depois de pasta ausente. Erro de
 /// resolução (permissão, loop de symlink, teto de profundidade) sobe.
 fn resolve_secret_dir(path: &Path) -> Result<Option<PathBuf>> {
-    resolve_secret_dir_com_teto(path, path, MAX_RESOLVE_DEPTH)
+    resolve_secret_dir_com_teto(path, MAX_RESOLVE_DEPTH)
 }
 
 /// `original` é o caminho da chamada de fora, que a mensagem do teto mostra; `path` é o passo
 /// atual da resolução. Só `resolve_secret_dir` e a própria recursão chamam esta função, então
 /// `restante` começa sempre em `MAX_RESOLVE_DEPTH`.
-fn resolve_secret_dir_com_teto(
-    original: &Path,
-    path: &Path,
-    restante: usize,
-) -> Result<Option<PathBuf>> {
+fn resolve_secret_dir_com_teto(path: &Path, restante: usize) -> Result<Option<PathBuf>> {
     if restante == 0 {
         bail!(
             "resolvendo {}: limite de {MAX_RESOLVE_DEPTH} níveis (cadeia de symlinks ou caminho profundo demais)",
-            original.display()
+            path.display()
         );
     }
     match std::fs::canonicalize(path) {
@@ -113,7 +109,7 @@ fn resolve_secret_dir_com_teto(
     let Some(parent) = path.parent() else {
         return Ok(None);
     };
-    let Some(parent_real) = resolve_secret_dir_com_teto(original, parent, restante - 1)? else {
+    let Some(parent_real) = resolve_secret_dir_com_teto(parent, restante - 1)? else {
         return Ok(None);
     };
     match std::fs::symlink_metadata(&parent_real) {
@@ -134,7 +130,7 @@ fn resolve_secret_dir_com_teto(
             } else {
                 parent_real.join(target)
             };
-            resolve_secret_dir_com_teto(original, &target, restante - 1)
+            resolve_secret_dir_com_teto(&target, restante - 1)
         }
         Ok(_) => Ok(Some(candidate)),
         Err(e)
