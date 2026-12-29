@@ -83,7 +83,7 @@ pub fn read(path: &Path) -> Result<Config> {
     }
     let text =
         String::from_utf8(bytes).with_context(|| format!("{} não é UTF-8", path.seguro()))?;
-    parse(&text).with_context(|| format!("lendo {}", path.seguro()))
+    parse(&text).with_context(|| format!("lendo {}", path.display()))
 }
 
 /// A mensagem do `toml` copia a linha do arquivo, e um `ESC` ali chegaria ao terminal de quem lê o
