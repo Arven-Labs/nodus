@@ -255,8 +255,7 @@ pub fn report(home: &Path, homes: &[&Path], list: &[String]) -> Result<Vec<Entry
 /// cálculo antigo.
 fn link_dir_real(home: &Path, path: &str) -> PathBuf {
     let full = home.join(path);
-    let parent = full.parent().unwrap_or(home);
-    std::fs::canonicalize(parent).unwrap_or_else(|_| parent.to_path_buf())
+    full.parent().unwrap_or(home).to_path_buf()
 }
 
 #[cfg(test)]
