@@ -232,11 +232,11 @@ fn dir_set_escapa_controle_no_argumento() {
         .iter()
         .filter_map(|(caminho, contexto, escapado)| {
             let r = rodar(&c, &[caminho.to_str().unwrap()]);
-            (!r.sucesso
-                && r.stderr.contains(contexto)
-                && r.stderr.contains(escapado)
-                && !r.stderr.chars().any(|ch| ch.is_control() && ch != '\n')
-                && config_texto(&c).is_none())
+            (r.sucesso
+                || !r.stderr.contains(contexto)
+                || !r.stderr.contains(escapado)
+                || r.stderr.chars().any(|ch| ch.is_control() && ch != '\n')
+                || config_texto(&c).is_some())
             .then(|| format!("{contexto}: sucesso={} stderr={:?}", r.sucesso, r.stderr))
         })
         .collect();
