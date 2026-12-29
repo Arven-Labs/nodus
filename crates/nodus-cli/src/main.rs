@@ -109,7 +109,6 @@ fn argv0_sem_controle(nome: &std::ffi::OsStr) -> std::ffi::OsString {
 fn escapar_contexto_do_erro(erro: &mut clap::Error) -> bool {
     let mut mudou = false;
     for kind in [
-        ContextKind::InvalidArg,
         ContextKind::InvalidValue,
         ContextKind::InvalidSubcommand,
         ContextKind::PriorArg,
