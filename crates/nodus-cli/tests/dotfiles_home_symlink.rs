@@ -210,6 +210,86 @@ fn relatorio_nao_marca_fora_do_home_o_link_com_dois_pontos_que_volta_pelo_symlin
     assert_eq!(e["outside_home"], false, "{e}");
 }
 
+/// P-29 a3, alvo absoluto: com `HOME` cru `<raiz>/home -> <raiz>/dados/u`, o alvo
+/// `<raiz>/home/../home/x` passa pelo symlink do HOME antes do `..` e cai em
+/// `<raiz>/dados/home/x`, fora do HOME real. A comparação léxica dizia "dentro".
+#[test]
+fn relatorio_marca_fora_do_home_o_alvo_absoluto_com_dois_pontos_depois_do_home_cru() {
+    let c = cenario("relatorio-absoluto-dois-pontos");
+    let alvo = c.home.join("../home/x");
+    let resolvido = c.raiz.join("dados/home/x");
+    std::fs::create_dir_all(resolvido.parent().unwrap()).unwrap();
+    std::fs::write(&resolvido, "# teste\n").unwrap();
+    symlink(&alvo, c.real.join(".bashrc")).unwrap();
+    assert_eq!(
+        std::fs::canonicalize(c.real.join(".bashrc")).unwrap(),
+        resolvido,
+        "premissa: o kernel segue o symlink do HOME antes do `..` e sai do HOME real"
+    );
+    assert!(
+        !resolvido.starts_with(&c.real),
+        "premissa: o alvo resolvido está fora do HOME real"
+    );
+    let e = entrada(&rodar(&c, &c.home, &["dotfiles", "--json"]), ".bashrc");
+    assert_eq!(e["kind"], "symlink", "{e}");
+    assert_eq!(e["target"], alvo.to_str().unwrap(), "{e}");
+    assert_eq!(e["outside_home"], true, "{e}");
+}
+
+/// P-29 a3, pasta do link com symlink intermediário: `~/.config -> <raiz>/stow/config` e o link
+/// `~/.config/git/config -> ../x`. O kernel resolve o relativo a partir da pasta FÍSICA do link
+/// (`<raiz>/stow/config/git`) e cai em `<raiz>/stow/config/x`, fora do HOME; pela pasta lógica
+/// (`<HOME>/.config/git`) cairia dentro.
+#[test]
+fn relatorio_marca_fora_do_home_o_link_cujo_pai_tem_symlink_intermediario() {
+    let c = cenario("relatorio-pai-symlink");
+    let stow = c.raiz.join("stow/config");
+    std::fs::create_dir_all(stow.join("git")).unwrap();
+    std::fs::write(stow.join("x"), "# teste\n").unwrap();
+    symlink(&stow, c.real.join(".config")).unwrap();
+    symlink("../x", stow.join("git/config")).unwrap();
+    let resolvido = std::fs::canonicalize(c.real.join(".config/git/config")).unwrap();
+    assert_eq!(
+        resolvido,
+        stow.join("x"),
+        "premissa: o kernel resolve pela pasta física e sai do HOME real"
+    );
+    let e = entrada(
+        &rodar(&c, &c.home, &["dotfiles", "--json"]),
+        ".config/git/config",
+    );
+    assert_eq!(e["kind"], "symlink", "{e}");
+    assert_eq!(e["target"], "../x", "{e}");
+    assert_eq!(e["outside_home"], true, "{e}");
+}
+
+/// P-29 a3, o outro sentido do pai symlinkado: `~/.config -> ~/dotfiles/config` (dentro do HOME) e
+/// o link `~/.config/git/config -> ../../../x`. Pela pasta FÍSICA (`~/dotfiles/config/git`) o alvo
+/// sobe três níveis e cai em `~/x`, dentro; pela lógica (`~/.config/git`) subiria para o pai do
+/// HOME, fora. Prova que o relatório resolve pela pasta física nos dois sentidos.
+#[test]
+fn relatorio_nao_marca_fora_do_home_o_link_com_pai_symlinkado_para_dentro() {
+    let c = cenario("relatorio-pai-symlink-dentro");
+    let dentro = c.real.join("dotfiles/config");
+    std::fs::create_dir_all(dentro.join("git")).unwrap();
+    std::fs::write(c.real.join("x"), "# teste\n").unwrap();
+    symlink(&dentro, c.real.join(".config")).unwrap();
+    symlink("../../../x", dentro.join("git/config")).unwrap();
+    let resolvido = std::fs::canonicalize(c.real.join(".config/git/config")).unwrap();
+    assert_eq!(
+        resolvido,
+        c.real.join("x"),
+        "premissa: o kernel resolve pela pasta física e cai dentro do HOME real"
+    );
+    let e = entrada(
+        &rodar(&c, &c.home, &["dotfiles", "--json"]),
+        ".config/git/config",
+    );
+    assert_eq!(e["kind"], "symlink", "{e}");
+    assert_eq!(e["target"], "../../../x", "{e}");
+    assert_eq!(e["outside_home"], false, "{e}");
+}
+
 /// Caracterização: o relatório é só leitura e segue rodando com um HOME que não existe (tudo
 /// "ausente"), como antes de o `canonical_home` existir.
 #[test]

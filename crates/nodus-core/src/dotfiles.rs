@@ -110,22 +110,25 @@ pub struct Entry {
 }
 
 /// Transforma a observação em entrada. Para symlink, marca se o alvo sai do `$HOME`, só por texto
-/// (nada é seguido nem lido). `homes` são as formas do mesmo HOME (o texto cru da variável e o
-/// caminho real, quando o HOME é um symlink): o alvo só sai do HOME se sair de todas, porque um
-/// link feito à mão guarda o texto cru e um link do nodus guarda o caminho real (P-29 a3).
+/// (nada é lido). `real` é o caminho real do HOME e `homes` são as formas conhecidas dele (o texto
+/// cru da variável e o real, quando o HOME é um symlink): o alvo é comparado com `real`, e cada
+/// forma conhecida vira `real` durante a normalização, porque o kernel segue o symlink do HOME
+/// antes de cada `..` (P-29 a3). `link_dir` é a pasta FÍSICA do link (o CLI resolve symlinks do
+/// caminho, como `~/.config` do stow): um alvo relativo parte dela, como no kernel.
 ///
-/// O alvo é resolvido a partir da pasta do link no HOME real (`real`), porque o kernel resolve um
-/// alvo relativo a partir da pasta física do link, e o resultado é comparado com todas as formas.
-/// Resolver pelo texto cru daria outro resultado quando o `..` sobe (`/x/home -> /x/dados/u`,
-/// alvo `../home/x`); resolver só pelo real erraria quando o caminho volta pelo symlink do HOME
-/// (`/home/u -> /data/u`, alvo `../../home/u/x`, que o kernel segue de volta para dentro).
-///
-/// Limite: a comparação é léxica e não segue nenhum symlink do caminho. Alvo ABSOLUTO com `..`
-/// depois do HOME cru (`/data/home/../home/x` com `/data/home -> /data/dados/u`: o kernel segue o
-/// symlink do HOME antes do `..` e cai em `/data/dados/home/x`, fora; o texto diz dentro);
-/// pasta intermediária por symlink (`~/.config` do stow) muda a pasta física do link. O efeito é só a
-/// nota "(fora do HOME)" errada. `homes` precisa ter ao menos uma forma.
-pub fn classify(real: &Path, homes: &[&Path], path: &str, observed: Observed) -> Entry {
+/// Limite: a comparação é léxica depois de `real` e das formas conhecidas do HOME (`homes`); uma
+/// terceira forma numa cadeia de symlinks (além do texto cru e do real) e symlinks arbitrários no
+/// caminho, inclusive num alvo absoluto, não são seguidos. `.` e `..` no texto cru do HOME são
+/// normalizados lexicalmente; um `..` que atravesse symlink intermediário nesse texto cai no mesmo
+/// limite. O efeito é só a nota "(fora do HOME)" errada. `homes` precisa ter ao menos uma forma;
+/// `link_dir` precisa vir já física do CLI.
+pub fn classify(
+    real: &Path,
+    homes: &[&Path],
+    link_dir: &Path,
+    path: &str,
+    observed: Observed,
+) -> Entry {
     debug_assert!(!homes.is_empty(), "classify sem nenhuma forma do HOME");
     let kind = match observed {
         Observed::Missing => Kind::Missing,
@@ -133,9 +136,7 @@ pub fn classify(real: &Path, homes: &[&Path], path: &str, observed: Observed) ->
         Observed::Dir => Kind::Dir,
         Observed::Other => Kind::Other,
         Observed::Symlink { target } => {
-            let outside_home = homes
-                .iter()
-                .all(|home| leaves_home(real, home, path, &target));
+            let outside_home = leaves_home(real, homes, link_dir, &target);
             Kind::Symlink {
                 target,
                 outside_home,
@@ -491,16 +492,41 @@ pub fn plan_undo_adopt(
     })
 }
 
-/// O alvo, resolvido a partir da pasta do link em `base` (o HOME real), cai fora de `home`?
-/// Normalização léxica: `..` sobe um nível, `.` some. Compara componente a componente (`/home/u2`
-/// não está em `/home/u`). Alvo absoluto ignora `base`.
-fn leaves_home(base: &Path, home: &Path, link: &str, target: &str) -> bool {
-    let link_dir = base.join(link).parent().map(Path::to_path_buf);
-    let resolved = link_dir.unwrap_or_else(|| base.to_path_buf()).join(target);
-    !normalize(&resolved).starts_with(&normalize(home))
+/// O alvo, resolvido a partir da pasta física do link (`link_dir`) quando relativo, cai fora do
+/// HOME real (`real`)? Normalização componente a componente (`/home/u2` não está em `/home/u`):
+/// `..` sobe um nível, `.` some, e cada forma conhecida do HOME (`homes`) vira `real` antes de o
+/// próximo componente ser resolvido, como o kernel faz com o symlink do HOME. Alvo absoluto ignora
+/// `link_dir`.
+fn leaves_home(real: &Path, homes: &[&Path], link_dir: &Path, target: &str) -> bool {
+    let real_parts = path_parts(real);
+    let aliases: Vec<Vec<OsString>> = homes
+        .iter()
+        .map(|home| path_parts(home))
+        .filter(|parts| parts.as_slice() != real_parts.as_slice())
+        .collect();
+    let target = Path::new(target);
+    let full = if target.is_absolute() {
+        target.to_path_buf()
+    } else {
+        link_dir.join(target)
+    };
+    let mut stack: Vec<OsString> = Vec::new();
+    for component in full.components() {
+        match component {
+            Component::Normal(name) => {
+                stack.push(name.to_os_string());
+                resolve_alias(&mut stack, &aliases, &real_parts);
+            }
+            Component::ParentDir => {
+                stack.pop();
+            }
+            Component::RootDir | Component::CurDir | Component::Prefix(_) => {}
+        }
+    }
+    !stack.starts_with(&real_parts)
 }
 
-fn normalize(path: &Path) -> Vec<OsString> {
+fn path_parts(path: &Path) -> Vec<OsString> {
     let mut stack: Vec<OsString> = Vec::new();
     for component in path.components() {
         match component {
@@ -512,6 +538,15 @@ fn normalize(path: &Path) -> Vec<OsString> {
         }
     }
     stack
+}
+
+fn resolve_alias(stack: &mut Vec<OsString>, aliases: &[Vec<OsString>], real_parts: &[OsString]) {
+    if aliases
+        .iter()
+        .any(|alias| alias.as_slice() == stack.as_slice())
+    {
+        *stack = real_parts.to_vec();
+    }
 }
 
 #[cfg(test)]
@@ -757,7 +792,10 @@ mod tests {
     const HOME: &str = "/home/u";
 
     fn classify_at(path: &str, observed: Observed) -> Entry {
-        classify(Path::new(HOME), &[Path::new(HOME)], path, observed)
+        let home = Path::new(HOME);
+        let full = home.join(path);
+        let link_dir = full.parent().unwrap_or(home);
+        classify(home, &[home], link_dir, path, observed)
     }
 
     /// P-29 a3: com o HOME por symlink (`/home/u -> /data/u`) o alvo só sai do HOME se sair do texto
@@ -783,7 +821,16 @@ mod tests {
                 let observed = Observed::Symlink {
                     target: (*alvo).to_string(),
                 };
-                match classify(Path::new("/data/u"), homes, ".config/git/config", observed).kind {
+                let link_dir = Path::new("/data/u/.config/git");
+                match classify(
+                    Path::new("/data/u"),
+                    homes,
+                    link_dir,
+                    ".config/git/config",
+                    observed,
+                )
+                .kind
+                {
                     Kind::Symlink { outside_home, .. } if outside_home == *fora => None,
                     outro => Some(format!(
                         "{homes:?} {alvo}: esperava fora={fora}, deu {outro:?}"
@@ -841,7 +888,7 @@ mod tests {
                 let observed = Observed::Symlink {
                     target: (*alvo).to_string(),
                 };
-                match classify(real, &homes, ".bashrc", observed).kind {
+                match classify(real, &homes, real, ".bashrc", observed).kind {
                     Kind::Symlink { outside_home, .. } if outside_home == *fora => None,
                     outro => Some(format!(
                         "{homes:?} {alvo}: esperava fora={fora}, deu {outro:?}"
@@ -850,6 +897,45 @@ mod tests {
             })
             .collect();
         assert!(errados.is_empty(), "{errados:#?}");
+    }
+
+    /// P-29 a3, alvo absoluto: o kernel segue o symlink do HOME cru antes do `..`
+    /// (`/data/home/../home/x` com `/data/home -> /data/dados/u` cai em `/data/dados/home/x`,
+    /// fora); a normalização léxica dizia "dentro".
+    #[test]
+    fn alvo_absoluto_com_dois_pontos_depois_do_home_cru_sai_do_home() {
+        let observed = Observed::Symlink {
+            target: "/data/home/../home/x".into(),
+        };
+        let real = Path::new("/data/dados/u");
+        let homes = [real, Path::new("/data/home")];
+        match classify(real, &homes, real, ".bashrc", observed).kind {
+            Kind::Symlink { outside_home, .. } => {
+                assert!(outside_home, "o kernel cai fora do HOME real");
+            }
+            outro => panic!("esperava symlink, veio {outro:?}"),
+        }
+    }
+
+    /// HOME cru com `..` num componente comum (`/data/x/..`): `path_parts` normaliza o `..` do
+    /// texto lexicalmente antes de casar o alias, e o alvo absoluto pelo alias cai dentro do real.
+    /// (Se `x` fosse symlink, seria o limite de symlink intermediário no texto cru.)
+    #[test]
+    fn home_cru_com_dois_pontos_e_normalizado_para_o_alias() {
+        let real = Path::new("/data/target");
+        let cru = Path::new("/data/x/../link");
+        let observed = Observed::Symlink {
+            target: "/data/link/y".into(),
+        };
+        match classify(real, &[real, cru], real, ".bashrc", observed).kind {
+            Kind::Symlink { outside_home, .. } => {
+                assert!(
+                    !outside_home,
+                    "o alias normalizado leva o alvo para dentro do real"
+                );
+            }
+            outro => panic!("esperava symlink, veio {outro:?}"),
+        }
     }
 
     #[test]
