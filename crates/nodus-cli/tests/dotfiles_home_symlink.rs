@@ -468,6 +468,12 @@ fn dir_set_recusa_pasta_dentro_do_destino_de_uma_pasta_de_segredo_que_e_symlink(
         "esperava {frase:?} em {}",
         r.stderr
     );
+    let logico = format!("dentro do destino de {}", c.real.join(".ssh").display());
+    assert!(
+        !r.stderr.contains(&logico),
+        "o caminho lógico não devia aparecer: {}",
+        r.stderr
+    );
 }
 
 /// P-29 a4. `adopt` e `link` com o `dotfiles_dir` do config (escrito à mão) no destino de `~/.ssh`.
@@ -640,6 +646,12 @@ fn dir_set_recusa_pasta_dentro_do_destino_de_dot_claude_que_e_symlink() {
         "esperava {frase:?} em {}",
         r.stderr
     );
+    let logico = format!("dentro do destino de {}", c.real.join(".claude").display());
+    assert!(
+        !r.stderr.contains(&logico),
+        "o caminho lógico não devia aparecer: {}",
+        r.stderr
+    );
 }
 
 /// Revisão do #632 (I4). Um erro ao resolver o `dir` do histórico que não é "não existe" (aqui, um
@@ -719,9 +731,11 @@ fn cenario_com_segredo_dentro_da_fonte(nome: &str, segredo: &str) -> (Cenario, P
 fn recusou_por_conter(r: &Saida, c: &Cenario, segredo: &str) -> bool {
     let destino = std::fs::canonicalize(c.real.join(segredo)).unwrap();
     let frase = format!("contém o destino de {}", destino.display());
+    let logico = format!("contém o destino de {}", c.real.join(segredo).display());
     // A frase da recusa "dentro" seria falsa aqui: a pasta contém o segredo, não está dentro dele.
     !r.sucesso
         && r.stderr.contains(&frase)
+        && !r.stderr.contains(&logico)
         && r.stderr.contains("Aponte `dotfiles_dir`")
         && !r.stderr.contains("está dentro de")
 }
@@ -797,41 +811,45 @@ fn cenario_com_gh_pendurado(nome: &str, config_pendente: bool) -> (Cenario, Path
 /// dentro da pasta-fonte. O `dir set` recusa e não grava o config; o mesmo vale com alvo relativo.
 #[test]
 fn dir_set_recusa_pasta_que_contem_o_destino_pendurado_de_uma_pasta_de_segredo() {
+    let (c_abs, f_abs) = cenario_com_ssh_pendurado("a4-dangling-ssh-abs", false);
+    let (c_rel, f_rel) = cenario_com_ssh_pendurado("a4-dangling-ssh-rel", true);
+    let (c_pend, f_pend) = cenario_com_gh_pendurado("a4-dangling-config-pendente", true);
+    let (c_gh, f_gh) = cenario_com_gh_pendurado("a4-dangling-gh-ausente", false);
     let casos = vec![
-        (
-            "ssh-absoluto",
-            cenario_com_ssh_pendurado("a4-dangling-ssh-abs", false),
-        ),
-        (
-            "ssh-relativo",
-            cenario_com_ssh_pendurado("a4-dangling-ssh-rel", true),
-        ),
+        ("ssh-absoluto", c_abs, f_abs.clone(), f_abs.join("ssh")),
+        ("ssh-relativo", c_rel, f_rel.clone(), f_rel.join("ssh")),
         (
             "config-pendente",
-            cenario_com_gh_pendurado("a4-dangling-config-pendente", true),
+            c_pend,
+            f_pend.clone(),
+            f_pend.join("config/gh"),
         ),
         (
             "config-existente-gh-ausente",
-            cenario_com_gh_pendurado("a4-dangling-gh-ausente", false),
+            c_gh,
+            f_gh.clone(),
+            f_gh.join("config/gh"),
         ),
     ];
     let errados: Vec<String> = casos
         .into_iter()
-        .filter_map(|(rotulo, (c, fonte))| {
+        .filter_map(|(rotulo, c, fonte, destino)| {
             let r = rodar(
                 &c,
                 &c.home,
                 &["dotfiles", "dir", "set", fonte.to_str().unwrap()],
             );
             // A recusa nomeia o destino resolvido do segredo, não o caminho lógico do link (S3).
-            let destino = if rotulo.starts_with("ssh") {
-                fonte.join("ssh")
+            let segredo = if rotulo.starts_with("ssh") {
+                ".ssh"
             } else {
-                fonte.join("config/gh")
+                ".config/gh"
             };
             let frase = format!("contém o destino de {}", destino.display());
+            let logico = format!("contém o destino de {}", c.real.join(segredo).display());
             let recusou = !r.sucesso
                 && r.stderr.contains(&frase)
+                && !r.stderr.contains(&logico)
                 && r.stderr.contains("Aponte `dotfiles_dir`")
                 && !config_foi_escrito(&c);
             (!recusou).then(|| {
@@ -866,8 +884,10 @@ fn adopt_link_e_link_all_recusam_fonte_que_contem_destino_pendurado() {
             };
             let r = rodar(&c, &c.home, &args);
             let frase = format!("contém o destino de {}", fonte.join("ssh").display());
+            let logico = format!("contém o destino de {}", c.real.join(".ssh").display());
             let recusou = !r.sucesso
                 && r.stderr.contains(&frase)
+                && !r.stderr.contains(&logico)
                 && r.stderr.contains("Aponte `dotfiles_dir`");
             (!recusou).then(|| format!("{comando}: sucesso={} stderr={}", r.sucesso, r.stderr))
         })
@@ -899,8 +919,12 @@ fn dir_set_recusa_pasta_que_contem_destino_pendurado_por_cadeia_de_symlinks() {
         &["dotfiles", "dir", "set", fonte.to_str().unwrap()],
     );
     let frase = format!("contém o destino de {}", fonte.join("ssh").display());
+    let logico = format!("contém o destino de {}", c.real.join(".ssh").display());
     assert!(
-        !r.sucesso && r.stderr.contains(&frase) && r.stderr.contains("Aponte `dotfiles_dir`"),
+        !r.sucesso
+            && r.stderr.contains(&frase)
+            && !r.stderr.contains(&logico)
+            && r.stderr.contains("Aponte `dotfiles_dir`"),
         "sucesso={} stderr={}",
         r.sucesso,
         r.stderr
@@ -937,7 +961,7 @@ fn dir_set_aceita_config_symlink_para_arquivo_comum_na_fonte() {
 }
 
 /// P-29 S4. Um alvo pendurado fundo demais (`70` componentes ausentes) estoura o teto explícito
-/// da resolução (64 níveis) e falha fechado, dizendo o limite em vez de seguir a recursão.
+/// da resolução (64 níveis) e falha fechado, dizendo a pasta de segredo que bateu e o limite.
 #[test]
 fn dir_set_falha_fechado_quando_a_resolucao_passa_do_teto_de_profundidade() {
     let c = cenario("s4-teto");
@@ -962,9 +986,10 @@ fn dir_set_falha_fechado_quando_a_resolucao_passa_do_teto_de_profundidade() {
         &c.home,
         &["dotfiles", "dir", "set", outra.to_str().unwrap()],
     );
+    let origem = format!("resolvendo {}", c.real.join(".ssh").display());
     let frase = "limite de 64 níveis (cadeia de symlinks ou caminho profundo demais)";
     assert!(
-        !r.sucesso && r.stderr.contains("resolvendo") && r.stderr.contains(frase),
+        !r.sucesso && r.stderr.contains(&origem) && r.stderr.contains(frase),
         "sucesso={} stderr={}",
         r.sucesso,
         r.stderr
@@ -973,6 +998,91 @@ fn dir_set_falha_fechado_quando_a_resolucao_passa_do_teto_de_profundidade() {
         !config_foi_escrito(&c),
         "o config não devia ter sido gravado"
     );
+}
+
+/// P-29 S4, limite exato. A chamada inicial, a descida até o pai e o salto do symlink em `~/.ssh`
+/// consomem 3 níveis dos 64; um alvo pendurado com 62 componentes cabe (64º nível é o pai
+/// existente) e com 63 estoura no 65º, falhando fechado com o caminho da pasta de segredo.
+#[test]
+fn dir_set_respeita_o_teto_exato_de_profundidade() {
+    let errados: Vec<String> = [(62usize, true), (63, false)]
+        .into_iter()
+        .filter_map(|(componentes, aceita)| {
+            let c = cenario(&format!("s4-limite-{componentes}"));
+            let fonte = c.raiz.join("dotfiles");
+            std::fs::create_dir_all(&fonte).unwrap();
+            let mut alvo = c.real.clone();
+            for _ in 0..componentes {
+                alvo.push("a");
+            }
+            symlink(&alvo, c.real.join(".ssh")).unwrap();
+            assert_eq!(
+                std::fs::canonicalize(c.home.join(".ssh"))
+                    .unwrap_err()
+                    .kind(),
+                std::io::ErrorKind::NotFound,
+                "premissa: ~/.ssh pendurado não resolve"
+            );
+            let r = rodar(
+                &c,
+                &c.home,
+                &["dotfiles", "dir", "set", fonte.to_str().unwrap()],
+            );
+            let certo = if aceita {
+                r.sucesso && config_foi_escrito(&c)
+            } else {
+                let origem = format!("resolvendo {}", c.real.join(".ssh").display());
+                let frase =
+                    "limite de 64 níveis (cadeia de symlinks ou caminho profundo demais)";
+                !r.sucesso
+                    && r.stderr.contains(&origem)
+                    && r.stderr.contains(frase)
+                    && !config_foi_escrito(&c)
+            };
+            (!certo).then(|| {
+                format!(
+                    "{componentes} componentes (esperava aceita={aceita}): sucesso={} config={} stderr={}",
+                    r.sucesso,
+                    config_foi_escrito(&c),
+                    r.stderr
+                )
+            })
+        })
+        .collect();
+    assert!(errados.is_empty(), "{errados:#?}");
+}
+
+/// P-29 S3, exceção da checagem léxica. Com a pasta-fonte sendo um ancestral do HOME e `~/.ssh`
+/// um symlink para fora, quem contém é o link lógico `~/.ssh` (não o destino): a frase de "contém"
+/// mostra o caminho lógico, que é o que a pasta-fonte de fato contém.
+#[test]
+fn dir_set_recusa_ancestral_do_home_com_pasta_de_segredo_symlink_nomeando_o_link() {
+    let c = cenario("s3-ancestral-symlink");
+    let cofre = c.raiz.join("cofre/ssh");
+    std::fs::create_dir_all(&cofre).unwrap();
+    symlink(&cofre, c.real.join(".ssh")).unwrap();
+    assert_eq!(
+        std::fs::canonicalize(c.home.join(".ssh")).unwrap(),
+        cofre,
+        "premissa: ~/.ssh resolve para o cofre, fora do HOME"
+    );
+    let ancestral = c.real.parent().unwrap().to_path_buf();
+    let r = rodar(
+        &c,
+        &c.home,
+        &["dotfiles", "dir", "set", ancestral.to_str().unwrap()],
+    );
+    let frase = format!("contém {}", c.real.join(".ssh").display());
+    assert!(
+        !r.sucesso
+            && r.stderr.contains(&frase)
+            && !r.stderr.contains("contém o destino de")
+            && r.stderr.contains("Aponte `dotfiles_dir`"),
+        "sucesso={} stderr={}",
+        r.sucesso,
+        r.stderr
+    );
+    assert!(!config_foi_escrito(&c));
 }
 
 /// P-29 S5. `~/.config` é um symlink RELATIVO para uma pasta pendurada dentro da pasta-fonte:
@@ -997,8 +1107,15 @@ fn dir_set_recusa_config_symlink_relativo_para_destino_pendurado_na_fonte() {
         &["dotfiles", "dir", "set", fonte.to_str().unwrap()],
     );
     let frase = format!("contém o destino de {}", fonte.join("config/gh").display());
+    let logico = format!(
+        "contém o destino de {}",
+        c.real.join(".config/gh").display()
+    );
     assert!(
-        !r.sucesso && r.stderr.contains(&frase) && r.stderr.contains("Aponte `dotfiles_dir`"),
+        !r.sucesso
+            && r.stderr.contains(&frase)
+            && !r.stderr.contains(&logico)
+            && r.stderr.contains("Aponte `dotfiles_dir`"),
         "sucesso={} stderr={}",
         r.sucesso,
         r.stderr
@@ -1030,8 +1147,12 @@ fn dir_set_recusa_cadeia_com_symlink_relativo_no_meio() {
         &["dotfiles", "dir", "set", fonte.to_str().unwrap()],
     );
     let frase = format!("contém o destino de {}", fonte.join("ssh").display());
+    let logico = format!("contém o destino de {}", c.real.join(".ssh").display());
     assert!(
-        !r.sucesso && r.stderr.contains(&frase) && r.stderr.contains("Aponte `dotfiles_dir`"),
+        !r.sucesso
+            && r.stderr.contains(&frase)
+            && !r.stderr.contains(&logico)
+            && r.stderr.contains("Aponte `dotfiles_dir`"),
         "sucesso={} stderr={}",
         r.sucesso,
         r.stderr
