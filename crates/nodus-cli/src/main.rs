@@ -130,9 +130,6 @@ fn escapar_contexto_do_erro(erro: &mut clap::Error) -> bool {
             mudou = true;
         }
     }
-    if mudou {
-        let _ = erro.remove(ContextKind::Suggested);
-    }
     mudou
 }
 
