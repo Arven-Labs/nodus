@@ -30,6 +30,15 @@ mod undo_flatpak;
 mod updates_apply;
 mod workspace;
 
+/// Troca caractere de controle por `?` antes de pôr texto no terminal (P-29). Vale para caminhos e
+/// para nomes vindos do argv ou de arquivo, que não podem injetar sequência de terminal.
+pub(crate) fn sem_controle(texto: &str) -> String {
+    texto
+        .chars()
+        .map(|c| if c.is_control() { '?' } else { c })
+        .collect()
+}
+
 /// Extensão para pôr um caminho em texto de terminal (`display()` substituído por `seguro()`):
 /// caracteres de controle viram `?` (P-29). Caminhos vindos de `HOME`/`XDG_*`, do config e do
 /// histórico no fluxo de dotfiles/config/histórico não podem injetar sequência de terminal.
@@ -511,9 +520,13 @@ fn preset_ignored() -> Result<()> {
 
 /// Mensagem do sucesso do `preset unignore`. Os nomes vêm do argv: troca controle por `?` (P-29).
 fn unignore_message(names: &[String]) -> String {
+    let shown: Vec<String> = names
+        .iter()
+        .map(|name| sem_controle(name.as_str()))
+        .collect();
     format!(
         "Voltam a aparecer no adopt e no suggest: {}\n",
-        names.join(", ")
+        shown.join(", ")
     )
 }
 

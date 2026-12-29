@@ -16,10 +16,7 @@ use std::path::{Path, PathBuf};
 /// argumento do `dir set` e caminhos derivados de `HOME`/`XDG_*` no fluxo de dotfiles, config e
 /// histórico. Implementa `crate::CaminhoSeguro::seguro`; não altera o `Path` usado nas comparações.
 pub(crate) fn sem_controle(path: &Path) -> String {
-    path.to_string_lossy()
-        .chars()
-        .map(|c| if c.is_control() { '?' } else { c })
-        .collect()
+    crate::sem_controle(&path.to_string_lossy())
 }
 
 /// O `$HOME`, que precisa ser absoluto: é a raiz de todos os caminhos da lista.
