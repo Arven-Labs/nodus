@@ -740,6 +740,99 @@ fn recusou_por_conter(r: &Saida, c: &Cenario, segredo: &str) -> bool {
         && !r.stderr.contains("está dentro de")
 }
 
+/// P-29 a4 (variantes da denylist). Um arquivo na pasta-fonte `<raiz>/dotfiles` (fora do HOME) e
+/// `~/<variante>` é um symlink que aponta para ele. A variante está no primeiro nível do HOME e
+/// casa com `.claude*` ou `*_history`.
+fn cenario_com_variante_na_fonte(nome: &str, variante: &str) -> (Cenario, PathBuf) {
+    let c = cenario(nome);
+    let fonte = c.raiz.join("dotfiles");
+    let destino = fonte.join("segredo-versionado");
+    std::fs::create_dir_all(&fonte).unwrap();
+    std::fs::write(&destino, "token\n").unwrap();
+    std::fs::write(fonte.join(".bashrc"), "# teste\n").unwrap();
+    let ponto = c.real.join(variante);
+    symlink(&destino, &ponto).unwrap();
+    assert_eq!(
+        std::fs::canonicalize(&ponto).unwrap(),
+        destino,
+        "premissa: a variante resolve para dentro da pasta-fonte"
+    );
+    assert!(
+        destino.starts_with(&fonte) && !fonte.starts_with(&c.real),
+        "premissa: o destino está dentro da pasta-fonte, e ela fora do HOME"
+    );
+    (c, fonte)
+}
+
+/// P-29 a4 (variantes). `.claude*` e `*_history` no primeiro nível do HOME também resolvem o
+/// symlink: `dir set` recusa a pasta-fonte que contém o destino e não grava o config.
+#[test]
+fn dir_set_recusa_pasta_que_contem_o_destino_de_variantes_da_denylist() {
+    let errados: Vec<String> = [".claude.json", ".bash_history"]
+        .iter()
+        .filter_map(|variante| {
+            let nome = format!("a4-variante-dir-set-{}", variante.trim_start_matches('.'));
+            let (c, fonte) = cenario_com_variante_na_fonte(&nome, variante);
+            let r = rodar(
+                &c,
+                &c.home,
+                &["dotfiles", "dir", "set", fonte.to_str().unwrap()],
+            );
+            (!recusou_por_conter(&r, &c, variante) || config_foi_escrito(&c))
+                .then(|| format!("{variante}: sucesso={} stderr={}", r.sucesso, r.stderr))
+        })
+        .collect();
+    assert!(errados.is_empty(), "{errados:#?}");
+}
+
+/// P-29 a4 (variantes). `adopt`, `link` e `link --all` com o `dotfiles_dir` do config contendo o
+/// destino também recusam.
+#[test]
+fn adopt_link_e_link_all_recusam_pasta_fonte_com_variante_de_segredo() {
+    let errados: Vec<String> = [
+        ("adopt", vec![".bashrc"], ".claude.json"),
+        ("link", vec![".bashrc"], ".bash_history"),
+        ("link", vec!["--all"], ".claude.json"),
+    ]
+    .iter()
+    .filter_map(|(comando, resto, variante)| {
+        let nome = format!("a4-variante-{comando}-{}", variante.trim_start_matches('.'));
+        let (c, fonte) = cenario_com_variante_na_fonte(&nome, variante);
+        if *comando == "adopt" {
+            std::fs::write(c.real.join(".bashrc"), "# no HOME\n").unwrap();
+        }
+        config_com_dir(&c, &fonte);
+        let mut args = vec!["dotfiles", comando];
+        args.extend(resto.iter().copied());
+        let r = rodar(&c, &c.home, &args);
+        (!recusou_por_conter(&r, &c, variante)).then(|| {
+            format!(
+                "{comando} {resto:?} {variante}: sucesso={} stderr={}",
+                r.sucesso, r.stderr
+            )
+        })
+    })
+    .collect();
+    assert!(errados.is_empty(), "{errados:#?}");
+}
+
+/// Controle: variantes comuns (arquivo regular, sem symlink) no HOME não recusam uma pasta-fonte
+/// fora dele.
+#[test]
+fn variantes_comuns_no_home_nao_recusam_pasta_fonte_fora() {
+    let c = cenario("a4-variante-controle");
+    let fonte = c.raiz.join("dotfiles");
+    std::fs::create_dir_all(&fonte).unwrap();
+    std::fs::write(c.real.join(".claude.json"), "{}\n").unwrap();
+    std::fs::write(c.real.join(".bash_history"), "ls\n").unwrap();
+    let r = rodar(
+        &c,
+        &c.home,
+        &["dotfiles", "dir", "set", fonte.to_str().unwrap()],
+    );
+    assert!(r.sucesso, "stderr={}", r.stderr);
+}
+
 /// A recusa léxica (a pasta de segredo é comum, sem symlink): "contém <pasta>", sem "o destino de".
 fn recusou_por_conter_a_pasta(r: &Saida, c: &Cenario, segredo: &str) -> bool {
     let frase = format!("contém {}", c.real.join(segredo).display());
