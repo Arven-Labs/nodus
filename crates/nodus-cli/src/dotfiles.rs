@@ -198,7 +198,7 @@ fn check_secret_dirs(home: &Path, dir: &Path, also_contains: bool) -> Result<()>
             anyhow::anyhow!(
                 "pasta-fonte {}: {e} (dentro do destino de {})",
                 dir.display(),
-                real.display()
+                denied.display()
             )
         })?;
         if also_contains {
