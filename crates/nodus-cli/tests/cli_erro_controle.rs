@@ -2,6 +2,7 @@
 //! mensagem de erro; em terminal (ou com `CLICOLOR_FORCE=1`, que força o caminho com cor), um
 //! caractere de controle não pode sair; vira `?`. Pelo binário de verdade.
 
+use std::ffi::OsStr;
 use std::process::{Command, Output, Stdio};
 
 fn comando(clicolor_force: bool) -> Command {
@@ -21,7 +22,7 @@ fn rodar(args: &[&str], clicolor_force: bool) -> Output {
         .unwrap()
 }
 
-fn rodar_com_argv0(argv0: &str, args: &[&str], clicolor_force: bool) -> Output {
+fn rodar_com_argv0(argv0: &OsStr, args: &[&str], clicolor_force: bool) -> Output {
     use std::os::unix::process::CommandExt;
     let mut cmd = comando(clicolor_force);
     cmd.arg0(argv0);
@@ -103,14 +104,42 @@ fn subcomando_desconhecido_com_controle_sai_escapado() {
 /// `Usage` do erro nem no `--help`.
 #[test]
 fn argv0_com_controle_sai_escapado_no_usage_e_no_help() {
-    let erro = rodar_com_argv0("nod\u{7}us", &["--xyz"], true);
+    let erro = rodar_com_argv0(OsStr::new("nod\u{7}us"), &["--xyz"], true);
     let stderr = texto(&erro.stderr);
     assert_eq!(erro.status.code(), Some(2), "stderr={stderr:?}");
     assert!(
         stderr.contains("Usage:") && stderr.contains("nod?us") && !stderr.contains('\u{7}'),
         "stderr={stderr:?}"
     );
-    let ajuda = rodar_com_argv0("nod\u{7}us", &["--help"], true);
+    let ajuda = rodar_com_argv0(OsStr::new("nod\u{7}us"), &["--help"], true);
+    let stdout = texto(&ajuda.stdout);
+    assert_eq!(
+        ajuda.status.code(),
+        Some(0),
+        "stderr={:?}",
+        texto(&ajuda.stderr)
+    );
+    assert!(
+        stdout.contains("nod?us") && !stdout.contains('\u{7}'),
+        "stdout={stdout:?}"
+    );
+    assert!(ajuda.stderr.is_empty());
+}
+
+/// P-29 (achado baixo do `security-auditor` na releitura delta). Byte UTF-8 inválido na pasta do
+/// `argv[0]` não esconde controle no basename UTF-8 que o `clap` usa como `bin_name`.
+#[test]
+fn argv0_fora_de_utf8_com_controle_no_basename_sai_escapado() {
+    use std::os::unix::ffi::OsStrExt;
+    let argv0 = OsStr::from_bytes(b"/tmp/\xff/nod\x07us");
+    let erro = rodar_com_argv0(argv0, &["--xyz"], true);
+    let stderr = texto(&erro.stderr);
+    assert_eq!(erro.status.code(), Some(2), "stderr={stderr:?}");
+    assert!(
+        stderr.contains("Usage:") && stderr.contains("nod?us") && !stderr.contains('\u{7}'),
+        "stderr={stderr:?}"
+    );
+    let ajuda = rodar_com_argv0(argv0, &["--help"], true);
     let stdout = texto(&ajuda.stdout);
     assert_eq!(
         ajuda.status.code(),

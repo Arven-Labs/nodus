@@ -90,12 +90,15 @@ fn parse_cli() -> Cli {
 }
 
 /// Troca caractere de controle no `argv[0]` por `?` (P-29): o `clap` usa o basename do
-/// executável no `Usage`/`--help`, fora dos contextos do erro. Nome normal fica igual; UTF-8
-/// inválido fica como veio (o `clap` não o usa como `bin_name`).
+/// executável no `Usage`/`--help`, fora dos contextos do erro. Olha o texto lossy porque o
+/// `clap` extrai o basename (pode ser UTF-8 válido com controle mesmo com byte inválido na
+/// pasta). Nome normal fica igual.
 fn argv0_sem_controle(nome: &std::ffi::OsStr) -> std::ffi::OsString {
-    match nome.to_str() {
-        Some(texto) if texto.chars().any(char::is_control) => sem_controle(texto).into(),
-        _ => nome.to_os_string(),
+    let lossy = nome.to_string_lossy();
+    if lossy.chars().any(char::is_control) {
+        sem_controle(lossy.as_ref()).into()
+    } else {
+        nome.to_os_string()
     }
 }
 
