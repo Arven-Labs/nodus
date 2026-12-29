@@ -134,7 +134,7 @@ fn resolve_secret_dir_com_teto(
             } else {
                 parent_real.join(target)
             };
-            resolve_secret_dir_com_teto(original, &target, restante - 1)
+            resolve_secret_dir_com_teto(original, &target, restante)
         }
         Ok(_) => Ok(Some(candidate)),
         Err(e)
