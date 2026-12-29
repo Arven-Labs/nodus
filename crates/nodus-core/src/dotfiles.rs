@@ -59,14 +59,30 @@ pub fn validate_path(path: &str) -> Result<(), DotfileError> {
     Ok(())
 }
 
+fn is_claude_variant(name: &str) -> bool {
+    name.starts_with(".claude")
+}
+
+fn is_history_file(name: &str) -> bool {
+    name.ends_with("_history")
+}
+
 /// Compara por componente, não por prefixo de texto: `.sshrc` não é `.ssh`.
 fn is_denied(parts: &[&str]) -> bool {
     let first = parts[0];
     let last = parts[parts.len() - 1];
     DENIED_FIRST.contains(&first)
-        || first.starts_with(".claude")
+        || is_claude_variant(first)
         || (first == ".config" && parts.get(1) == Some(&"gh"))
-        || last.ends_with("_history")
+        || is_history_file(last)
+}
+
+/// Nome de uma entrada do primeiro nível do HOME que é variante sem nome fixo da denylist:
+/// `.claude*` diferente de `.claude` (que é nome fixo em `denied_dirs`) ou `*_history`. O CLI usa
+/// para resolver o destino de symlinks dessas variantes (P-29 a4); `*_history` aninhadas (como
+/// `.config/fish/fish_history`) ficam de fora, porque não se varre o HOME inteiro.
+pub fn is_denied_home_variant(name: &str) -> bool {
+    name != ".claude" && (is_claude_variant(name) || is_history_file(name))
 }
 
 /// A lista padrão mais os extras (sem repetir, no fim), menos os pulados. Não valida: quem lê o
@@ -207,8 +223,9 @@ pub fn validate_dir(home: &Path, dir: &Path) -> Result<(), DirError> {
 /// Os caminhos de segredo de nome fixo no HOME: os de `DENIED_FIRST` (`.npmrc` é um arquivo), `.claude`
 /// e `.config/gh`. O CLI os resolve seguindo symlinks, mesmo com a cauda ainda inexistente
 /// (`resolve_secret_dir`), para achar o destino de um que seja symlink (P-29 a4) e recusa a
-/// pasta-fonte que os contém, com ou sem symlink (a4b). Fora daqui ficam as variantes `.claude*`
-/// (só o prefixo, sem nome fixo para resolver) e `*_history` (arquivos): limite escrito no P-29.
+/// pasta-fonte que os contém, com ou sem symlink (a4b). As variantes sem nome fixo do primeiro
+/// nível (`.claude*` e `*_history`, exceto `.claude`) são listadas pelo CLI com
+/// `is_denied_home_variant`; as `*_history` aninhadas ficam de fora (limite no P-29).
 pub fn denied_dirs(home: &Path) -> Vec<PathBuf> {
     let mut dirs: Vec<PathBuf> = DENIED_FIRST.iter().map(|name| home.join(name)).collect();
     dirs.push(home.join(".claude"));
@@ -735,6 +752,28 @@ mod tests {
             ".irb_history",
         ] {
             assert_eq!(validate_path(path), Err(DotfileError::Denied), "{path}");
+        }
+    }
+
+    #[test]
+    fn variante_do_primeiro_nivel_casa_com_a_denylist() {
+        // `.claude` é nome fixo (`denied_dirs`), não variante: o CLI não o resolve duas vezes.
+        assert_eq!(validate_path(".claude"), Err(DotfileError::Denied));
+        assert!(!is_denied_home_variant(".claude"));
+        for (name, esperado) in [
+            (".claude.json", true),
+            (".claude-extra", true),
+            (".bash_history", true),
+            (".history_notes", false),
+            (".sshrc", false),
+            (".bashrc", false),
+        ] {
+            assert_eq!(is_denied_home_variant(name), esperado, "{name}");
+            assert_eq!(
+                validate_path(name) == Err(DotfileError::Denied),
+                esperado,
+                "{name}"
+            );
         }
     }
 
