@@ -237,7 +237,7 @@ fn render_batch_plan(ready: &[Prepared], skipped: &[(String, String)]) -> String
                 "  {} ({} bytes): {} -> {}\n",
                 item.plan.path,
                 item.plan.size,
-                item.plan.link.seguro(),
+                item.plan.link.display(),
                 item.plan.target.seguro()
             ));
             for dir in &item.missing_dirs {
