@@ -1080,4 +1080,29 @@ mod tests {
                 .is_file()
         );
     }
+
+    #[test]
+    fn desfazer_com_home_controle_escapa_o_caminho_na_saida() {
+        let tmp = TmpDir::novo();
+        let home = tmp.path().join("home\u{1b}[31m");
+        let dir = tmp.path().join("dot");
+        let state = tmp.path().join("state");
+        fs::create_dir_all(&home).unwrap();
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(home.join(".bashrc"), b"alias x=y\n").unwrap();
+        let c = Cenario {
+            history: state.join("nodus/history.jsonl"),
+            _tmp: tmp,
+            home,
+            dir,
+        };
+        adotar(&c, ".bashrc");
+        let (resultado, saida) = roda(&c, 1, true, "s\n");
+        assert_eq!(resultado.unwrap(), Outcome::Undone);
+        assert!(saida.contains("home?[31m/.bashrc"), "{saida:?}");
+        assert!(
+            !saida.chars().any(|ch| ch.is_control() && ch != '\n'),
+            "{saida:?}"
+        );
+    }
 }
