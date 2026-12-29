@@ -266,7 +266,7 @@ fn check_secret_dirs(home: &Path, dir: &Path, also_contains: bool) -> Result<()>
             anyhow::anyhow!(
                 "a pasta-fonte {} está dentro do destino de {}, um caminho de segredo ou credencial",
                 sem_controle(dir),
-                nome_do_segredo(home, &denied, Some(&real))
+                nome_do_segredo(home, &denied, None)
             )
         })?;
         if also_contains {
