@@ -46,10 +46,13 @@ pub fn canonical_home(home: Option<&str>) -> Result<PathBuf> {
 /// symlinks mesmo com cauda ainda inexistente (`~/.ssh -> ~/dotfiles/ssh` pendurado, ou `.config`
 /// symlink para pasta existente com `gh` ainda ausente, P-29): o caminho onde ela cairia já conta
 /// para "dentro" e "contém". Um componente existente que não é pasta (como `~/.config` arquivo
-/// comum) é "ausente"; qualquer outro erro ao resolvê-la (loop de symlink, permissão) falha
-/// fechado, dizendo qual pasta, e vale para todo comando que passa por aqui. A recusa diz qual
-/// pasta de segredo bateu. `dir` precisa já ser canônico. É para os comandos que ESCREVEM na
-/// pasta-fonte ou a escolhem.
+/// comum) é "ausente"; qualquer outro erro ao resolvê-la (loop de symlink, permissão, teto de
+/// profundidade) falha fechado, dizendo qual pasta, e vale para todo comando que passa por aqui.
+/// A recusa diz qual pasta de segredo bateu. `dir` precisa já ser canônico. É para os comandos que
+/// ESCREVEM na pasta-fonte ou a escolhem. Nas frases "dentro do destino de" e "contém o destino
+/// de", a recusa mostra o destino resolvido da pasta de segredo; a checagem léxica ("contém
+/// <caminho lógico>") mostra o link como está no HOME, que é o que a pasta-fonte contém quando é
+/// ancestral do HOME.
 pub fn check_source_dir(home: &Path, dir: &Path) -> Result<()> {
     check_secret_dirs(home, dir, true)
 }
@@ -67,12 +70,34 @@ pub fn check_source_dir_inside(home: &Path, dir: &Path) -> Result<()> {
 const CONTAINS_HINT: &str = "Aponte `dotfiles_dir` para uma pasta que não o contenha (quem \
                              espelha o HOME inteiro precisa tirar o segredo da pasta-fonte)";
 
+/// Teto de profundidade de `resolve_secret_dir` (P-29 S4): cada chamada da recursão é um nível
+/// (a chamada inicial é o nível 1; cada descida de componente ou salto de symlink consome um);
+/// acima dele a resolução falha fechada em vez de crescer a pilha sem limite.
+const MAX_RESOLVE_DEPTH: usize = 64;
+
 /// Resolve um caminho mesmo quando o destino ainda não existe (P-29): segue symlinks componente a
 /// componente, como o kernel faria, e devolve o caminho onde ele cairia. Usado nas pastas de segredo
 /// e em `check_not_history`. `None` quando um componente existente não é pasta (nada pode existir
 /// ali, como sob um `~/.config` arquivo comum) ou há `..` depois de pasta ausente. Erro de
-/// resolução (permissão, loop de symlink) sobe.
+/// resolução (permissão, loop de symlink, teto de profundidade) sobe.
 fn resolve_secret_dir(path: &Path) -> Result<Option<PathBuf>> {
+    resolve_secret_dir_com_teto(path, path, MAX_RESOLVE_DEPTH)
+}
+
+/// `original` é o caminho da chamada de fora, que a mensagem do teto mostra; `path` é o passo
+/// atual da resolução. Só `resolve_secret_dir` e a própria recursão chamam esta função, então
+/// `restante` começa sempre em `MAX_RESOLVE_DEPTH`.
+fn resolve_secret_dir_com_teto(
+    original: &Path,
+    path: &Path,
+    restante: usize,
+) -> Result<Option<PathBuf>> {
+    if restante == 0 {
+        bail!(
+            "resolvendo {}: limite de {MAX_RESOLVE_DEPTH} níveis (cadeia de symlinks ou caminho profundo demais)",
+            original.display()
+        );
+    }
     match std::fs::canonicalize(path) {
         Ok(real) => return Ok(Some(real)),
         Err(e)
@@ -88,7 +113,7 @@ fn resolve_secret_dir(path: &Path) -> Result<Option<PathBuf>> {
     let Some(parent) = path.parent() else {
         return Ok(None);
     };
-    let Some(parent_real) = resolve_secret_dir(parent)? else {
+    let Some(parent_real) = resolve_secret_dir_com_teto(original, parent, restante - 1)? else {
         return Ok(None);
     };
     match std::fs::symlink_metadata(&parent_real) {
@@ -109,7 +134,7 @@ fn resolve_secret_dir(path: &Path) -> Result<Option<PathBuf>> {
             } else {
                 parent_real.join(target)
             };
-            resolve_secret_dir(&target)
+            resolve_secret_dir_com_teto(original, &target, restante - 1)
         }
         Ok(_) => Ok(Some(candidate)),
         Err(e)
@@ -129,9 +154,10 @@ fn resolve_secret_dir(path: &Path) -> Result<Option<PathBuf>> {
 /// dois caminhos resolvidos, porque o `home` dos dotfiles é o real e o do histórico vem do texto cru
 /// de `HOME` ou `XDG_STATE_HOME`.
 ///
-/// Caminho que não resolve (permissão, laço de symlink) passa aqui. No histórico, quem recusa é o
-/// `history::check_before`, com o erro dele; um erro aqui viraria "pulado" no `link --all`. No
-/// destino, quem recusa são as checagens seguintes do `link`, com o texto de sempre.
+/// Caminho que não resolve (permissão, laço de symlink, teto de profundidade) passa aqui. No
+/// histórico, quem recusa é o `history::check_before`, com o erro dele; um erro aqui viraria
+/// "pulado" no `link --all`. No destino, quem recusa são as checagens seguintes do `link`, com o
+/// texto de sempre.
 ///
 /// Não vê hardlink, bind mount, nome que só difere em maiúsculas num sistema de arquivos que as
 /// ignora, `..` depois de pasta ausente no `XDG_STATE_HOME`, pasta acima do histórico (um arquivo
@@ -172,7 +198,7 @@ fn check_secret_dirs(home: &Path, dir: &Path, also_contains: bool) -> Result<()>
             anyhow::anyhow!(
                 "pasta-fonte {}: {e} (dentro do destino de {})",
                 dir.display(),
-                denied.display()
+                real.display()
             )
         })?;
         if also_contains {
@@ -181,7 +207,7 @@ fn check_secret_dirs(home: &Path, dir: &Path, also_contains: bool) -> Result<()>
                 anyhow::anyhow!(
                     "pasta-fonte {}: contém o destino de {}, um caminho de segredo ou credencial. {CONTAINS_HINT}",
                     dir.display(),
-                    denied.display()
+                    real.display()
                 )
             })?;
         }
