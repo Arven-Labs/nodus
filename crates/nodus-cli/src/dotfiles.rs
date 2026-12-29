@@ -184,17 +184,7 @@ pub(crate) fn check_not_history(home: &Path, path: &str, history_path: &Path) ->
 fn denied_variants(home: &Path) -> Result<Vec<PathBuf>> {
     let entries = match std::fs::read_dir(home) {
         Ok(entries) => entries,
-        Err(e)
-            if matches!(
-                e.kind(),
-                std::io::ErrorKind::NotFound | std::io::ErrorKind::NotADirectory
-            ) =>
-        {
-            return Ok(Vec::new());
-        }
-        Err(e) => {
-            return Err(e).with_context(|| format!("listando o HOME {}", home.display()));
-        }
+        Err(_) => return Ok(Vec::new()),
     };
     let mut paths = Vec::new();
     for entry in entries {
