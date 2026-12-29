@@ -119,7 +119,7 @@ fn escapar_contexto_do_erro(erro: &mut clap::Error) -> bool {
             continue;
         };
         let novo = match &valor {
-            ContextValue::String(texto) => ContextValue::String(sem_controle(texto)),
+            ContextValue::String(texto) => ContextValue::String(texto.clone()),
             ContextValue::Strings(lista) => {
                 ContextValue::Strings(lista.iter().map(|s| sem_controle(s.as_str())).collect())
             }
