@@ -854,6 +854,27 @@ mod tests {
     }
 
     #[test]
+    fn remove_ignored_escapa_controle_no_nome_que_falta() {
+        let tmp = TmpDir::novo();
+        let path = caminho(&tmp);
+        add_ignored(&path, &nomes(&["a"]), &[]).unwrap();
+        let antes = fs::read_to_string(&path).unwrap();
+        let erro = format!(
+            "{:#}",
+            remove_ignored(&path, &nomes(&["a", "b\u{1b}[31mc\u{7}"])).unwrap_err()
+        );
+        assert!(
+            erro.contains("não está na lista de ignorados: b?[31mc?"),
+            "{erro:?}"
+        );
+        assert!(
+            !erro.chars().any(|c| c.is_control() && c != '\n'),
+            "{erro:?}"
+        );
+        assert_eq!(fs::read_to_string(&path).unwrap(), antes);
+    }
+
+    #[test]
     fn remove_ignored_sem_config_e_erro() {
         let tmp = TmpDir::novo();
         let path = caminho(&tmp);

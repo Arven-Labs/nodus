@@ -509,12 +509,32 @@ fn preset_ignored() -> Result<()> {
     ))
 }
 
-fn preset_unignore(names: &[String]) -> Result<()> {
-    config::remove_ignored(&config_file()?, names)?;
-    emit(&format!(
+/// Mensagem do sucesso do `preset unignore`. Os nomes vêm do argv: troca controle por `?` (P-29).
+fn unignore_message(names: &[String]) -> String {
+    format!(
         "Voltam a aparecer no adopt e no suggest: {}\n",
         names.join(", ")
-    ))
+    )
+}
+
+fn preset_unignore(names: &[String]) -> Result<()> {
+    config::remove_ignored(&config_file()?, names)?;
+    emit(&unignore_message(names))
+}
+
+#[cfg(test)]
+mod unignore_tests {
+    use super::unignore_message;
+
+    #[test]
+    fn mensagem_do_unignore_escapa_controle_nos_nomes() {
+        let msg = unignore_message(&["a".to_string(), "b\u{1b}[31mc".to_string()]);
+        assert!(
+            msg.contains("Voltam a aparecer no adopt e no suggest: a, b?[31mc\n"),
+            "{msg:?}"
+        );
+        assert!(!msg.chars().any(|c| c.is_control() && c != '\n'), "{msg:?}");
+    }
 }
 
 fn preset_adopt(file: &std::path::Path, machine: Option<&str>) -> Result<()> {
