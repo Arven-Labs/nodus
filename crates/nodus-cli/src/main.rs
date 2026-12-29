@@ -650,7 +650,7 @@ fn dotfiles_dir_set(dir: &std::path::Path) -> Result<()> {
     let mut text = format!(
         "Pasta-fonte dos dotfiles gravada: {}; config: {}\n",
         real.seguro(),
-        file.seguro()
+        file.display()
     );
     if let Some(old) = previous.filter(|old| *old != real) {
         text.push_str(&format!("Antes era: {}\n", old.seguro()));
