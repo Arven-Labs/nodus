@@ -45,7 +45,7 @@ fn render_plan(plan: &LinkPlan, missing_dirs: &[String]) -> String {
         "Ligar dotfile: {} ({} bytes)\n{dirs}  criar symlink: {} -> {}\nO destino não existe e o nodus nunca sobrescreve; a pasta-fonte não é alterada.\nAtenção: ligar um arquivo de shell (.bashrc, .profile) faz o shell executar o conteúdo dele no próximo login. Só ligue de uma pasta-fonte em que você confia; o nodus não olha o conteúdo.\n",
         plan.path,
         plan.size,
-        plan.link.seguro(),
+        plan.link.display(),
         plan.target.seguro()
     )
 }
