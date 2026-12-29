@@ -12,9 +12,11 @@ use nodus_core::snapshot::{DotfileEntry, dotfile_state};
 use std::path::{Path, PathBuf};
 
 /// Troca caractere de controle por `?` antes de pôr um caminho numa mensagem: nomes lidos do
-/// HOME/disco (variantes da denylist, alvos de symlink) não são validados e não podem injetar
-/// sequência de terminal no stderr (P-29 a4; mesma regra de `render` e `discovery`).
-fn sem_controle(path: &Path) -> String {
+/// HOME/disco (variantes da denylist, caminho do link, destino resolvido) e o argumento do `dir
+/// set` não passam pela validação de forma em todos os pontos e não podem injetar sequência de
+/// terminal no stderr (P-29 a4; o `render` também troca por `?`, e o `discovery` descarta nomes
+/// com controle).
+pub(crate) fn sem_controle(path: &Path) -> String {
     path.to_string_lossy()
         .chars()
         .map(|c| if c.is_control() { '?' } else { c })
