@@ -852,6 +852,23 @@ mod tests {
         assert!(errados.is_empty(), "{errados:#?}");
     }
 
+    /// P-29 a3, alvo absoluto: o kernel segue o symlink do HOME cru antes do `..`
+    /// (`/data/home/../home/x` com `/data/home -> /data/dados/u` cai em `/data/dados/home/x`,
+    /// fora); a normalização léxica dizia "dentro".
+    #[test]
+    fn alvo_absoluto_com_dois_pontos_depois_do_home_cru_sai_do_home() {
+        let observed = Observed::Symlink {
+            target: "/data/home/../home/x".into(),
+        };
+        let homes = [Path::new("/data/dados/u"), Path::new("/data/home")];
+        match classify(Path::new("/data/dados/u"), &homes, ".bashrc", observed).kind {
+            Kind::Symlink { outside_home, .. } => {
+                assert!(outside_home, "o kernel cai fora do HOME real");
+            }
+            outro => panic!("esperava symlink, veio {outro:?}"),
+        }
+    }
+
     #[test]
     fn ausente_arquivo_diretorio_e_outro() {
         assert_eq!(
