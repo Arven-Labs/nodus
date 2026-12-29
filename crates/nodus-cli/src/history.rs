@@ -2,7 +2,7 @@
 //! entrada por linha, só acrescenta. É estado do usuário e entrada externa na leitura
 //! (SECURITY.md T5): diretório 0700, arquivo 0600, sem symlink, leitura estrita.
 
-use crate::dotfiles::CaminhoSeguro;
+use crate::CaminhoSeguro;
 use anyhow::{Context, Result, bail};
 use nodus_core::history::{ExecResult, HistoryEntry, parse_line, to_line};
 use std::fs::{DirBuilder, File, OpenOptions};

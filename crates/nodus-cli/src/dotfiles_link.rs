@@ -5,7 +5,8 @@
 //! depois da confirmação. A conferência do histórico, antes da pergunta, cria a pasta dele (no
 //! layout padrão, dentro de `~/.local/state`) e um arquivo vazio, mesmo que a resposta seja não.
 
-use crate::dotfiles::{CaminhoSeguro, check_not_history, observe};
+use crate::CaminhoSeguro;
+use crate::dotfiles::{check_not_history, observe};
 use crate::dotfiles_adopt::{check_parents, ensure_dirs};
 use anyhow::{Context, Result, bail};
 use nodus_core::dotfiles::{LinkPlan, Observed, plan_link, validate_path};

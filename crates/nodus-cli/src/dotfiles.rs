@@ -11,29 +11,15 @@ use nodus_core::dotfiles::{
 use nodus_core::snapshot::{DotfileEntry, dotfile_state};
 use std::path::{Path, PathBuf};
 
-/// Troca caractere de controle por `?` antes de pôr um caminho numa mensagem: nomes lidos do
-/// HOME/disco (variantes da denylist, caminho do link, destino resolvido) e o argumento do `dir
-/// set` não passa pela validação de forma em todos os pontos e não pode injetar sequência de
-/// terminal no stderr (P-29 a4; o `render` também troca por `?`, e o `discovery` descarta nomes
-/// com controle).
+/// Troca caractere de controle por `?` antes de pôr um caminho em texto de terminal (P-29):
+/// nomes lidos do HOME/disco (variantes da denylist, caminho do link, destino resolvido), o
+/// argumento do `dir set` e caminhos derivados de `HOME`/`XDG_*` no fluxo de dotfiles, config e
+/// histórico. Implementa `crate::CaminhoSeguro::seguro`; não altera o `Path` usado nas comparações.
 pub(crate) fn sem_controle(path: &Path) -> String {
     path.to_string_lossy()
         .chars()
         .map(|c| if c.is_control() { '?' } else { c })
         .collect()
-}
-
-/// Extensão para pôr um caminho em texto de terminal (`display()` substituído por `seguro()`):
-/// caracteres de controle viram `?` (P-29). Caminhos vindos de `HOME`/`XDG_*`, do config, do
-/// histórico ou de argumentos não podem injetar sequência de terminal na saída.
-pub(crate) trait CaminhoSeguro {
-    fn seguro(&self) -> String;
-}
-
-impl CaminhoSeguro for Path {
-    fn seguro(&self) -> String {
-        sem_controle(self)
-    }
 }
 
 /// O `$HOME`, que precisa ser absoluto: é a raiz de todos os caminhos da lista.

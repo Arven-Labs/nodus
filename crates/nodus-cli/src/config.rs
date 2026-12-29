@@ -4,7 +4,7 @@
 //! leitura estrita e com limite, gravação atômica. Toda escrita lê o config, muda o campo certo e
 //! grava tudo de volta, para uma escrita não apagar os outros campos.
 
-use crate::dotfiles::CaminhoSeguro;
+use crate::CaminhoSeguro;
 use crate::history::check_file;
 use anyhow::{Context, Result, anyhow, bail};
 use nodus_core::dotfiles;
@@ -206,7 +206,7 @@ pub fn write_workspace(path: &Path, workspace: &Path) -> Result<()> {
     if !workspace.is_absolute() {
         bail!(
             "a pasta do workspace precisa ser um caminho absoluto: {}",
-            workspace.seguro()
+            workspace.display()
         );
     }
     let mut config = read(path)?;

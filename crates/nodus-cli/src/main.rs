@@ -30,7 +30,18 @@ mod undo_flatpak;
 mod updates_apply;
 mod workspace;
 
-use dotfiles::CaminhoSeguro;
+/// Extensão para pôr um caminho em texto de terminal (`display()` substituído por `seguro()`):
+/// caracteres de controle viram `?` (P-29). Caminhos vindos de `HOME`/`XDG_*`, do config e do
+/// histórico no fluxo de dotfiles/config/histórico não podem injetar sequência de terminal.
+pub(crate) trait CaminhoSeguro {
+    fn seguro(&self) -> String;
+}
+
+impl CaminhoSeguro for std::path::Path {
+    fn seguro(&self) -> String {
+        dotfiles::sem_controle(self)
+    }
+}
 
 /// Toda saída de comando passa por aqui, não por `print!`: o `print!` do std entra em pânico com o
 /// stdout fechado (`| head`, `| jq` ausente), porque o Rust ignora o `SIGPIPE` e o `write` falha com
@@ -123,7 +134,8 @@ fn main() -> Result<()> {
 
 fn read_and_parse_file(file: &std::path::Path) -> Result<nodus_core::preset::PresetFile> {
     let text = preset_file::read_preset(file)?;
-    nodus_core::preset::parse_preset_file(&text).with_context(|| format!("lendo {}", file.seguro()))
+    nodus_core::preset::parse_preset_file(&text)
+        .with_context(|| format!("lendo {}", file.display()))
 }
 
 /// O que `[machines.<rótulo>]` fez no preset desta máquina, para o plano dizer.
@@ -509,7 +521,7 @@ fn preset_adopt(file: &std::path::Path, machine: Option<&str>) -> Result<()> {
     use std::io::IsTerminal;
     let old_text = preset_file::read_preset(file)?;
     let parsed = nodus_core::preset::parse_preset_file(&old_text)
-        .with_context(|| format!("lendo {}", file.seguro()))?;
+        .with_context(|| format!("lendo {}", file.display()))?;
     let (effective, _) = resolve_for_machine(&parsed, machine)?;
     let mut suggestions =
         nodus_core::preset::collect_suggestions(&process::RealRunner, &effective)?;
@@ -555,7 +567,7 @@ fn preset_adopt(file: &std::path::Path, machine: Option<&str>) -> Result<()> {
         preset_file::write_preset(file, &old_text, &new_text)?;
         report.push_str(&format!(
             "Adotado em {}: pacman {} ({}), flatpak {} ({}).\n",
-            file.seguro(),
+            file.display(),
             adoption.pacman.len(),
             adoption.pacman.join(", "),
             adoption.flatpak.len(),
@@ -579,7 +591,7 @@ fn preset_adopt(file: &std::path::Path, machine: Option<&str>) -> Result<()> {
         })?;
         report.push_str(&format!(
             "Ignorados para sempre (config {}): pacman {} ({}), flatpak {} ({}).\n",
-            config_path.seguro(),
+            config_path.display(),
             adoption.ignored_pacman.len(),
             adoption.ignored_pacman.join(", "),
             adoption.ignored_flatpak.len(),
@@ -613,9 +625,9 @@ fn workspace_set(dir: &std::path::Path) -> Result<()> {
     }
     emit(&format!(
         "Workspace gravado: {} (repositórios: {}); config: {}\n",
-        chosen.path.seguro(),
+        chosen.path.display(),
         chosen.repo_count,
-        file.seguro()
+        file.display()
     ))
 }
 
@@ -794,9 +806,9 @@ fn workspace_repos(dir: Option<&std::path::Path>) -> Result<Vec<discovery::RepoD
     )?;
     if let Some(source) = source {
         // stderr: o stdout fica só com o resultado (`--json` continua JSON puro).
-        eprintln!("Workspace: {} ({})", dir.seguro(), source.label());
+        eprintln!("Workspace: {} ({})", dir.display(), source.label());
     }
-    discovery::find_repos(&dir).with_context(|| format!("lendo {}", dir.seguro()))
+    discovery::find_repos(&dir).with_context(|| format!("lendo {}", dir.display()))
 }
 
 fn repos_sync_command(dir: Option<&std::path::Path>, only: &[String], json: bool) -> Result<()> {
@@ -831,7 +843,7 @@ fn repos(dir: Option<&std::path::Path>, fetch: bool, json: bool) -> Result<()> {
         let path = repo
             .path
             .to_str()
-            .with_context(|| format!("caminho fora de UTF-8: {}", repo.path.seguro()))?;
+            .with_context(|| format!("caminho fora de UTF-8: {}", repo.path.display()))?;
         statuses.push(nodus_core::repos::inspect_repo(
             &process::RealRunner,
             &repo.name,
@@ -1099,7 +1111,7 @@ fn snapshot_command(name: Option<String>) -> Result<()> {
     let path = snapshot::write(&dir, &snapshot)?;
     emit(&format!(
         "Snapshot gravado em {}\nO commit e o push são seus: o nodus não roda git.\n",
-        path.seguro()
+        path.display()
     ))
 }
 

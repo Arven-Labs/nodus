@@ -3,7 +3,8 @@
 //! não mudou, e só então troca (um `rename` atômico por cima). Antes da troca, qualquer falha deixa
 //! o original intacto e remove só a cópia que este código criou (`create_new`).
 
-use crate::dotfiles::{CaminhoSeguro, observe};
+use crate::CaminhoSeguro;
+use crate::dotfiles::observe;
 use anyhow::{Context, Result, bail};
 use nodus_core::dotfiles::{AdoptPlan, plan_adopt};
 use nodus_core::history::entry_from_adopt;

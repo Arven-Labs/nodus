@@ -39,8 +39,8 @@ fn escrever_config(config_home: &Path, fonte: &Path) {
     std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700)).unwrap();
     let arquivo = dir.join("config.toml");
     let texto = format!(
-        "version = 1\ndotfiles_dir = {:?}\n",
-        fonte.to_str().unwrap()
+        "version = 1\ndotfiles_dir = {}\n",
+        serde_json::to_string(fonte.to_str().unwrap()).unwrap()
     );
     std::fs::write(&arquivo, texto).unwrap();
     std::fs::set_permissions(&arquivo, std::fs::Permissions::from_mode(0o600)).unwrap();
@@ -153,23 +153,25 @@ fn link_e_link_all_planos_escapam_controle_no_home() {
     let config_home = raiz.join("cfg");
     escrever_config(&config_home, &fonte);
     let state_home = raiz.join("estado");
+    let mut errados = Vec::new();
     for args in [
         vec!["dotfiles", "link", ".bashrc"],
         vec!["dotfiles", "link", "--all"],
     ] {
         let r = rodar(&raiz, &home, &config_home, &state_home, &args);
-        assert!(
-            !r.sucesso
-                && r.stdout.contains("home?[31m/.bashrc")
-                && sem_controle(&r.stdout)
-                && sem_controle(&r.stderr)
-                && r.stderr.contains("sem terminal interativo"),
-            "{args:?}: sucesso={} stdout={:?} stderr={:?}",
-            r.sucesso,
-            r.stdout,
-            r.stderr
-        );
+        if r.sucesso
+            || !r.stdout.contains("home?[31m/.bashrc")
+            || !sem_controle(&r.stdout)
+            || !sem_controle(&r.stderr)
+            || !r.stderr.contains("sem terminal interativo")
+        {
+            errados.push(format!(
+                "{args:?}: sucesso={} stdout={:?} stderr={:?}",
+                r.sucesso, r.stdout, r.stderr
+            ));
+        }
     }
+    assert!(errados.is_empty(), "{errados:#?}");
 }
 
 /// P-29 (limite da Sessão 156). O erro de `link` com pasta-pai do HOME que é symlink mostra o
@@ -184,6 +186,8 @@ fn link_erro_escapa_controle_no_home() {
     let fonte = raiz.join("dotfiles");
     std::fs::create_dir_all(fonte.join(".config")).unwrap();
     std::fs::write(fonte.join(".config/foo"), "x\n").unwrap();
+    std::fs::create_dir_all(fonte.join(".config/git")).unwrap();
+    std::fs::write(fonte.join(".config/git/config"), "[user]\n").unwrap();
     let config_home = raiz.join("cfg");
     escrever_config(&config_home, &fonte);
     let state_home = raiz.join("estado");
@@ -205,6 +209,22 @@ fn link_erro_escapa_controle_no_home() {
         r.sucesso,
         r.stdout,
         r.stderr
+    );
+    let lote = rodar(
+        &raiz,
+        &home,
+        &config_home,
+        &state_home,
+        &["dotfiles", "link", "--all"],
+    );
+    assert!(
+        lote.stdout.contains("home?[31m/.config é um symlink")
+            && sem_controle(&lote.stdout)
+            && sem_controle(&lote.stderr),
+        "sucesso={} stdout={:?} stderr={:?}",
+        lote.sucesso,
+        lote.stdout,
+        lote.stderr
     );
 }
 

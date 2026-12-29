@@ -5,7 +5,8 @@
 //! revalidados pelo core (contra o HOME real) e aqui (contra o texto cru do `$HOME`). A troca é atômica: cópia para um temporário ao lado do symlink, conferida
 //! byte a byte, e `rename` por cima.
 
-use crate::dotfiles::{CaminhoSeguro, check_source_dir_inside, observe};
+use crate::CaminhoSeguro;
+use crate::dotfiles::{check_source_dir_inside, observe};
 use crate::dotfiles_adopt::{check_parents, snapshot};
 use anyhow::{Context, Result, bail};
 use nodus_core::dotfiles::{
