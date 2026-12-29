@@ -71,7 +71,7 @@ fn missing_home_dirs(home: &Path, path: &str) -> Result<Vec<String>> {
         match fs::symlink_metadata(&current) {
             Ok(meta) if meta.file_type().is_symlink() => bail!(
                 "{} é um symlink; o nodus só liga em pastas comuns do HOME",
-                current.seguro()
+                current.display()
             ),
             Ok(meta) if meta.is_dir() => {}
             Ok(_) => bail!("{} existe e não é uma pasta", current.seguro()),
