@@ -236,9 +236,23 @@ pub fn report(home: &Path, homes: &[&Path], list: &[String]) -> Result<Vec<Entry
     list.iter()
         .map(|path| {
             validate_path(path).with_context(|| format!("dotfile {path:?}"))?;
-            Ok(classify(home, homes, path, observe(home, path)?))
+            let observed = observe(home, path)?;
+            let link_dir = if matches!(observed, Observed::Symlink { .. }) {
+                link_dir_real(home, path)
+            } else {
+                home.to_path_buf()
+            };
+            Ok(classify(home, homes, &link_dir, path, observed))
         })
         .collect()
+}
+
+/// Pasta FÍSICA do link (`~/.config` do stow pode ser symlink): o kernel resolve um alvo relativo a
+/// partir dela, não do caminho lógico. Se o `canonicalize` falhar, cai no caminho lógico.
+fn link_dir_real(home: &Path, path: &str) -> PathBuf {
+    let full = home.join(path);
+    let parent = full.parent().unwrap_or(home);
+    std::fs::canonicalize(parent).unwrap_or_else(|_| parent.to_path_buf())
 }
 
 #[cfg(test)]
