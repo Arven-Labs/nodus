@@ -116,9 +116,10 @@ pub struct Entry {
 /// antes de cada `..` (P-29 a3). `link_dir` é a pasta FÍSICA do link (o CLI resolve symlinks do
 /// caminho, como `~/.config` do stow): um alvo relativo parte dela, como no kernel.
 ///
-/// Limite: a comparação é léxica depois de `real` e das formas conhecidas do HOME; symlinks
-/// arbitrários dentro de um alvo absoluto não são seguidos. O efeito é só a nota "(fora do HOME)"
-/// errada. `homes` precisa ter ao menos uma forma.
+/// Limite: a comparação é léxica depois de `real` e das formas conhecidas do HOME (`homes`); uma
+/// terceira forma numa cadeia de symlinks (além do texto cru e do real) e symlinks arbitrários no
+/// caminho, inclusive num alvo absoluto, não são seguidos. O efeito é só a nota "(fora do HOME)"
+/// errada. `homes` precisa ter ao menos uma forma; `link_dir` precisa vir já física do CLI.
 pub fn classify(
     real: &Path,
     homes: &[&Path],
@@ -516,7 +517,6 @@ fn leaves_home(real: &Path, homes: &[&Path], link_dir: &Path, target: &str) -> b
             }
             Component::ParentDir => {
                 stack.pop();
-                resolve_alias(&mut stack, &aliases, &real_parts);
             }
             Component::RootDir | Component::CurDir | Component::Prefix(_) => {}
         }
@@ -525,12 +525,17 @@ fn leaves_home(real: &Path, homes: &[&Path], link_dir: &Path, target: &str) -> b
 }
 
 fn path_parts(path: &Path) -> Vec<OsString> {
-    path.components()
-        .filter_map(|component| match component {
-            Component::Normal(name) => Some(name.to_os_string()),
-            _ => None,
-        })
-        .collect()
+    let mut stack: Vec<OsString> = Vec::new();
+    for component in path.components() {
+        match component {
+            Component::Normal(name) => stack.push(name.to_os_string()),
+            Component::ParentDir => {
+                stack.pop();
+            }
+            Component::RootDir | Component::CurDir | Component::Prefix(_) => {}
+        }
+    }
+    stack
 }
 
 fn resolve_alias(stack: &mut Vec<OsString>, aliases: &[Vec<OsString>], real_parts: &[OsString]) {
@@ -905,6 +910,25 @@ mod tests {
         match classify(real, &homes, real, ".bashrc", observed).kind {
             Kind::Symlink { outside_home, .. } => {
                 assert!(outside_home, "o kernel cai fora do HOME real");
+            }
+            outro => panic!("esperava symlink, veio {outro:?}"),
+        }
+    }
+
+    /// HOME cru com `..` (`HOME=<base>/x/../link`) normaliza para o alias antes de casar.
+    #[test]
+    fn home_cru_com_dois_pontos_e_normalizado_para_o_alias() {
+        let real = Path::new("/data/target");
+        let cru = Path::new("/data/x/../link");
+        let observed = Observed::Symlink {
+            target: "/data/link/y".into(),
+        };
+        match classify(real, &[real, cru], real, ".bashrc", observed).kind {
+            Kind::Symlink { outside_home, .. } => {
+                assert!(
+                    !outside_home,
+                    "o kernel segue o link e cai dentro do HOME real"
+                );
             }
             outro => panic!("esperava symlink, veio {outro:?}"),
         }

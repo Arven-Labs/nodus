@@ -1,5 +1,7 @@
-//! `nodusctl dotfiles`: o I/O fino do relatório (ADR 0021). Só `symlink_metadata` e `read_link`:
-//! nunca abre o arquivo nem segue symlink. A lógica (validação, denylist, classificação) é do core.
+//! `nodusctl dotfiles`: o I/O fino do relatório (ADR 0021). Para o arquivo, só `symlink_metadata` e
+//! `read_link`: nunca abre o conteúdo nem segue o link. `canonicalize` só na pasta do link (o
+//! alvo relativo parte da pasta física, P-29 a3), também sem ler conteúdo. A lógica (validação,
+//! denylist, classificação) é do core.
 
 use anyhow::{Context, Result, bail};
 use nodus_core::dotfiles::{
@@ -248,7 +250,9 @@ pub fn report(home: &Path, homes: &[&Path], list: &[String]) -> Result<Vec<Entry
 }
 
 /// Pasta FÍSICA do link (`~/.config` do stow pode ser symlink): o kernel resolve um alvo relativo a
-/// partir dela, não do caminho lógico. Se o `canonicalize` falhar, cai no caminho lógico.
+/// partir dela, não do caminho lógico. Se o `canonicalize` falhar (pasta sumiu, permissão), cai no
+/// caminho lógico: o relatório é só leitura e, no pior caso, a nota "(fora do HOME)" fica como no
+/// cálculo antigo.
 fn link_dir_real(home: &Path, path: &str) -> PathBuf {
     let full = home.join(path);
     let parent = full.parent().unwrap_or(home);

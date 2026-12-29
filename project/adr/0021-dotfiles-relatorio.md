@@ -26,6 +26,9 @@ O ROADMAP listava "dotfiles" como o que faltava da Fase 1, mas o `MVP.md` não t
 - Nesta fatia, ajustar a lista é editar o `config.toml` à mão; subcomandos de adicionar e pular ficam para depois se doer.
 - Reabrir se: a denylist esconder algo que o dono quer gerenciar, ou se o relatório precisar de conteúdo (hash, diff).
 
+## Emenda de 2026-12-29 (P-29 a3, Sessão 153)
+- Itens 2 e 5: o relatório continua sem abrir o conteúdo de arquivo nem seguir o alvo do link observado. Para marcar se um symlink sai do `$HOME`, resolve o alvo relativo a partir da pasta física do link (`canonicalize` só da pasta-pai, sem leitura de conteúdo) e normaliza as formas conhecidas do `$HOME` (texto cru e real) como o kernel faz com o symlink antes de cada `..`; o efeito é só a nota "(fora do HOME)". Limite: uma terceira forma numa cadeia de symlinks e symlinks arbitrários no caminho (inclusive num alvo absoluto) não são seguidos. Regra do código em `crates/nodus-core/src/dotfiles.rs` (`classify`) e `crates/nodus-cli/src/dotfiles.rs` (`report`).
+
 ## Lacunas
 - A denylist é por caminho relativo ao `$HOME`; um dotfile que contenha segredo mas esteja fora dela (por exemplo `.gitconfig` com token na URL) é listado sem que o nodus saiba, porque ele não lê o conteúdo.
 - Nada implementado ainda: a fatia de código vem em PR seguinte.

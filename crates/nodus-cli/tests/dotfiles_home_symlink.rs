@@ -263,6 +263,30 @@ fn relatorio_marca_fora_do_home_o_link_cujo_pai_tem_symlink_intermediario() {
     assert_eq!(e["outside_home"], true, "{e}");
 }
 
+/// P-29 a3, o outro sentido do pai symlinkado: `~/.config -> ~/dotfiles/config` (dentro do HOME) e
+/// o link `~/.config/git/config -> ../x` cai em `~/dotfiles/config/x`, dentro do HOME real.
+#[test]
+fn relatorio_nao_marca_fora_do_home_o_link_com_pai_symlinkado_para_dentro() {
+    let c = cenario("relatorio-pai-symlink-dentro");
+    let dentro = c.real.join("dotfiles/config");
+    std::fs::create_dir_all(dentro.join("git")).unwrap();
+    std::fs::write(dentro.join("x"), "# teste\n").unwrap();
+    symlink(&dentro, c.real.join(".config")).unwrap();
+    symlink("../x", dentro.join("git/config")).unwrap();
+    let resolvido = std::fs::canonicalize(c.real.join(".config/git/config")).unwrap();
+    assert!(
+        resolvido.starts_with(&c.real),
+        "premissa: o alvo resolvido fica dentro do HOME real: {}",
+        resolvido.display()
+    );
+    let e = entrada(
+        &rodar(&c, &c.home, &["dotfiles", "--json"]),
+        ".config/git/config",
+    );
+    assert_eq!(e["kind"], "symlink", "{e}");
+    assert_eq!(e["outside_home"], false, "{e}");
+}
+
 /// Caracterização: o relatório é só leitura e segue rodando com um HOME que não existe (tudo
 /// "ausente"), como antes de o `canonical_home` existir.
 #[test]
