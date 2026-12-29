@@ -520,13 +520,9 @@ fn preset_ignored() -> Result<()> {
 
 /// Mensagem do sucesso do `preset unignore`. Os nomes vêm do argv: troca controle por `?` (P-29).
 fn unignore_message(names: &[String]) -> String {
-    let shown: Vec<String> = names
-        .iter()
-        .map(|name| sem_controle(name.as_str()))
-        .collect();
     format!(
         "Voltam a aparecer no adopt e no suggest: {}\n",
-        shown.join(", ")
+        names.join(", ")
     )
 }
 
