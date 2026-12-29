@@ -38,11 +38,13 @@ fn escrever_config(config_home: &Path, fonte: &Path) {
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700)).unwrap();
     let arquivo = dir.join("config.toml");
-    let texto = format!(
-        "version = 1\ndotfiles_dir = {}\n",
-        serde_json::to_string(fonte.to_str().unwrap()).unwrap()
+    let mut table = toml::Table::new();
+    table.insert("version".into(), toml::Value::Integer(1));
+    table.insert(
+        "dotfiles_dir".into(),
+        toml::Value::String(fonte.to_str().unwrap().to_string()),
     );
-    std::fs::write(&arquivo, texto).unwrap();
+    std::fs::write(&arquivo, toml::to_string(&table).unwrap()).unwrap();
     std::fs::set_permissions(&arquivo, std::fs::Permissions::from_mode(0o600)).unwrap();
 }
 
@@ -218,7 +220,9 @@ fn link_erro_escapa_controle_no_home() {
         &["dotfiles", "link", "--all"],
     );
     assert!(
-        lote.stdout.contains("home?[31m/.config é um symlink")
+        lote.sucesso
+            && lote.stdout.contains("Nada a ligar.")
+            && lote.stdout.contains("home?[31m/.config é um symlink")
             && sem_controle(&lote.stdout)
             && sem_controle(&lote.stderr),
         "sucesso={} stdout={:?} stderr={:?}",
