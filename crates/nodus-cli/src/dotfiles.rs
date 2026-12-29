@@ -13,7 +13,7 @@ use std::path::{Path, PathBuf};
 
 /// Troca caractere de controle por `?` antes de pôr um caminho numa mensagem: nomes lidos do
 /// HOME/disco (variantes da denylist, caminho do link, destino resolvido) e o argumento do `dir
-/// set` não passam pela validação de forma em todos os pontos e não podem injetar sequência de
+/// set` não passa pela validação de forma em todos os pontos e não pode injetar sequência de
 /// terminal no stderr (P-29 a4; o `render` também troca por `?`, e o `discovery` descarta nomes
 /// com controle).
 pub(crate) fn sem_controle(path: &Path) -> String {
@@ -555,6 +555,38 @@ mod tests {
         ] {
             assert_eq!(sem_controle(Path::new(entrada)), esperado, "{entrada:?}");
         }
+    }
+
+    #[test]
+    fn check_source_dir_escapa_controle_no_destino_resolvido() {
+        let tmp = TmpDir::novo();
+        let home = tmp.path().join("home");
+        fs::create_dir_all(&home).unwrap();
+        let ssh = tmp.path().join("cofre\u{1b}[31m/ssh");
+        let dentro = ssh.join("dot");
+        fs::create_dir_all(&dentro).unwrap();
+        symlink(&ssh, home.join(".ssh")).unwrap();
+        let erro = format!("{:#}", check_source_dir(&home, &dentro).unwrap_err());
+        assert!(
+            erro.contains("dentro do destino de")
+                && erro.contains("cofre?[31m")
+                && !erro.chars().any(|ch| ch.is_control() && ch != '\n'),
+            "{erro:?}"
+        );
+    }
+
+    #[test]
+    fn check_source_dir_escapa_controle_no_nome_lexico_contido() {
+        let tmp = TmpDir::novo();
+        let home = tmp.path().join("home\u{1b}[31m");
+        fs::create_dir_all(&home).unwrap();
+        let erro = format!("{:#}", check_source_dir(&home, tmp.path()).unwrap_err());
+        assert!(
+            erro.contains("contém")
+                && erro.contains("home?[31m/.ssh")
+                && !erro.chars().any(|ch| ch.is_control() && ch != '\n'),
+            "{erro:?}"
+        );
     }
 
     #[test]
