@@ -1377,7 +1377,7 @@ fn dir_set_respeita_o_teto_exato_de_profundidade() {
 /// P-29 S3, checagem léxica. Com a pasta-fonte sendo um ancestral do HOME e `~/.ssh` um symlink
 /// para fora, a pasta contém o link lógico `~/.ssh`; a frase mostra o lógico e o destino.
 #[test]
-fn dir_set_recusa_ancestral_do_home_com_pasta_de_segredo_symlink_nomeando_o_link() {
+fn dir_set_recusa_ancestral_do_home_com_pasta_de_segredo_symlink_mostrando_logico_e_destino() {
     let c = cenario("s3-ancestral-symlink");
     let cofre = c.raiz.join("cofre/ssh");
     std::fs::create_dir_all(&cofre).unwrap();
@@ -1402,6 +1402,37 @@ fn dir_set_recusa_ancestral_do_home_com_pasta_de_segredo_symlink_nomeando_o_link
         !r.sucesso
             && r.stderr.contains(&frase)
             && !r.stderr.contains(&absoluto)
+            && r.stderr.contains("Aponte `dotfiles_dir`"),
+        "sucesso={} stderr={}",
+        r.sucesso,
+        r.stderr
+    );
+    assert!(!config_foi_escrito(&c));
+}
+
+/// P-29 S3, checagem léxica. Com a pasta-fonte sendo um ancestral do HOME e `~/.ssh` em loop de
+/// symlink, a recusa léxica vence o erro de resolução: o destino resolvido só serve para a
+/// mensagem e, sem ele, sai só o nome lógico.
+#[test]
+fn dir_set_recusa_ancestral_do_home_com_segredo_em_loop_sem_trocar_a_recusa_pelo_erro() {
+    let c = cenario("s3-ancestral-symlink-loop");
+    symlink(".ssh", c.real.join(".ssh")).unwrap();
+    assert!(
+        std::fs::canonicalize(c.real.join(".ssh")).is_err(),
+        "premissa: ~/.ssh é um loop de symlinks"
+    );
+    let ancestral = c.real.parent().unwrap().to_path_buf();
+    let r = rodar(
+        &c,
+        &c.home,
+        &["dotfiles", "dir", "set", ancestral.to_str().unwrap()],
+    );
+    assert!(
+        !r.sucesso
+            && r.stderr
+                .contains("contém ~/.ssh, um caminho de segredo ou credencial")
+            && !r.stderr.contains("~/.ssh (")
+            && !r.stderr.contains("resolvendo")
             && r.stderr.contains("Aponte `dotfiles_dir`"),
         "sucesso={} stderr={}",
         r.sucesso,

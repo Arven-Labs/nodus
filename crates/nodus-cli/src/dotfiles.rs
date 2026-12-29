@@ -60,8 +60,9 @@ pub fn canonical_home(home: Option<&str>) -> Result<PathBuf> {
 /// profundidade) falha fechado, dizendo qual pasta, e vale para todo comando que passa por aqui.
 /// A recusa diz qual segredo conhecido bateu, pelo nome lógico sob o HOME (`~/.ssh`,
 /// `~/.config/gh`) e, quando o destino resolvido difere dele, pelo destino entre parênteses
-/// (`~/.ssh (/mnt/cofre/ssh)`); iguais, mostra só o lógico. Na checagem léxica o destino é
-/// resolvido só para a mensagem: um erro de resolução não troca a recusa "contém" pelo erro. `dir`
+/// (`~/.ssh (/mnt/cofre/ssh)`); iguais ou sem destino resolvido, mostra só o lógico. Na checagem
+/// léxica o destino é resolvido só para a mensagem: um erro de resolução não troca a recusa
+/// "contém" pelo erro. `dir`
 /// precisa já ser canônico. É para os comandos que ESCREVEM na pasta-fonte ou a escolhem. Além dos
 /// nomes fixos de `denied_dirs`, resolve as variantes do primeiro nível do HOME (`.claude*` e
 /// `*_history`, via `denied_variants`); as `*_history` aninhadas ficam de fora, porque não se varre
@@ -221,8 +222,9 @@ fn denied_variants(home: &Path) -> Result<Vec<PathBuf>> {
 }
 
 /// O nome lógico do segredo sob o HOME (`~/.ssh`, `~/.config/gh`) e o destino resolvido entre
-/// parênteses só quando difere dele: `~/.ssh (/mnt/cofre/ssh)` ou `~/.ssh`. O lógico e o destino
-/// saem por `sem_controle` (nomes lidos do disco e HOME).
+/// parênteses só quando difere dele: `~/.ssh (/mnt/cofre/ssh)` ou `~/.ssh`; sem destino resolvido
+/// (erro de resolução ou componente que não é pasta), mostra só o lógico. O lógico e o destino saem
+/// por `sem_controle` (nomes lidos do disco e HOME).
 fn nome_do_segredo(home: &Path, denied: &Path, destino: Option<&Path>) -> String {
     let logico = if let Ok(rel) = denied.strip_prefix(home) {
         format!("~/{}", sem_controle(rel))
@@ -606,9 +608,10 @@ mod tests {
     #[test]
     fn check_source_dir_escapa_controle_no_destino_resolvido() {
         let tmp = TmpDir::novo();
-        let home = tmp.path().join("home");
+        let base = std::fs::canonicalize(tmp.path()).unwrap();
+        let home = base.join("home");
         fs::create_dir_all(&home).unwrap();
-        let ssh = tmp.path().join("cofre\u{1b}[31m/ssh");
+        let ssh = base.join("cofre\u{1b}[31m/ssh");
         let dentro = ssh.join("dot");
         fs::create_dir_all(&dentro).unwrap();
         symlink(&ssh, home.join(".ssh")).unwrap();
@@ -624,12 +627,13 @@ mod tests {
     #[test]
     fn check_source_dir_nao_mostra_o_home_real_no_nome_lexico_contido() {
         let tmp = TmpDir::novo();
-        let home = tmp.path().join("home\u{1b}[31m");
+        let base = std::fs::canonicalize(tmp.path()).unwrap();
+        let home = base.join("home\u{1b}[31m");
         fs::create_dir_all(&home).unwrap();
-        let erro = format!("{:#}", check_source_dir(&home, tmp.path()).unwrap_err());
+        let erro = format!("{:#}", check_source_dir(&home, &base).unwrap_err());
         assert!(
             erro.contains("contém ~/.ssh, um caminho de segredo ou credencial")
-                && !erro.contains("home\u{1b}")
+                && !erro.contains(&sem_controle(&home))
                 && !erro.chars().any(|ch| ch.is_control() && ch != '\n'),
             "{erro:?}"
         );
@@ -638,8 +642,9 @@ mod tests {
     #[test]
     fn check_source_dir_escapa_controle_no_nome_logico_de_variante() {
         let tmp = TmpDir::novo();
-        let home = tmp.path().join("home");
-        let fonte = tmp.path().join("dotfiles");
+        let base = std::fs::canonicalize(tmp.path()).unwrap();
+        let home = base.join("home");
+        let fonte = base.join("dotfiles");
         let destino = fonte.join("segredo");
         fs::create_dir_all(&destino).unwrap();
         fs::create_dir_all(&home).unwrap();
