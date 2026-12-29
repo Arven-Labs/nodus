@@ -94,7 +94,7 @@ pub fn adopt(
     writeln!(
         output,
         "Adotado: {} -> {}",
-        plan.source.seguro(),
+        plan.source.display(),
         plan.dest.seguro()
     )
     .context("escrevendo a saída")?;
