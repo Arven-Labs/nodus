@@ -141,7 +141,7 @@ fn escapar_contexto_do_erro(erro: &mut clap::Error) -> bool {
 /// aqui; `--help`/`--version` não têm contexto de argv sanitizado.
 fn escrever_erro(texto: &str) {
     use std::io::Write;
-    let mut saida = std::io::stderr().lock();
+    let mut saida = std::io::stdout().lock();
     let _ = saida
         .write_all(texto.as_bytes())
         .and_then(|()| saida.flush());
