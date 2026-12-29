@@ -62,7 +62,7 @@ fn render_plan(plan: &Plan) -> String {
         Plan::Unlink(plan) => format!(
             "Desfazer a ligação do dotfile: {}\n  remover o symlink {} -> {}\nA pasta-fonte não é alterada; as pastas que o link tenha criado no HOME ficam.\n",
             plan.path,
-            plan.link.seguro(),
+            plan.link.display(),
             plan.target.seguro()
         ),
     }
