@@ -541,12 +541,7 @@ fn path_parts(path: &Path) -> Vec<OsString> {
 }
 
 fn resolve_alias(stack: &mut Vec<OsString>, aliases: &[Vec<OsString>], real_parts: &[OsString]) {
-    if aliases
-        .iter()
-        .any(|alias| alias.as_slice() == stack.as_slice())
-    {
-        *stack = real_parts.to_vec();
-    }
+    let _ = (stack, aliases, real_parts);
 }
 
 #[cfg(test)]
