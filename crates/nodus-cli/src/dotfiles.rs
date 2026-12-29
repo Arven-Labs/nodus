@@ -73,7 +73,7 @@ const CONTAINS_HINT: &str = "Aponte `dotfiles_dir` para uma pasta que não o con
 /// Teto de profundidade de `resolve_secret_dir` (P-29 S4): cada chamada da recursão é um nível
 /// (a chamada inicial é o nível 1; cada descida de componente ou salto de symlink consome um);
 /// acima dele a resolução falha fechada em vez de crescer a pilha sem limite.
-const MAX_RESOLVE_DEPTH: usize = 64;
+const MAX_RESOLVE_DEPTH: usize = 65;
 
 /// Resolve um caminho mesmo quando o destino ainda não existe (P-29): segue symlinks componente a
 /// componente, como o kernel faria, e devolve o caminho onde ele cairia. Usado nas pastas de segredo
