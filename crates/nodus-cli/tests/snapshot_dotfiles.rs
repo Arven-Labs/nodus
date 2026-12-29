@@ -666,6 +666,30 @@ fn o_snapshot_com_home_por_symlink_confere_a_denylist_contra_o_home_real() {
     assert!(errados.is_empty(), "{errados:#?}");
 }
 
+/// P-29 a4 (revisão). HOME que é symlink em loop com caractere de controle no nome: o erro do
+/// snapshot que resolve o HOME troca o controle por `?` no stderr.
+#[test]
+fn o_snapshot_escapa_controle_no_home_em_loop() {
+    let c = cenario("a4c-home-loop-controle", "");
+    let home = c.raiz.join("home\u{1b}[31m");
+    symlink(&home, &home).unwrap();
+    assert!(
+        std::fs::canonicalize(&home).is_err(),
+        "premissa: o HOME do cenário é um loop"
+    );
+    let s = rodar_com(&c, Some(&home), &["snapshot", "--name", "teste"]);
+    assert!(
+        !s.sucesso
+            && s.stderr.contains("resolvendo o HOME")
+            && s.stderr.contains("home?[31m")
+            && !s.stderr.chars().any(|ch| ch.is_control() && ch != '\n')
+            && !arquivo_do_snapshot(&c, "teste").exists(),
+        "sucesso={} stderr={:?}",
+        s.sucesso,
+        s.stderr
+    );
+}
+
 /// A pasta-fonte que é o próprio HOME é recusada (como no `adopt`): nada é gravado.
 #[test]
 fn o_snapshot_recusa_o_proprio_home_como_pasta_fonte() {

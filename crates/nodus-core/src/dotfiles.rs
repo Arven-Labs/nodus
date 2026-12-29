@@ -37,6 +37,16 @@ pub enum DotfileError {
     Denied,
 }
 
+/// Troca caractere de controle por `?` antes de mostrar um alvo de symlink lido do disco (P-29
+/// a4): o texto vai para o stderr e não pode injetar sequência de terminal. A comparação com o
+/// alvo esperado usa o texto original; só a mensagem de erro é escapada.
+fn sem_controle(texto: &str) -> String {
+    texto
+        .chars()
+        .map(|c| if c.is_control() { '?' } else { c })
+        .collect()
+}
+
 /// Aceita só caminho relativo ao `$HOME`, sem `.`, `..` nem componente vazio, e fora da denylist.
 pub fn validate_path(path: &str) -> Result<(), DotfileError> {
     if path.is_empty() {
@@ -419,8 +429,8 @@ pub fn plan_undo_link(
         Observed::Symlink { target: found } if *found == expected => {}
         Observed::Symlink { target: found } => {
             return Err(UndoLinkError::WrongTarget {
-                expected,
-                found: found.clone(),
+                expected: sem_controle(&expected),
+                found: sem_controle(found),
             });
         }
         _ => return Err(UndoLinkError::NotALink),
@@ -484,8 +494,8 @@ pub fn plan_undo_adopt(
         Observed::Symlink { target } if *target == expected => {}
         Observed::Symlink { target } => {
             return Err(UndoAdoptError::WrongTarget {
-                expected,
-                found: target.clone(),
+                expected: sem_controle(&expected),
+                found: sem_controle(target),
             });
         }
         _ => return Err(UndoAdoptError::NotALink),

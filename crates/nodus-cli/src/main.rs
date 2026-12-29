@@ -623,12 +623,13 @@ fn workspace_set(dir: &std::path::Path) -> Result<()> {
 /// variável (pelo caminho real), como no `adopt`.
 fn dotfiles_dir_set(dir: &std::path::Path) -> Result<()> {
     let home = dotfiles::canonical_home(std::env::var("HOME").ok().as_deref())?;
-    let real = std::fs::canonicalize(dir).with_context(|| format!("abrindo {}", dir.display()))?;
+    let real = std::fs::canonicalize(dir)
+        .with_context(|| format!("abrindo {}", dotfiles::sem_controle(dir)))?;
     if !real.is_dir() {
-        anyhow::bail!("{} não é uma pasta", dir.display());
+        anyhow::bail!("{} não é uma pasta", dotfiles::sem_controle(dir));
     }
     nodus_core::dotfiles::validate_dir(&home, &real)
-        .map_err(|e| anyhow::anyhow!("pasta-fonte {}: {e}", dir.display()))?;
+        .map_err(|e| anyhow::anyhow!("pasta-fonte {}: {e}", dotfiles::sem_controle(dir)))?;
     dotfiles::check_source_dir(&home, &real)?;
     let file = config_file()?;
     let previous = config::read(&file)?.dotfiles_dir;
@@ -1073,12 +1074,13 @@ fn snapshot_command(name: Option<String>) -> Result<()> {
         Ok(real) => real,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => home.clone(),
         Err(e) => {
-            return Err(e).with_context(|| format!("resolvendo o HOME {}", home.display()));
+            return Err(e)
+                .with_context(|| format!("resolvendo o HOME {}", dotfiles::sem_controle(&home)));
         }
     };
     let dir = dotfiles_source_dir()?;
     nodus_core::dotfiles::validate_dir(&real_home, &dir)
-        .map_err(|e| anyhow::anyhow!("pasta-fonte {}: {e}", dir.display()))?;
+        .map_err(|e| anyhow::anyhow!("pasta-fonte {}: {e}", dotfiles::sem_controle(&dir)))?;
     dotfiles::check_source_dir_inside(&real_home, &dir)?;
     let name = match name {
         Some(name) => name,

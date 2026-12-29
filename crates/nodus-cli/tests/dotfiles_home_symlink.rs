@@ -327,10 +327,8 @@ fn desfazer_com_dir_do_historico(nome: &str, acao: &str, dir_rel: &str, texto_cr
     desfazer_com_historico_de(&c, acao, &dir)
 }
 
-/// O `~/.bashrc` aponta para `<dir>/.bashrc` (o arquivo já existe lá) e o histórico, escrito à mão,
-/// diz que a ação `acao` foi feita com essa pasta-fonte. Roda `history undo 1` sem terminal.
-fn desfazer_com_historico_de(c: &Cenario, acao: &str, dir: &Path) -> Saida {
-    symlink(dir.join(".bashrc"), c.real.join(".bashrc")).unwrap();
+/// Grava a linha v4 do histórico dizendo que a ação `acao` foi feita com essa pasta-fonte.
+fn escrever_historico_dotfile(c: &Cenario, acao: &str, dir: &Path) {
     let linha = serde_json::json!({
         "version": 4,
         "at_unix": 1,
@@ -349,6 +347,13 @@ fn desfazer_com_historico_de(c: &Cenario, acao: &str, dir: &Path) -> Saida {
     let arquivo = pasta.join("history.jsonl");
     std::fs::write(&arquivo, format!("{linha}\n")).unwrap();
     std::fs::set_permissions(&arquivo, std::fs::Permissions::from_mode(0o600)).unwrap();
+}
+
+/// O `~/.bashrc` aponta para `<dir>/.bashrc` (o arquivo já existe lá) e o histórico, escrito à mão,
+/// diz que a ação `acao` foi feita com essa pasta-fonte. Roda `history undo 1` sem terminal.
+fn desfazer_com_historico_de(c: &Cenario, acao: &str, dir: &Path) -> Saida {
+    symlink(dir.join(".bashrc"), c.real.join(".bashrc")).unwrap();
+    escrever_historico_dotfile(c, acao, dir);
     rodar(c, &c.home, &["history", "undo", "1"])
 }
 
@@ -919,6 +924,87 @@ fn dir_set_falha_fechado_se_nao_consegue_listar_o_home() {
         r.sucesso,
         r.stderr
     );
+}
+
+/// P-29 a4 (variantes, revisão). O destino de uma variante symlink com caractere de controle no
+/// nome não sai cru no stderr: vira `?` antes de ir para a tela.
+#[test]
+fn dir_set_escapa_controle_no_destino_de_variante() {
+    let c = cenario("a4-variante-controle-destino");
+    let fonte = c.raiz.join("dotfiles");
+    std::fs::create_dir_all(&fonte).unwrap();
+    let alvo = fonte.join("segredo\u{1b}[31m");
+    std::fs::write(&alvo, "token\n").unwrap();
+    symlink(&alvo, c.real.join(".bash_history")).unwrap();
+    let r = rodar(
+        &c,
+        &c.home,
+        &["dotfiles", "dir", "set", fonte.to_str().unwrap()],
+    );
+    assert!(
+        !r.sucesso
+            && r.stderr.contains("segredo?[31m")
+            && !r.stderr.chars().any(|ch| ch.is_control() && ch != '\n')
+            && !config_foi_escrito(&c),
+        "sucesso={} stderr={:?}",
+        r.sucesso,
+        r.stderr
+    );
+}
+
+/// P-29 a4 (variantes, revisão). O nome da variante em loop com caractere de controle também não
+/// sai cru no stderr do erro de resolução.
+#[test]
+fn dir_set_escapa_controle_no_nome_de_variante_em_loop() {
+    let c = cenario("a4-variante-controle-nome");
+    let fonte = c.raiz.join("dotfiles");
+    std::fs::create_dir_all(&fonte).unwrap();
+    let ponto = c.real.join(".bash\u{1b}[31m_history");
+    symlink(&ponto, &ponto).unwrap();
+    assert!(
+        std::fs::canonicalize(&ponto).is_err(),
+        "premissa: o symlink da variante é um loop em vez de resolver"
+    );
+    let r = rodar(
+        &c,
+        &c.home,
+        &["dotfiles", "dir", "set", fonte.to_str().unwrap()],
+    );
+    let frase = format!("resolvendo {}", c.real.join(".bash?[31m_history").display());
+    assert!(
+        !r.sucesso
+            && r.stderr.contains(&frase)
+            && !r.stderr.chars().any(|ch| ch.is_control() && ch != '\n')
+            && !config_foi_escrito(&c),
+        "sucesso={} stderr={:?}",
+        r.sucesso,
+        r.stderr
+    );
+}
+
+/// P-29 a4 (revisão). O `history undo` mostra o alvo do symlink lido do disco (`WrongTarget`) com
+/// controle trocado por `?`, tanto no `adopt` quanto no `link`.
+#[test]
+fn undo_escapa_controle_no_alvo_do_symlink() {
+    let errados: Vec<String> = ["adopt", "link"]
+        .iter()
+        .filter_map(|acao| {
+            let c = cenario(&format!("a4-undo-alvo-controle-{acao}"));
+            let dir = c.raiz.join("dotfiles");
+            std::fs::create_dir_all(&dir).unwrap();
+            std::fs::write(dir.join(".bashrc"), "# teste\n").unwrap();
+            let alvo = "/tmp/alvo\u{1b}[31m";
+            symlink(alvo, c.real.join(".bashrc")).unwrap();
+            escrever_historico_dotfile(&c, acao, &dir);
+            let r = rodar(&c, &c.home, &["history", "undo", "1"]);
+            let frase = "o symlink aponta para /tmp/alvo?[31m, não para";
+            (!(!r.sucesso
+                && r.stderr.contains(frase)
+                && !r.stderr.chars().any(|ch| ch.is_control() && ch != '\n')))
+            .then(|| format!("{acao}: sucesso={} stderr={:?}", r.sucesso, r.stderr))
+        })
+        .collect();
+    assert!(errados.is_empty(), "{errados:#?}");
 }
 
 /// Controle: variante comum (arquivo regular, sem symlink) e variante symlink apontando para FORA
