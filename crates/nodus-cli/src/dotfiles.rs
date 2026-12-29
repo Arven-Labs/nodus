@@ -264,7 +264,7 @@ fn check_secret_dirs(home: &Path, dir: &Path, also_contains: bool) -> Result<()>
         }
         check_dir_resolved(dir, std::slice::from_ref(&real)).map_err(|_| {
             anyhow::anyhow!(
-                "a pasta-fonte {} está dentro do destino de {}, um caminho de segredo ou credencial",
+                "a pasta-fonte {} está dentro de {}, um caminho de segredo ou credencial",
                 sem_controle(dir),
                 nome_do_segredo(home, &denied, Some(&real))
             )
