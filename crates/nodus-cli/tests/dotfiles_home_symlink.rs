@@ -1146,6 +1146,37 @@ fn dir_set_recusa_pasta_que_contem_history_aninhada_regular() {
     );
 }
 
+/// P-29 (history aninhada). Pasta symlinkada no caminho do `*_history` (layout stow, ex.:
+/// `~/.config -> ~/dotfiles/config`) também é percorrida quando o destino está na pasta-fonte:
+/// `dir set` recusa a pasta-fonte que contém o histórico.
+#[test]
+fn dir_set_recusa_history_aninhada_atras_de_pasta_symlinkada() {
+    let errados: Vec<String> = [(".config", "config"), (".config/fish", "config/fish")]
+        .iter()
+        .filter_map(|(pasta_no_home, pasta_na_fonte)| {
+            let c = cenario(&format!(
+                "a4-aninhada-symlink-{}",
+                pasta_no_home.replace('.', "").replace('/', "-")
+            ));
+            let fonte = c.raiz.join("dotfiles");
+            let alvo_dir = fonte.join(pasta_na_fonte);
+            std::fs::create_dir_all(&alvo_dir).unwrap();
+            let ponto = c.real.join(pasta_no_home);
+            std::fs::create_dir_all(ponto.parent().unwrap()).unwrap();
+            symlink(&alvo_dir, &ponto).unwrap();
+            std::fs::write(alvo_dir.join("fish_history"), "ls\n").unwrap();
+            let r = rodar(
+                &c,
+                &c.home,
+                &["dotfiles", "dir", "set", fonte.to_str().unwrap()],
+            );
+            (!recusou_por_conter(&r, &c, ".config/fish/fish_history") || config_foi_escrito(&c))
+                .then(|| format!("{pasta_no_home}: sucesso={} stderr={}", r.sucesso, r.stderr))
+        })
+        .collect();
+    assert!(errados.is_empty(), "{errados:#?}");
+}
+
 /// P-29 (history aninhada). Pasta aninhada ilegível falha fechado, dizendo qual pasta, em vez de
 /// ignorar a varredura.
 #[test]
