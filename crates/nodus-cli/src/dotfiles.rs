@@ -9,7 +9,7 @@ use nodus_core::dotfiles::{
     is_denied_home_variant, is_history_file, validate_path,
 };
 use nodus_core::snapshot::{DotfileEntry, dotfile_state};
-use std::collections::HashMap;
+use std::collections::{BinaryHeap, HashMap};
 use std::path::{Path, PathBuf};
 
 /// Troca caractere de controle por `?` antes de pôr um caminho em texto de terminal (P-29):
@@ -270,8 +270,8 @@ struct DeniedPaths {
 /// Os nomes fixos de `denied_dirs` e, para os que existem, o destino resolvido (`canonicalize`,
 /// erros ignorados aqui porque `check_secret_dirs` resolve cada raiz com erro próprio). Um alias
 /// symlinkado de uma pasta negada (ex.: `~/.cfg -> ~/.config`, ou `~/.ssh -> ~/.keys`) pode ser
-/// visitado antes do caminho negado no `read_dir`; o destino resolvido deixa reconhecer o alias
-/// como a raiz fixa e nomear os descendentes pelo caminho lógico fixo.
+/// visitado antes do caminho negado na árvore de nomes; o destino resolvido deixa reconhecer o
+/// alias como a raiz fixa e nomear os descendentes pelo caminho lógico fixo.
 struct Fixos {
     logicos: Vec<PathBuf>,
     reais: Vec<(PathBuf, PathBuf)>,
@@ -295,9 +295,9 @@ impl Fixos {
         self.logicos.iter().any(|fixo| fixo == caminho)
     }
 
-    /// Raízes fixas do mesmo nível apontando para o mesmo destino real (ex.: `.aws` e `.claude`
-    /// ambos symlink para o mesmo cofre): vence o menor caminho lógico mapeado, independente da
-    /// ordem de `denied_dirs`.
+    /// Prefere o destino real com mais componentes; no empate de profundidade do real (ex.: dois
+    /// nomes fixos de um componente, `.aws` e `.claude`, symlink para o mesmo cofre), vence o
+    /// menor caminho lógico mapeado, independente da ordem de `denied_dirs`.
     fn logico_de_real(&self, real: &Path) -> Option<PathBuf> {
         let mut melhor: Option<(usize, PathBuf)> = None;
         for (real_fixo, logico) in &self.reais {
@@ -351,15 +351,16 @@ impl Fixos {
 /// ou recusar "contém" (quebrado com cauda na pasta-fonte). `visitados`
 /// guarda a menor profundidade em que cada pasta real já foi varrida em cada estado (fora ou sob
 /// caminho negado): a mesma pasta por um caminho mais raso, ou pelo estado negado depois do não
-/// negado, volta a ser varrida. No mesmo nível, as entradas de cada pasta são ordenadas por nome
-/// antes da descida, então o primeiro caminho a chegar é o menor caminho lógico (critério estável,
-/// independente da ordem do `read_dir`). Pasta cujo destino resolvido é uma raiz fixa (ou está sob
-/// ela) é visitada pelo caminho lógico fixo, então um alias (`~/.cfg -> ~/.config`) coleta os
-/// descendentes como `~/.config/gh/...`; raízes fixas do mesmo nível e do mesmo destino real
-/// desempatam pelo menor caminho lógico mapeado (`Fixos::logico_de_real`). Symlink sob caminho
-/// negado que resolve para dentro do HOME (ou para um ancestral dele em qualquer das formas de
-/// `HomeForms`: real, cru ou prefixo do cru resolvido) não é descido: o HOME já é varrido do
-/// nível 1 em estado normal e marcar seus
+/// negado, volta a ser varrida. A varredura é em largura por prioridade `(profundidade, caminho
+/// lógico)`: todos os candidatos de um nível são gerados antes de o primeiro do nível ser varrido,
+/// então para cada `(real, estado)` vence o menor caminho lógico do nível mais raso,
+/// independente da ordem do `read_dir` e de `denied_dirs`. Pasta cujo destino resolvido é uma
+/// raiz fixa (ou está sob ela) é visitada pelo caminho lógico fixo, então um alias
+/// (`~/.cfg -> ~/.config`) coleta os descendentes como `~/.config/gh/...`; raízes fixas com o
+/// mesmo destino real desempatam por `Fixos::logico_de_real` (maior profundidade do real, depois
+/// menor caminho lógico mapeado). Symlink sob caminho negado que resolve para dentro do HOME (ou
+/// para um ancestral dele em qualquer das formas de `HomeForms`: real, cru ou prefixo do cru
+/// resolvido) não é descido: o HOME já é varrido do nível 1 em estado normal e marcar seus
 /// symlinks legítimos como descendentes de segredo recusaria pasta-fonte válida (falso positivo
 /// de reentrada, P-29); o symlink em si continua em `descendentes`, e o lado "dentro" de
 /// `check_secret_dir` não o trata como destino de segredo quando ele aponta para o
@@ -387,6 +388,34 @@ fn denied_paths(home: &Path, raw_home: &Path) -> Result<DeniedPaths> {
     Ok(paths)
 }
 
+/// Candidato a diretório da varredura, ordenado para o heap de menor prioridade primeiro:
+/// `(profundidade, caminho lógico)` crescente; `denegado` e `real` só desempatam caminhos iguais
+/// (possível só com o disco mudando entre duas resoluções) para a ordem ser total.
+#[derive(PartialEq, Eq)]
+struct Pendente {
+    profundidade: usize,
+    logico: PathBuf,
+    denegado: bool,
+    real: PathBuf,
+}
+
+impl Ord for Pendente {
+    fn cmp(&self, other: &Self) -> std::cmp::Ordering {
+        other
+            .profundidade
+            .cmp(&self.profundidade)
+            .then_with(|| other.logico.cmp(&self.logico))
+            .then_with(|| other.denegado.cmp(&self.denegado))
+            .then_with(|| other.real.cmp(&self.real))
+    }
+}
+
+impl PartialOrd for Pendente {
+    fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
 fn collect_denied(
     dir: &Path,
     depth: usize,
@@ -395,6 +424,45 @@ fn collect_denied(
     home: &HomeForms<'_>,
     visitados: &mut HashMap<(PathBuf, bool), usize>,
     paths: &mut DeniedPaths,
+) -> Result<()> {
+    let mut pendentes = BinaryHeap::new();
+    visitar_entradas(dir, depth, sob_denegado, fixos, home, paths, &mut pendentes)?;
+    while let Some(pendente) = pendentes.pop() {
+        let Pendente {
+            profundidade,
+            logico,
+            denegado,
+            real,
+        } = pendente;
+        let chave = (real, denegado);
+        if visitados
+            .get(&chave)
+            .is_some_and(|&anterior| anterior <= profundidade)
+        {
+            continue;
+        }
+        visitados.insert(chave, profundidade);
+        visitar_entradas(
+            &logico,
+            profundidade,
+            denegado,
+            fixos,
+            home,
+            paths,
+            &mut pendentes,
+        )?;
+    }
+    Ok(())
+}
+
+fn visitar_entradas(
+    dir: &Path,
+    depth: usize,
+    sob_denegado: bool,
+    fixos: &Fixos,
+    home: &HomeForms<'_>,
+    paths: &mut DeniedPaths,
+    pendentes: &mut BinaryHeap<Pendente>,
 ) -> Result<()> {
     let entries = match std::fs::read_dir(dir) {
         Ok(entries) => entries,
@@ -415,17 +483,9 @@ fn collect_denied(
             return Err(e).with_context(|| contexto);
         }
     };
-    // Ordena por nome para que o primeiro caminho a chegar no mesmo nível seja o menor: `visitados`
-    // guarda só a menor profundidade, então o desempate no mesmo nível fica estável (não depende da
-    // ordem do `read_dir`).
-    let mut entradas = entries
-        .map(|entry| {
-            let entry = entry.with_context(|| format!("listando {}", sem_controle(dir)))?;
-            Ok::<_, anyhow::Error>((entry.file_name(), entry))
-        })
-        .collect::<Result<Vec<_>>>()?;
-    entradas.sort_by(|(a, _), (b, _)| a.cmp(b));
-    for (name, entry) in entradas {
+    for entry in entries {
+        let entry = entry.with_context(|| format!("listando {}", sem_controle(dir)))?;
+        let name = entry.file_name();
         // Os padrões são ASCII: `to_string_lossy` casa nomes fora de UTF-8 e `entry.path()`
         // preserva o caminho original.
         let nome = name.to_string_lossy();
@@ -481,24 +541,13 @@ fn collect_denied(
         let logico_mapeado = fixos.logico_de_real(&real);
         let tele_negado = logico_mapeado.is_some();
         let denegado = fixo || variante_raiz || tele_negado || sob_denegado;
-        let chave = (real, denegado);
-        if visitados
-            .get(&chave)
-            .is_some_and(|&anterior| anterior <= proximo)
-        {
-            continue;
-        }
-        visitados.insert(chave, proximo);
         let proximo_dir = logico_mapeado.unwrap_or(caminho);
-        collect_denied(
-            &proximo_dir,
-            proximo,
+        pendentes.push(Pendente {
+            profundidade: proximo,
+            logico: proximo_dir,
             denegado,
-            fixos,
-            home,
-            visitados,
-            paths,
-        )?;
+            real,
+        });
     }
     Ok(())
 }
@@ -1156,6 +1205,29 @@ mod tests {
         symlink(&segredo, home.join(".a")).unwrap();
         let paths = denied_paths(&home, &home).unwrap();
         assert_eq!(paths.variantes, vec![home.join(".a/x_history")]);
+    }
+
+    #[test]
+    fn collect_denied_escolhe_o_alias_menor_em_subpasta_de_raiz_negada() {
+        // Aliases dentro de uma raiz negada (`~/.ssh/.a` e `~/.ssh/.z` para o mesmo destino):
+        // estado `denegado = true` e o mesmo critério de menor caminho lógico.
+        let tmp = TmpDir::novo();
+        let home = tmp.path().join("home");
+        let fonte = tmp.path().join("dotfiles");
+        let x = tmp.path().join("x");
+        fs::create_dir_all(home.join(".ssh")).unwrap();
+        fs::create_dir_all(&fonte).unwrap();
+        fs::create_dir_all(&x).unwrap();
+        symlink(fonte.join("y"), x.join("leak")).unwrap();
+        symlink(&x, home.join(".ssh/.a")).unwrap();
+        symlink(&x, home.join(".ssh/.z")).unwrap();
+        let paths = denied_paths(&home, &home).unwrap();
+        assert!(
+            paths.descendentes.contains(&home.join(".ssh/.a/leak"))
+                && !paths.descendentes.contains(&home.join(".ssh/.z/leak")),
+            "{:?}",
+            paths.descendentes
+        );
     }
 
     #[test]
