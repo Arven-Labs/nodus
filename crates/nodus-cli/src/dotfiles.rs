@@ -296,7 +296,7 @@ fn collect_variants(
         let proximo = depth + 1;
         if visitados
             .get(&real)
-            .is_some_and(|&anterior| anterior <= proximo)
+            .is_some_and(|&anterior| anterior >= proximo)
         {
             continue;
         }
