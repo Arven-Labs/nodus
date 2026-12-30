@@ -1016,6 +1016,59 @@ mod tests {
     }
 
     #[test]
+    fn denied_paths_nao_reentra_no_home_por_symlink_negado() {
+        let tmp = TmpDir::novo();
+        let base = std::fs::canonicalize(tmp.path()).unwrap();
+        let home = base.join("home");
+        let fonte = base.join("dotfiles");
+        fs::create_dir_all(home.join(".ssh")).unwrap();
+        fs::create_dir_all(home.join(".config")).unwrap();
+        fs::create_dir_all(&fonte).unwrap();
+        fs::write(fonte.join("foo"), "x").unwrap();
+        fs::write(fonte.join(".bashrc"), "x").unwrap();
+        symlink(fonte.join("foo"), home.join(".config/foo")).unwrap();
+        symlink(fonte.join(".bashrc"), home.join(".bashrc")).unwrap();
+        symlink(&home, home.join(".ssh/para_home")).unwrap();
+        symlink(home.join(".config"), home.join(".ssh/para_config")).unwrap();
+        symlink(&base, home.join(".ssh/para_ancestral")).unwrap();
+        let paths = denied_paths(&home).unwrap();
+        assert!(paths.variantes.is_empty());
+        assert_eq!(
+            paths.descendentes,
+            vec![
+                home.join(".ssh/para_ancestral"),
+                home.join(".ssh/para_config"),
+                home.join(".ssh/para_home"),
+            ]
+        );
+    }
+
+    #[test]
+    fn check_source_dir_aceita_dir_no_home_com_descendente_que_aponta_para_o_home() {
+        let tmp = TmpDir::novo();
+        let base = std::fs::canonicalize(tmp.path()).unwrap();
+        let home = base.join("home");
+        let dir = home.join("dotfiles");
+        fs::create_dir_all(&dir).unwrap();
+        fs::create_dir_all(home.join(".ssh")).unwrap();
+        symlink(&home, home.join(".ssh/atalho")).unwrap();
+        assert!(check_source_dir(&home, &dir).is_ok());
+        assert!(check_source_dir_inside(&home, &dir).is_ok());
+    }
+
+    #[test]
+    fn check_source_dir_recusa_raiz_negra_que_aponta_para_o_home() {
+        let tmp = TmpDir::novo();
+        let base = std::fs::canonicalize(tmp.path()).unwrap();
+        let home = base.join("home");
+        let dir = home.join("dotfiles");
+        fs::create_dir_all(&dir).unwrap();
+        symlink(&home, home.join(".ssh")).unwrap();
+        let erro = format!("{:#}", check_source_dir(&home, &dir).unwrap_err());
+        assert!(erro.contains("está dentro do destino de ~/.ssh"), "{erro}");
+    }
+
+    #[test]
     fn denied_paths_inclui_symlinks_descendentes_de_fixos_e_variantes() {
         let tmp = TmpDir::novo();
         let home = tmp.path().join("home");
