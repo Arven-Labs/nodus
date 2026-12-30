@@ -3,6 +3,7 @@
 //! Nunca `git status`: um filtro `clean` hostil o executa mesmo com o isolamento. Aqui só se usa
 //! `for-each-ref`, `rev-parse`, `config --local --get` e, a pedido, `fetch` do `origin`.
 
+use crate::history::is_valid_commit;
 use crate::inventory::ParseError;
 use crate::runner::{CommandRunner, RunnerError, exit_description};
 use serde::Serialize;
@@ -169,7 +170,7 @@ pub fn parse_branches(output: &str) -> Result<Vec<BranchLine>, ParseError> {
         let [head, name, commit, upstream, track] = fields[..] else {
             return Err(invalid());
         };
-        if !matches!(head, "*" | " ") || name.is_empty() || commit.is_empty() {
+        if !matches!(head, "*" | " ") || name.is_empty() || !is_valid_commit(commit) {
             return Err(invalid());
         }
         let (ahead, behind, gone) =
@@ -256,7 +257,7 @@ pub fn inspect_repo(runner: &dyn CommandRunner, name: &str, path: &str, fetch: b
         None => match run_git(runner, path, &["rev-parse", "--short", "HEAD"]) {
             Ok(saida) => {
                 let commit = saida.trim();
-                if commit.chars().any(char::is_control) {
+                if !commit.is_empty() && !is_valid_commit(commit) {
                     return RepoStatus::com_erro(name, path, "commit inválido".to_string());
                 }
                 status.commit = (!commit.is_empty()).then(|| commit.to_string());

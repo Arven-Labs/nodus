@@ -333,7 +333,9 @@ pub fn entry_from_update(
 
 /// Commit em hexadecimal, de 4 a 64 dígitos (SHA-1 e SHA-256, curto ou inteiro): vai para a tela e
 /// para um comando que o usuário pode colar, então nada de escape de terminal nem de opção do git.
-fn is_valid_commit(commit: &str) -> bool {
+/// Também é a regra que a leitura do histórico aplica aos commits: `repos` e `sync` validam a saída
+/// do git antes de gravar, e `append` recusa qualquer entrada que a leitura recusaria.
+pub fn is_valid_commit(commit: &str) -> bool {
     (4..=64).contains(&commit.len()) && commit.bytes().all(|b| b.is_ascii_hexdigit())
 }
 
