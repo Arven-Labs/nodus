@@ -1087,6 +1087,33 @@ mod tests {
     }
 
     #[test]
+    fn validate_dir_nomeia_o_segredo_conhecido() {
+        let casos = [
+            ("/home/u/.ssh", "~/.ssh"),
+            ("/home/u/.ssh/dotfiles", "~/.ssh"),
+            ("/home/u/.config/gh/x", "~/.config/gh"),
+            ("/home/u/.claude.json/x", "~/.claude.json"),
+            ("/home/u/.config/foo_history", "~/.config/foo_history"),
+            // `.ssh` vem antes de `*_history` na mesma ordem do `is_denied`.
+            ("/home/u/.ssh/foo_history", "~/.ssh"),
+        ];
+        let mut errados = Vec::new();
+        for (dir, segredo) in casos {
+            let esperado = format!(
+                "a pasta-fonte {dir} está dentro do destino de {segredo}, um caminho de segredo ou credencial"
+            );
+            match validate_dir(Path::new(HOME), Path::new(dir)) {
+                Ok(()) => errados.push(format!("{dir}: aceitou")),
+                Err(e) if e.to_string() != esperado => {
+                    errados.push(format!("{dir}: {e}"));
+                }
+                Err(_) => {}
+            }
+        }
+        assert!(errados.is_empty(), "{errados:#?}");
+    }
+
+    #[test]
     fn pasta_fonte_recusa_a_denylist_e_o_proprio_home() {
         for dir in [
             "/home/u/.ssh",

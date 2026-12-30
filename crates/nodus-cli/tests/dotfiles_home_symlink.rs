@@ -116,7 +116,11 @@ fn link_all_com_home_symlink_pula_o_item_cuja_fonte_esta_em_pasta_de_segredo() {
         .lines()
         .find(|l| l.contains(".bashrc: pulado:"))
         .unwrap_or_else(|| panic!("o .bashrc não aparece como pulado: {}", r.stdout));
-    assert!(linha.contains("segredo ou credencial"), "{linha}");
+    let esperado = format!(
+        "a pasta-fonte {} está dentro do destino de ~/.ssh, um caminho de segredo ou credencial",
+        ssh.display()
+    );
+    assert!(linha.contains(&esperado), "{linha}");
     assert!(
         std::fs::symlink_metadata(c.real.join(".bashrc")).is_err(),
         "o link não devia ter sido criado"
@@ -385,10 +389,20 @@ fn undo_com_home_symlink_recusa_dir_de_segredo_escrito_com_o_texto_cru_do_home()
         .flat_map(|acao| [".ssh", ".config/gh"].map(|dir| (*acao, dir)))
         .filter_map(|(acao, dir)| {
             let nome = format!("undo-cru-{acao}{}", dir.replace('/', "-"));
-            let r = desfazer_com_dir_do_historico(&nome, acao, dir, true);
+            let c = cenario(&nome);
+            let real = c.real.join(dir);
+            std::fs::create_dir_all(&real).unwrap();
+            std::fs::write(real.join(".bashrc"), "# teste\n").unwrap();
+            let cru = c.home.join(dir);
+            let r = desfazer_com_historico_de(&c, acao, &cru);
+            let esperado = format!(
+                "a pasta-fonte {} está dentro do destino de ~/{dir} ({}), um caminho de segredo ou credencial",
+                cru.display(),
+                real.display()
+            );
             (r.sucesso
                 || !r.stderr.contains("pasta-fonte inválida")
-                || !r.stderr.contains("segredo ou credencial"))
+                || !r.stderr.contains(&esperado))
             .then(|| format!("{acao} {dir}: sucesso={} stderr={}", r.sucesso, r.stderr))
         })
         .collect();

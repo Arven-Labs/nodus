@@ -557,8 +557,12 @@ fn o_snapshot_recusa_pasta_fonte_dentro_de_uma_pasta_de_segredo() {
     std::fs::create_dir_all(&ssh).unwrap();
     config_com_fonte(&c, &ssh);
     let s = rodar(&c, &["snapshot", "--name", "teste"]);
+    let esperado = format!(
+        "a pasta-fonte {} está dentro do destino de ~/.ssh, um caminho de segredo ou credencial",
+        ssh.display()
+    );
     assert!(
-        recusou_por_segredo(&s) && s.stderr.contains(&format!("pasta-fonte {}", ssh.display())),
+        recusou_por_segredo(&s) && s.stderr.contains(&esperado),
         "sucesso={} stderr={}",
         s.sucesso,
         s.stderr
