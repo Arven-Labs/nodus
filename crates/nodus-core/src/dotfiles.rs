@@ -78,14 +78,31 @@ pub fn is_history_file(name: &str) -> bool {
     name.ends_with("_history")
 }
 
-/// Compara por componente, não por prefixo de texto: `.sshrc` não é `.ssh`.
-fn is_denied(parts: &[&str]) -> bool {
+/// Caminho relativo ao HOME do segredo conhecido que casa por componente, na mesma ordem de
+/// `is_denied`: primeiro componente fixo ou `.claude*`, `.config/gh`, ou o componente final
+/// `*_history`. Puro: não resolve symlink.
+fn denied_relative(parts: &[&str]) -> Option<PathBuf> {
     let first = parts[0];
     let last = parts[parts.len() - 1];
-    DENIED_FIRST.contains(&first)
-        || is_claude_variant(first)
-        || (first == ".config" && parts.get(1) == Some(&"gh"))
-        || is_history_file(last)
+    if DENIED_FIRST.contains(&first) || is_claude_variant(first) {
+        return Some(PathBuf::from(first));
+    }
+    if first == ".config" && parts.get(1) == Some(&"gh") {
+        return Some(PathBuf::from(".config").join("gh"));
+    }
+    if is_history_file(last) {
+        let mut rel = PathBuf::new();
+        for part in parts {
+            rel.push(part);
+        }
+        return Some(rel);
+    }
+    None
+}
+
+/// Compara por componente, não por prefixo de texto: `.sshrc` não é `.ssh`.
+fn is_denied(parts: &[&str]) -> bool {
+    denied_relative(parts).is_some()
 }
 
 /// Nome de uma entrada do primeiro nível do HOME que é variante sem nome fixo da denylist:
@@ -191,6 +208,12 @@ pub enum DirError {
     IsHome,
     #[error("a pasta-fonte está dentro de um caminho de segredo ou credencial")]
     Denied,
+    #[error(
+        "a pasta-fonte {} está dentro do destino de ~/{}, um caminho de segredo ou credencial",
+        .dir.display(),
+        .segredo.display()
+    )]
+    DeniedSecret { dir: PathBuf, segredo: PathBuf },
 }
 
 /// A parte da validação que não precisa do HOME: absoluta e sem componente estranho. É o que o
@@ -224,8 +247,13 @@ pub fn validate_dir(home: &Path, dir: &Path) -> Result<(), DirError> {
     }
     if let Ok(relative) = dir.strip_prefix(home) {
         let parts: Vec<&str> = relative.iter().filter_map(|c| c.to_str()).collect();
-        if !parts.is_empty() && is_denied(&parts) {
-            return Err(DirError::Denied);
+        if !parts.is_empty() {
+            if let Some(segredo) = denied_relative(&parts) {
+                return Err(DirError::DeniedSecret {
+                    dir: dir.to_path_buf(),
+                    segredo,
+                });
+            }
         }
     }
     Ok(())
@@ -1115,16 +1143,19 @@ mod tests {
 
     #[test]
     fn pasta_fonte_recusa_a_denylist_e_o_proprio_home() {
-        for dir in [
-            "/home/u/.ssh",
-            "/home/u/.ssh/dotfiles",
-            "/home/u/.gnupg/x",
-            "/home/u/.config/gh/x",
-            "/home/u/.aws",
+        for (dir, segredo) in [
+            ("/home/u/.ssh", ".ssh"),
+            ("/home/u/.ssh/dotfiles", ".ssh"),
+            ("/home/u/.gnupg/x", ".gnupg"),
+            ("/home/u/.config/gh/x", ".config/gh"),
+            ("/home/u/.aws", ".aws"),
         ] {
             assert_eq!(
                 validate_dir(Path::new(HOME), Path::new(dir)),
-                Err(DirError::Denied),
+                Err(DirError::DeniedSecret {
+                    dir: PathBuf::from(dir),
+                    segredo: PathBuf::from(segredo),
+                }),
                 "{dir}"
             );
         }
@@ -1243,7 +1274,10 @@ mod tests {
                 &observed,
                 REGULAR | 0o644
             ),
-            Err(AdoptError::Dir(DirError::Denied))
+            Err(AdoptError::Dir(DirError::DeniedSecret {
+                dir: PathBuf::from("/home/u/.ssh/dot"),
+                segredo: PathBuf::from(".ssh"),
+            }))
         );
         // Com a pasta-fonte igual ao HOME, o destino seria o próprio arquivo.
         assert_eq!(

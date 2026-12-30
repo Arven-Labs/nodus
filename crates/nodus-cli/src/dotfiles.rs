@@ -322,6 +322,28 @@ fn nome_do_segredo(home: &Path, denied: &Path, destino: Option<&Path>) -> String
     }
 }
 
+/// Formata a recusa de `validate_dir` como o `check_secret_dirs`: nome lógico e destino resolvido
+/// entre parênteses só quando difere (os mesmos `nome_do_segredo`/`sem_controle`). O destino é
+/// resolvido só para a mensagem: erro de resolução cai no lógico, sem trocar a recusa. Outros
+/// erros de `validate_dir` passam como vieram.
+pub(crate) fn erro_validate_dir(
+    home: &Path,
+    erro: nodus_core::dotfiles::DirError,
+) -> anyhow::Error {
+    match erro {
+        nodus_core::dotfiles::DirError::DeniedSecret { dir, segredo } => {
+            let denied = home.join(&segredo);
+            let destino = resolve_secret_dir(&denied).ok().flatten();
+            anyhow::anyhow!(
+                "a pasta-fonte {} está dentro do destino de {}, um caminho de segredo ou credencial",
+                sem_controle(&dir),
+                nome_do_segredo(home, &denied, destino.as_deref())
+            )
+        }
+        outro => anyhow::Error::new(outro),
+    }
+}
+
 fn check_secret_dirs(home: &Path, dir: &Path, also_contains: bool) -> Result<()> {
     for denied in denied_dirs(home)
         .into_iter()

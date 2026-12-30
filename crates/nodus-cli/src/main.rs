@@ -755,8 +755,12 @@ fn dotfiles_dir_set(dir: &std::path::Path) -> Result<()> {
     if !real.is_dir() {
         anyhow::bail!("{} não é uma pasta", dotfiles::sem_controle(dir));
     }
-    nodus_core::dotfiles::validate_dir(&home, &real)
-        .map_err(|e| anyhow::anyhow!("pasta-fonte {}: {e}", dotfiles::sem_controle(dir)))?;
+    nodus_core::dotfiles::validate_dir(&home, &real).map_err(|e| match e {
+        e @ nodus_core::dotfiles::DirError::DeniedSecret { .. } => {
+            dotfiles::erro_validate_dir(&home, e)
+        }
+        e => anyhow::anyhow!("pasta-fonte {}: {e}", dotfiles::sem_controle(dir)),
+    })?;
     dotfiles::check_source_dir(&home, &real)?;
     let file = config_file()?;
     let previous = config::read(&file)?.dotfiles_dir;
@@ -1206,8 +1210,12 @@ fn snapshot_command(name: Option<String>) -> Result<()> {
         }
     };
     let dir = dotfiles_source_dir()?;
-    nodus_core::dotfiles::validate_dir(&real_home, &dir)
-        .map_err(|e| anyhow::anyhow!("pasta-fonte {}: {e}", dotfiles::sem_controle(&dir)))?;
+    nodus_core::dotfiles::validate_dir(&real_home, &dir).map_err(|e| match e {
+        e @ nodus_core::dotfiles::DirError::DeniedSecret { .. } => {
+            dotfiles::erro_validate_dir(&real_home, e)
+        }
+        e => anyhow::anyhow!("pasta-fonte {}: {e}", dotfiles::sem_controle(&dir)),
+    })?;
     dotfiles::check_source_dir_inside(&real_home, &dir)?;
     let name = match name {
         Some(name) => name,
