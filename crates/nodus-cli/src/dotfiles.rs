@@ -253,7 +253,7 @@ impl<'a> HomeForms<'a> {
             || self
                 .raw_ancestors
                 .iter()
-                .any(|ancestral| ancestral.starts_with(real))
+                .any(|ancestral| ancestral.starts_with(real) && ancestral == self.real)
     }
 }
 
