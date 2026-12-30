@@ -71,7 +71,10 @@ pub fn canonical_home(home: Option<&str>) -> Result<PathBuf> {
 /// para fora do HOME e da pasta-fonte, porque qualquer pasta pode ser ancestral de um `*_history`
 /// (`~/.local/share -> /mnt/share` com `fish/fish_history/key` apontando para a fonte); e os
 /// symlinks descendentes de qualquer caminho negado (ex.: `~/.ssh/id_rsa -> <pasta-fonte>/chave`),
-/// que ficam no mesmo teto de níveis.
+/// que ficam no mesmo teto de níveis. Symlink sob caminho negado que resolve para dentro do HOME
+/// (na raiz, subpasta ou ancestral) não é descido, para não reclassificar symlinks legítimos do
+/// HOME; o symlink em si continua em `descendentes`, e o lado "dentro" não se aplica quando o
+/// destino é o HOME/ancestral (ver `denied_paths` e `check_secret_dir`).
 pub fn check_source_dir(home: &Path, dir: &Path) -> Result<()> {
     check_secret_dirs(home, dir, true)
 }
@@ -290,7 +293,9 @@ impl Fixos {
 /// normal e marcar seus symlinks legítimos como descendentes de segredo recusaria pasta-fonte
 /// válida (falso positivo de reentrada, P-29); o symlink em si continua em `descendentes`, e o
 /// lado "dentro" de `check_secret_dir` não o trata como destino de segredo quando ele aponta
-/// para o HOME/ancestral.
+/// para o HOME/ancestral. Não descer deixa de coletar os symlinks dessa subárvore do HOME
+/// alcançada pelo symlink negado (que passariam a apontar para a pasta-fonte); o symlink em si,
+/// o destino dele ("dentro"/"contém") e as raízes e variantes do HOME continuam checados.
 fn denied_paths(home: &Path) -> Result<DeniedPaths> {
     let mut paths = DeniedPaths {
         variantes: Vec::new(),
@@ -1109,6 +1114,41 @@ mod tests {
         symlink(&home, home.join(".ssh/atalho")).unwrap();
         assert!(check_source_dir(&home, &dir).is_ok());
         assert!(check_source_dir_inside(&home, &dir).is_ok());
+    }
+
+    #[test]
+    fn check_source_dir_aceita_dir_no_home_com_variante_que_aponta_para_o_home() {
+        let tmp = TmpDir::novo();
+        let base = std::fs::canonicalize(tmp.path()).unwrap();
+        let home = base.join("home");
+        let dir = home.join("dotfiles");
+        fs::create_dir_all(&dir).unwrap();
+        fs::create_dir_all(home.join(".claude-extra")).unwrap();
+        symlink(&home, home.join(".claude-extra/atalho")).unwrap();
+        assert!(check_source_dir(&home, &dir).is_ok());
+        assert!(check_source_dir_inside(&home, &dir).is_ok());
+    }
+
+    #[test]
+    fn check_source_dir_recusa_pasta_dentro_de_descendente_que_aponta_para_dentro_do_home() {
+        let errados: Vec<String> = [".ssh", ".claude-extra"]
+            .iter()
+            .filter_map(|raiz| {
+                let tmp = TmpDir::novo();
+                let base = std::fs::canonicalize(tmp.path()).unwrap();
+                let home = base.join("home");
+                let dir = home.join("segredos/sub");
+                fs::create_dir_all(&dir).unwrap();
+                fs::create_dir_all(home.join(raiz)).unwrap();
+                symlink(home.join("segredos"), home.join(raiz).join("atalho")).unwrap();
+                let erro = check_source_dir(&home, &dir)
+                    .map(|()| "aceitou".to_string())
+                    .unwrap_or_else(|e| format!("{e:#}"));
+                let esperado = format!("está dentro do destino de ~/{raiz}/atalho (");
+                (!erro.contains(&esperado)).then(|| format!("{raiz}: {erro}"))
+            })
+            .collect();
+        assert!(errados.is_empty(), "{errados:#?}");
     }
 
     #[test]
