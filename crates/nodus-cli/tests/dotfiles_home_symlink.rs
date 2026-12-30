@@ -2102,6 +2102,202 @@ fn cenario_com_descendente_para_cofre(nome: &str, segredo: &str) -> (Cenario, Pa
     (c, dir)
 }
 
+/// `<raiz> -> <raiz>/cofre/<nome>` (fora do HOME e da pasta-fonte), onde `<raiz>` é uma raiz negada
+/// (`~/.ssh`, `~/.claude-extra`) ou ancestral de uma (`~/.config`), e um descendente dentro do
+/// cofre apontando para `<fonte>/segredo-versionado`.
+fn cenario_com_raiz_negra_symlinkada_para_fora(
+    nome: &str,
+    raiz: &str,
+    filho: &str,
+) -> (Cenario, PathBuf) {
+    let c = cenario(nome);
+    let fonte = c.raiz.join("dotfiles");
+    let destino = fonte.join("segredo-versionado");
+    std::fs::create_dir_all(&fonte).unwrap();
+    std::fs::write(fonte.join(".bashrc"), "# teste\n").unwrap();
+    std::fs::write(&destino, "token\n").unwrap();
+    let cofre = c.raiz.join("cofre").join(raiz.trim_start_matches('.'));
+    std::fs::create_dir_all(&cofre).unwrap();
+    let raiz_home = c.real.join(raiz);
+    std::fs::create_dir_all(raiz_home.parent().unwrap()).unwrap();
+    symlink(&cofre, &raiz_home).unwrap();
+    std::fs::create_dir_all(cofre.join(filho).parent().unwrap()).unwrap();
+    symlink(&destino, cofre.join(filho)).unwrap();
+    assert_eq!(
+        std::fs::canonicalize(c.home.join(raiz)).unwrap(),
+        cofre,
+        "premissa: a raiz negada resolve para o cofre, fora do HOME"
+    );
+    assert_eq!(
+        std::fs::canonicalize(c.home.join(raiz).join(filho)).unwrap(),
+        destino,
+        "premissa: o descendente resolve para dentro da pasta-fonte"
+    );
+    assert!(
+        !cofre.starts_with(&c.real),
+        "premissa: o cofre está fora do HOME real"
+    );
+    (c, fonte)
+}
+
+/// P-29 (descendentes). A raiz negada (`~/.ssh` ou a variante `~/.claude-extra`) ou o ancestral
+/// de raiz fixa (`~/.config`, para chegar a `.config/gh`) é symlink para fora do HOME e da
+/// pasta-fonte: o descendente dentro dela que aponta para a fonte é coletado e `dir set` recusa a
+/// pasta-fonte que contém o destino.
+#[test]
+fn dir_set_recusa_pasta_que_contem_destino_de_descendente_de_raiz_negra_symlinkada_para_fora() {
+    let errados: Vec<String> = [
+        (".ssh", "id_rsa"),
+        (".claude-extra", "key"),
+        (".config", "gh/hosts.yml"),
+    ]
+    .iter()
+    .filter_map(|(raiz, filho)| {
+        let nome = format!("a4-desc-raiz-fora-dir-set-{}", raiz.trim_start_matches('.'));
+        let (c, fonte) = cenario_com_raiz_negra_symlinkada_para_fora(&nome, raiz, filho);
+        let r = rodar(
+            &c,
+            &c.home,
+            &["dotfiles", "dir", "set", fonte.to_str().unwrap()],
+        );
+        let destino = fonte.join("segredo-versionado");
+        let esperado = format!(
+            "a pasta-fonte {} contém ~/{raiz}/{filho} ({}), um caminho de segredo ou credencial",
+            fonte.display(),
+            destino.display()
+        );
+        (!(!r.sucesso && r.stderr.contains(&esperado) && !config_foi_escrito(&c)))
+            .then(|| format!("{raiz}: sucesso={} stderr={}", r.sucesso, r.stderr))
+    })
+    .collect();
+    assert!(errados.is_empty(), "{errados:#?}");
+}
+
+/// P-29 (descendentes). Um symlink de pasta sob a raiz negada symlinkada para fora
+/// (`~/.ssh/atalho -> cofre/comum`) também é descido, e o descendente dentro dele que aponta para
+/// a pasta-fonte é coletado: `dir set` recusa a pasta-fonte que contém o destino.
+#[test]
+fn dir_set_recusa_pasta_que_contem_destino_de_descendente_atras_de_symlink_de_pasta_em_raiz_negra_para_fora()
+ {
+    let c = cenario("a4-desc-raiz-fora-aninhado");
+    let fonte = c.raiz.join("dotfiles");
+    let destino = fonte.join("segredo-versionado");
+    std::fs::create_dir_all(&fonte).unwrap();
+    std::fs::write(&destino, "token\n").unwrap();
+    let cofre = c.raiz.join("cofre");
+    let ssh = cofre.join("ssh");
+    let comum = cofre.join("comum");
+    std::fs::create_dir_all(&ssh).unwrap();
+    std::fs::create_dir_all(&comum).unwrap();
+    symlink(&ssh, c.real.join(".ssh")).unwrap();
+    symlink(&comum, ssh.join("atalho")).unwrap();
+    symlink(&destino, comum.join("solto")).unwrap();
+    let r = rodar(
+        &c,
+        &c.home,
+        &["dotfiles", "dir", "set", fonte.to_str().unwrap()],
+    );
+    let esperado = format!(
+        "a pasta-fonte {} contém ~/.ssh/atalho/solto ({}), um caminho de segredo ou credencial",
+        fonte.display(),
+        destino.display()
+    );
+    assert!(
+        !r.sucesso && r.stderr.contains(&esperado) && !config_foi_escrito(&c),
+        "sucesso={} stderr={}",
+        r.sucesso,
+        r.stderr
+    );
+}
+
+/// P-29 (descendentes). `adopt`, `link` e `link --all` com o `dotfiles_dir` contendo o destino de
+/// um descendente de raiz negada symlinkada para fora também recusam.
+#[test]
+fn adopt_link_e_link_all_recusam_pasta_fonte_com_descendente_de_raiz_negra_symlinkada_para_fora() {
+    let errados: Vec<String> = [
+        ("adopt", vec![".bashrc"]),
+        ("link", vec![".bashrc"]),
+        ("link", vec!["--all"]),
+    ]
+    .iter()
+    .flat_map(|(comando, resto)| {
+        [
+            (".ssh", "id_rsa"),
+            (".claude-extra", "key"),
+            (".config", "gh/hosts.yml"),
+        ]
+        .into_iter()
+        .map(move |(raiz, filho)| (*comando, resto.clone(), raiz, filho))
+    })
+    .filter_map(|(comando, resto, raiz, filho)| {
+        let nome = format!(
+            "a4-desc-raiz-fora-{comando}-{}-{}",
+            raiz.trim_start_matches('.'),
+            if resto[0].starts_with('-') {
+                "all"
+            } else {
+                "um"
+            }
+        );
+        let (c, fonte) = cenario_com_raiz_negra_symlinkada_para_fora(&nome, raiz, filho);
+        if comando == "adopt" {
+            std::fs::write(c.real.join(".bashrc"), "# no HOME\n").unwrap();
+        }
+        config_com_dir(&c, &fonte);
+        let mut args = vec!["dotfiles", comando];
+        args.extend(resto.iter().copied());
+        let r = rodar(&c, &c.home, &args);
+        let destino = fonte.join("segredo-versionado");
+        let esperado = format!(
+            "a pasta-fonte {} contém ~/{raiz}/{filho} ({}), um caminho de segredo ou credencial",
+            fonte.display(),
+            destino.display()
+        );
+        let sem_symlink_no_home = std::fs::symlink_metadata(c.real.join(".bashrc"))
+            .map_or(true, |meta| !meta.file_type().is_symlink());
+        (!(!r.sucesso && r.stderr.contains(&esperado) && sem_symlink_no_home)).then(|| {
+            format!(
+                "{comando} {resto:?} {raiz}: sucesso={} symlink_no_home={} stderr={}",
+                r.sucesso, !sem_symlink_no_home, r.stderr
+            )
+        })
+    })
+    .collect();
+    assert!(errados.is_empty(), "{errados:#?}");
+}
+
+/// P-29 (descendentes). `history undo` recusa um `dir` dentro do destino de um descendente de
+/// raiz negada symlinkada para fora.
+#[test]
+fn undo_recusa_dir_dentro_do_destino_de_descendente_de_raiz_negra_symlinkada_para_fora() {
+    let errados: Vec<String> = ["adopt", "link"]
+        .iter()
+        .filter_map(|acao| {
+            let c = cenario(&format!("a4-desc-raiz-fora-undo-{acao}"));
+            let cofre = c.raiz.join("cofre/ssh");
+            let segredo = c.raiz.join("cofre/segredo");
+            let dir = segredo.join("dot");
+            std::fs::create_dir_all(&dir).unwrap();
+            std::fs::write(dir.join(".bashrc"), "# teste\n").unwrap();
+            std::fs::create_dir_all(&cofre).unwrap();
+            symlink(&cofre, c.real.join(".ssh")).unwrap();
+            symlink(&segredo, cofre.join("chaves")).unwrap();
+            let r = desfazer_com_historico_de(&c, acao, &dir);
+            let esperado = format!(
+                "a pasta-fonte {} está dentro do destino de ~/.ssh/chaves ({}), um caminho de segredo ou credencial",
+                dir.display(),
+                segredo.display()
+            );
+            (!(!r.sucesso
+                && r.stderr.contains(&esperado)
+                && r.stderr.matches("pasta-fonte").count()
+                    == esperado.matches("pasta-fonte").count()))
+            .then(|| format!("{acao}: sucesso={} stderr={}", r.sucesso, r.stderr))
+        })
+        .collect();
+    assert!(errados.is_empty(), "{errados:#?}");
+}
+
 /// P-29 (descendentes). `dir set` recusa a pasta-fonte que contém o destino de um symlink
 /// descendente de nome fixo e não grava o config.
 #[test]

@@ -643,6 +643,35 @@ fn o_snapshot_recusa_pasta_fonte_dentro_do_destino_de_symlink_descendente_de_nom
     );
 }
 
+/// P-29 (descendentes). `~/.ssh -> <raiz>/cofre/ssh` e `cofre/ssh/chaves -> cofre/segredo`: a
+/// pasta-fonte mora em `cofre/segredo/dot`; o snapshot recusa pelo destino resolvido do descendente
+/// atrás da raiz negada symlinkada para fora do HOME e da pasta-fonte.
+#[test]
+fn o_snapshot_recusa_pasta_fonte_dentro_do_destino_de_descendente_de_raiz_negra_symlinkada_para_fora()
+ {
+    let c = cenario("a4c-desc-raiz-fora", "");
+    montar_home(&c);
+    let cofre = c.raiz.join("cofre/ssh");
+    let segredo = c.raiz.join("cofre/segredo");
+    let fonte = segredo.join("dot");
+    std::fs::create_dir_all(&fonte).unwrap();
+    std::fs::create_dir_all(&cofre).unwrap();
+    symlink(&cofre, c.home.join(".ssh")).unwrap();
+    symlink(&segredo, cofre.join("chaves")).unwrap();
+    config_com_fonte(&c, &fonte);
+    let s = rodar(&c, &["snapshot", "--name", "teste"]);
+    let frase = format!(
+        "está dentro do destino de ~/.ssh/chaves ({}), um caminho de segredo ou credencial",
+        segredo.display()
+    );
+    assert!(
+        recusou_por_segredo(&s) && s.stderr.contains(&frase) && !fonte.join(".nodus").exists(),
+        "sucesso={} stderr={}",
+        s.sucesso,
+        s.stderr
+    );
+}
+
 /// Layout stow: `~/.ssh -> ~/dotfiles/ssh`, a pasta-fonte CONTÉM o destino. O snapshot não copia
 /// segredo nenhum (só grava o JSON do inventário), então esse lado da denylist não vale aqui, como
 /// no `undo`: o snapshot grava.
