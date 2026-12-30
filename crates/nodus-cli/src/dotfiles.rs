@@ -572,7 +572,7 @@ fn check_secret_dir(
     }
     // Só ancestral (sem o ramo "dentro" de `reentra_no_home`): descendente apontando para dentro
     // do HOME continua recusando a pasta-fonte que contém o destino (P-29).
-    let home_ou_ancestral = formas.e_ancestral_do_home(&real);
+    let home_ou_ancestral = formas.real.starts_with(&real);
     if lexical_contains || !home_ou_ancestral {
         check_dir_resolved(dir, std::slice::from_ref(&real)).map_err(|_| {
             anyhow::Error::msg(frase_dentro_do_destino(
