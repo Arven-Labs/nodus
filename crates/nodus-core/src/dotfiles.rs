@@ -249,11 +249,8 @@ pub fn validate_dir(home: &Path, dir: &Path) -> Result<(), DirError> {
     }
     if let Ok(relative) = dir.strip_prefix(home) {
         let parts: Vec<&str> = relative.iter().filter_map(|c| c.to_str()).collect();
-        if let Some(segredo) = denied_relative(&parts) {
-            return Err(DirError::DeniedSecret {
-                dir: dir.to_path_buf(),
-                segredo,
-            });
+        if denied_relative(&parts).is_some() {
+            return Err(DirError::Denied);
         }
     }
     Ok(())
