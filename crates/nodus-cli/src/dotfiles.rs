@@ -68,9 +68,9 @@ pub fn canonical_home(home: Option<&str>) -> Result<PathBuf> {
 /// nomes fixos de `denied_dirs`, resolve as variantes encontradas no HOME por `denied_paths`:
 /// `.claude*` e `*_history` no primeiro nível e `*_history` até `MAX_VARIANT_DEPTH` níveis
 /// (`.config/fish/fish_history`), seguindo pasta que é symlink quando o destino resolvido está
-/// dentro do HOME ou da pasta-fonte, quando a pasta é uma raiz negada (`~/.ssh ->
-/// /mnt/cofre/ssh`), ancestral de uma (`~/.config -> /mnt/configs`) ou está sob caminho negado; e
-/// os symlinks descendentes de qualquer caminho negado (ex.: `~/.ssh/id_rsa ->
+/// dentro do HOME ou da pasta-fonte ou sob uma raiz fixa, quando a pasta é uma raiz negada
+/// (`~/.ssh -> /mnt/cofre/ssh`), ancestral de uma (`~/.config -> /mnt/configs`) ou está sob
+/// caminho negado; e os symlinks descendentes de qualquer caminho negado (ex.: `~/.ssh/id_rsa ->
 /// <pasta-fonte>/chave`), que ficam no mesmo teto de níveis.
 pub fn check_source_dir(home: &Path, dir: &Path) -> Result<()> {
     check_secret_dirs(home, dir, true)
@@ -271,15 +271,16 @@ impl Fixos {
 /// descendentes de `.config/gh` param antes dos de `.ssh`; mais fundo fica de fora). HOME ausente
 /// ou que não é pasta (o `snapshot` com HOME inexistente) não tem caminhos extras; outro erro ao
 /// listar ou resolver qualquer nível falha fechado. Pasta que é symlink é seguida com o caminho
-/// lógico quando o destino resolvido está dentro do HOME ou da pasta-fonte (`source_dir`), quando
-/// a pasta é uma raiz negada (`~/.ssh -> /mnt/cofre/ssh`, variante `.claude-extra -> ...`) ou
-/// ancestral de uma raiz fixa (`~/.config -> /mnt/configs`, para chegar a `.config/gh`), ou quando
-/// a pasta está sob caminho negado (descendentes de `~/.ssh` também são varridos em destino
-/// externo): os descendentes dentro desse destino fora do HOME são varridos como sob caminho
-/// negado, no mesmo teto. Um symlink quebrado ou em loop é pulado na descida, mas se está sob
-/// caminho negado entra em `descendentes` e a resolução em `check_secret_dirs` pode falhar
-/// fechado (loop) ou recusar "contém" (quebrado com cauda na pasta-fonte). Symlink comum para
-/// destino fora dos dois, que não é raiz nem ancestral de raiz negada, não é seguido. `visitados`
+/// lógico quando o destino resolvido está dentro do HOME ou da pasta-fonte (`source_dir`) ou sob
+/// uma raiz fixa (alias dela), quando a pasta é uma raiz negada (`~/.ssh -> /mnt/cofre/ssh`,
+/// variante `.claude-extra -> ...`) ou ancestral de uma raiz fixa (`~/.config -> /mnt/configs`,
+/// para chegar a `.config/gh`), ou quando a pasta está sob caminho negado (descendentes de
+/// `~/.ssh` também são varridos em destino externo): os descendentes dentro desse destino fora do
+/// HOME são varridos como sob caminho negado, no mesmo teto. Um symlink quebrado ou em loop é
+/// pulado na descida, mas se está sob caminho negado entra em `descendentes` e a resolução em
+/// `check_secret_dirs` pode falhar fechado (loop) ou recusar "contém" (quebrado com cauda na
+/// pasta-fonte). Symlink comum para destino fora dos dois, que não é raiz nem ancestral de raiz
+/// negada nem está sob caminho negado, não é seguido. `visitados`
 /// guarda a menor profundidade em que cada pasta real já foi varrida em cada estado (fora ou sob
 /// caminho negado): a mesma pasta por um caminho mais raso, ou pelo estado negado depois do não
 /// negado, volta a ser varrida. Pasta cujo destino resolvido é uma raiz fixa (ou está sob ela) é
