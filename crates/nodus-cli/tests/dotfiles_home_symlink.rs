@@ -2717,6 +2717,75 @@ fn undo_recusa_dir_dentro_do_destino_de_symlink_descendente_de_nome_fixo() {
     assert!(errados.is_empty(), "{errados:#?}");
 }
 
+/// P-29 (reentrada no HOME). Um symlink sob pasta negada que volta para o HOME (a raiz, uma
+/// subpasta ou um ancestral) não pode reclassificar os symlinks legítimos do HOME como
+/// descendentes de segredo nem recusar pasta-fonte válida.
+#[test]
+fn dir_set_aceita_pasta_fonte_com_symlink_negado_que_reentra_no_home() {
+    let errados: Vec<String> = ["home", "config", "ancestral"]
+        .iter()
+        .filter_map(|alvo| {
+            let c = cenario(&format!("p29-reentrada-{alvo}"));
+            let fonte = c.real.join("dotfiles");
+            std::fs::create_dir_all(&fonte).unwrap();
+            std::fs::write(fonte.join("foo"), "x\n").unwrap();
+            std::fs::create_dir_all(c.real.join(".ssh")).unwrap();
+            std::fs::create_dir_all(c.real.join(".config")).unwrap();
+            symlink(fonte.join("foo"), c.real.join(".config/foo")).unwrap();
+            let destino = match *alvo {
+                "home" => c.real.clone(),
+                "config" => c.real.join(".config"),
+                _ => c.raiz.clone(),
+            };
+            symlink(&destino, c.real.join(".ssh/atalho")).unwrap();
+            assert_eq!(
+                std::fs::canonicalize(c.real.join(".ssh/atalho")).unwrap(),
+                destino,
+                "premissa: o symlink sob .ssh reentra no alvo esperado"
+            );
+            let r = rodar(
+                &c,
+                &c.home,
+                &["dotfiles", "dir", "set", fonte.to_str().unwrap()],
+            );
+            (!(r.sucesso && config_foi_escrito(&c)))
+                .then(|| format!("{alvo}: sucesso={} stderr={}", r.sucesso, r.stderr))
+        })
+        .collect();
+    assert!(errados.is_empty(), "{errados:#?}");
+}
+
+/// P-29 (reentrada no HOME). Um descendente sob pasta negada apontando para uma pasta dentro do
+/// HOME continua recusando pasta-fonte dentro do destino: o skip de reentrada não amplia o lado
+/// "dentro" para alvos dentro do HOME.
+#[test]
+fn dir_set_recusa_pasta_fonte_dentro_de_descendente_que_aponta_para_dentro_do_home() {
+    let errados: Vec<String> = [".ssh", ".claude-extra"]
+        .iter()
+        .filter_map(|raiz| {
+            let c = cenario(&format!("p29-desc-dentro-{}", raiz.trim_start_matches('.')));
+            let segredos = c.real.join("segredos");
+            let fonte = segredos.join("sub");
+            std::fs::create_dir_all(&fonte).unwrap();
+            std::fs::create_dir_all(c.real.join(raiz)).unwrap();
+            symlink(&segredos, c.real.join(raiz).join("atalho")).unwrap();
+            let r = rodar(
+                &c,
+                &c.home,
+                &["dotfiles", "dir", "set", fonte.to_str().unwrap()],
+            );
+            let esperado = format!(
+                "a pasta-fonte {} está dentro do destino de ~/{raiz}/atalho ({}), um caminho de segredo ou credencial",
+                fonte.display(),
+                segredos.display()
+            );
+            (!(!r.sucesso && r.stderr.contains(&esperado) && !config_foi_escrito(&c)))
+                .then(|| format!("{raiz}: sucesso={} stderr={}", r.sucesso, r.stderr))
+        })
+        .collect();
+    assert!(errados.is_empty(), "{errados:#?}");
+}
+
 /// P-29 (descendentes). Symlinks descendentes de variantes (`.claude*` e `*_history` que são
 /// pasta) também são resolvidos: `dir set` recusa a pasta-fonte que contém o destino.
 #[test]
