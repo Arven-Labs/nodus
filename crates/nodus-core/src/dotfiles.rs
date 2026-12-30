@@ -84,7 +84,7 @@ pub fn is_history_file(name: &str) -> bool {
 fn denied_relative(parts: &[&str]) -> Option<PathBuf> {
     let first = *parts.first()?;
     let last = parts[parts.len() - 1];
-    if DENIED_FIRST.contains(&first) || is_claude_variant(first) {
+    if (DENIED_FIRST.contains(&first) || is_claude_variant(first)) && !is_history_file(last) {
         return Some(PathBuf::from(first));
     }
     if first == ".config" && parts.get(1) == Some(&"gh") {
