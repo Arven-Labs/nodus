@@ -208,6 +208,21 @@ const MAX_VARIANT_DEPTH: usize = 6;
 /// resolver o destino de um symlink falha fechado, como na pasta real.
 const ELOOP: i32 = 40;
 
+/// As duas formas do HOME conhecidas: o real (`canonicalize`) e o cru (`$HOME` como o ambiente o
+/// escreveu; pode ser igual ao real).
+struct HomeForms<'a> {
+    real: &'a Path,
+    raw: &'a Path,
+}
+
+impl HomeForms<'_> {
+    /// `real` é o HOME ou um ancestral dele em alguma das duas formas? (O symlink sob caminho
+    /// negado que volta para o HOME/ancestral não é descido nem marca pasta-fonte como "dentro".)
+    fn e_home_ou_ancestral(&self, real: &Path) -> bool {
+        real.starts_with(self.real) || self.real.starts_with(real) || self.raw.starts_with(real)
+    }
+}
+
 /// Caminhos extras que `check_secret_dirs` resolve além dos fixos de `denied_dirs`.
 struct DeniedPaths {
     /// Variantes sem nome fixo no HOME (`.claude*` e `*_history`): raízes de segredo que também
@@ -309,18 +324,13 @@ fn denied_paths(home: &Path, raw_home: &Path) -> Result<DeniedPaths> {
     };
     let fixos = fixos_de(home);
     let home_real = std::fs::canonicalize(home).unwrap_or_else(|_| home.to_path_buf());
+    let formas = HomeForms {
+        real: &home_real,
+        raw: raw_home,
+    };
     let mut visitados = HashMap::new();
     visitados.insert((home_real.clone(), false), 1usize);
-    collect_denied(
-        home,
-        1,
-        false,
-        &fixos,
-        &home_real,
-        raw_home,
-        &mut visitados,
-        &mut paths,
-    )?;
+    collect_denied(home, 1, false, &fixos, &formas, &mut visitados, &mut paths)?;
     paths.variantes.sort();
     paths.variantes.dedup();
     paths.descendentes.sort();
@@ -333,8 +343,7 @@ fn collect_denied(
     depth: usize,
     sob_denegado: bool,
     fixos: &Fixos,
-    home_real: &Path,
-    raw_home: &Path,
+    home: &HomeForms<'_>,
     visitados: &mut HashMap<(PathBuf, bool), usize>,
     paths: &mut DeniedPaths,
 ) -> Result<()> {
@@ -404,12 +413,7 @@ fn collect_denied(
         if !real.is_dir() {
             continue;
         }
-        if sob_denegado
-            && tipo.is_symlink()
-            && (real.starts_with(home_real)
-                || home_real.starts_with(&real)
-                || raw_home.starts_with(&real))
-        {
+        if sob_denegado && tipo.is_symlink() && home.e_home_ou_ancestral(&real) {
             // Reentrância no HOME (ou num ancestral, em qualquer das formas: real ou cru): a
             // árvore do HOME já é varrida do nível 1 em estado normal; descer aqui marcaria
             // symlinks legítimos do HOME como descendentes de segredo (falso positivo, P-29).
@@ -433,8 +437,7 @@ fn collect_denied(
             proximo,
             denegado,
             fixos,
-            home_real,
-            raw_home,
+            home,
             visitados,
             paths,
         )?;
@@ -644,6 +647,13 @@ mod tests {
     use nodus_core::dotfiles::{Kind, Observed};
     use std::fs;
     use std::os::unix::fs::{PermissionsExt, symlink};
+
+    fn home_forms(home: &Path) -> HomeForms<'_> {
+        HomeForms {
+            real: home,
+            raw: home,
+        }
+    }
 
     #[test]
     fn frase_da_recusa_do_validate_dir_bate_com_o_display_do_core() {
@@ -993,8 +1003,7 @@ mod tests {
             1,
             false,
             &fixos,
-            &home_real,
-            &home_real,
+            &home_forms(&home_real),
             &mut visitados,
             &mut paths,
         )
@@ -1028,8 +1037,7 @@ mod tests {
             1,
             false,
             &fixos,
-            &home_real,
-            &home_real,
+            &home_forms(&home_real),
             &mut visitados,
             &mut paths,
         )
@@ -1067,8 +1075,7 @@ mod tests {
             1,
             false,
             &fixos,
-            &home_real,
-            &home_real,
+            &home_forms(&home_real),
             &mut visitados,
             &mut paths,
         )
