@@ -330,7 +330,7 @@ fn frase_dentro_do_destino(dir: &Path, segredo: &str) -> String {
     format!(
         "a pasta-fonte {} está dentro do destino de {}, um caminho de segredo ou credencial",
         sem_controle(dir),
-        crate::sem_controle(segredo)
+        segredo
     )
 }
 
