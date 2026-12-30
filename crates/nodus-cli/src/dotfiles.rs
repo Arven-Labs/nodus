@@ -250,10 +250,7 @@ impl<'a> HomeForms<'a> {
     fn e_ancestral_do_home(&self, real: &Path) -> bool {
         self.real.starts_with(real)
             || self.raw.starts_with(real)
-            || self
-                .raw_ancestors
-                .iter()
-                .any(|ancestral| ancestral.starts_with(real))
+            || self.raw_ancestors.iter().any(|ancestral| ancestral == real)
     }
 }
 
