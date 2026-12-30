@@ -261,7 +261,7 @@ fn collect_variants(
         if variante {
             paths.push(entry.path());
         }
-        if depth >= MAX_VARIANT_DEPTH {
+        if depth > MAX_VARIANT_DEPTH {
             continue;
         }
         // `file_type` de `DirEntry` não segue symlink: pasta symlinkada é tratada à parte.
