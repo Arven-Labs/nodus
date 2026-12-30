@@ -88,9 +88,7 @@ fn make_plan(request: &Request, kind: DotfileKind, path: &str, dir: &Path) -> Re
             validate_dir(request.home, &resolved)
                 .map_err(|e| crate::dotfiles::erro_validate_dir(request.home, e))
                 .with_context(context)?;
-            check_source_dir_inside(request.home, &resolved)
-                .context("pasta-fonte inválida")
-                .with_context(context)?;
+            check_source_dir_inside(request.home, &resolved).with_context(context)?;
         }
         Err(e)
             if matches!(

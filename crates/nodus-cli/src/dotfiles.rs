@@ -323,12 +323,14 @@ fn nome_do_segredo(home: &Path, denied: &Path, destino: Option<&Path>) -> String
 }
 
 /// Frase única da recusa "dentro do destino": usada pelo `check_secret_dirs` e pelo
-/// `erro_validate_dir`; o teste unitário a prende ao `Display` do `DirError::DeniedSecret`.
+/// `erro_validate_dir`; o teste unitário a prende ao `Display` do `DirError::DeniedSecret`. `dir`
+/// e `segredo` saem por `sem_controle` (o chamador já passa `nome_do_segredo` sanitizado; a segunda
+/// passada é defesa em profundidade).
 fn frase_dentro_do_destino(dir: &Path, segredo: &str) -> String {
     format!(
         "a pasta-fonte {} está dentro do destino de {}, um caminho de segredo ou credencial",
         sem_controle(dir),
-        segredo
+        crate::sem_controle(segredo)
     )
 }
 
@@ -487,6 +489,10 @@ mod tests {
             segredo: PathBuf::from(".ssh"),
         };
         assert_eq!(frase_dentro_do_destino(dir, "~/.ssh"), erro.to_string());
+        assert_eq!(
+            frase_dentro_do_destino(Path::new("/home/u/a\u{1b}b"), "~/.ssh\u{1b}"),
+            "a pasta-fonte /home/u/a?b está dentro do destino de ~/.ssh?, um caminho de segredo ou credencial"
+        );
     }
 
     // --- estados para o snapshot v2 (Fase 2, fatia 6) ---

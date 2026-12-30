@@ -121,7 +121,8 @@ fn link_all_com_home_symlink_pula_o_item_cuja_fonte_esta_em_pasta_de_segredo() {
         ssh.display()
     );
     assert!(
-        linha.contains(&esperado) && linha.matches("pasta-fonte").count() == 1,
+        linha.contains(&esperado)
+            && linha.matches("pasta-fonte").count() == esperado.matches("pasta-fonte").count(),
         "{linha}"
     );
     assert!(
@@ -405,7 +406,8 @@ fn undo_com_home_symlink_recusa_dir_de_segredo_escrito_com_o_texto_cru_do_home()
             );
             (r.sucesso
                 || !r.stderr.contains(&esperado)
-                || r.stderr.matches("pasta-fonte").count() != 1)
+                || r.stderr.matches("pasta-fonte").count()
+                    != esperado.matches("pasta-fonte").count())
             .then(|| format!("{acao} {dir}: sucesso={} stderr={}", r.sucesso, r.stderr))
         })
         .collect();
@@ -947,10 +949,15 @@ fn undo_recusa_dir_dentro_do_destino_de_uma_variante_symlink() {
     std::fs::create_dir_all(&dentro).unwrap();
     symlink(&destino, c.real.join(".bash_history")).unwrap();
     let r = desfazer_com_historico_de(&c, "link", &dentro);
+    let esperado = format!(
+        "a pasta-fonte {} está dentro do destino de ~/.bash_history ({}), um caminho de segredo ou credencial",
+        dentro.display(),
+        destino.display()
+    );
     assert!(
         !r.sucesso
-            && r.stderr.contains("segredo ou credencial")
-            && r.stderr.contains("pasta-fonte inválida"),
+            && r.stderr.contains(&esperado)
+            && r.stderr.matches("pasta-fonte").count() == esperado.matches("pasta-fonte").count(),
         "sucesso={} stderr={}",
         r.sucesso,
         r.stderr
@@ -1150,15 +1157,15 @@ fn undo_recusa_dir_dentro_do_destino_de_history_aninhada() {
     std::fs::create_dir_all(c.real.join(".config/fish")).unwrap();
     symlink(&destino, c.real.join(".config/fish/fish_history")).unwrap();
     let r = desfazer_com_historico_de(&c, "link", &dentro);
-    let frase = format!(
-        "está dentro do destino de ~/.config/fish/fish_history ({}), um caminho de segredo ou credencial",
+    let esperado = format!(
+        "a pasta-fonte {} está dentro do destino de ~/.config/fish/fish_history ({}), um caminho de segredo ou credencial",
+        dentro.display(),
         destino.display()
     );
     assert!(
         !r.sucesso
-            && r.stderr.contains("segredo ou credencial")
-            && r.stderr.contains("pasta-fonte inválida")
-            && r.stderr.contains(&frase),
+            && r.stderr.contains(&esperado)
+            && r.stderr.matches("pasta-fonte").count() == esperado.matches("pasta-fonte").count(),
         "sucesso={} stderr={}",
         r.sucesso,
         r.stderr
