@@ -250,7 +250,7 @@ impl Fixos {
                 };
                 Some((real_fixo.components().count(), mapeado))
             })
-            .max_by_key(|(niveis, _)| *niveis)
+            .min_by_key(|(niveis, _)| *niveis)
             .map(|(_, mapeado)| mapeado)
     }
 }
