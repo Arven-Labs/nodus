@@ -245,12 +245,15 @@ impl<'a> HomeForms<'a> {
         real.starts_with(self.real) || self.e_ancestral_do_home(real)
     }
 
-    /// `real` é o HOME ou um ancestral dele em alguma das formas (real, cru ou prefixo do cru
-    /// resolvido por symlink)?
+    /// `real` é o HOME ou um ancestral do caminho dele em alguma das formas (real, texto cru ou
+    /// prefixo do cru resolvido por symlink, inclusive um ancestral estrito desse prefixo)?
     fn e_ancestral_do_home(&self, real: &Path) -> bool {
         self.real.starts_with(real)
             || self.raw.starts_with(real)
-            || self.raw_ancestors.iter().any(|ancestral| ancestral == real)
+            || self
+                .raw_ancestors
+                .iter()
+                .any(|ancestral| ancestral.starts_with(real))
     }
 }
 
@@ -338,8 +341,8 @@ impl Fixos {
 /// negado, volta a ser varrida. Pasta cujo destino resolvido é uma raiz fixa (ou está sob ela) é
 /// visitada pelo caminho lógico fixo, então um alias (`~/.cfg -> ~/.config`) coleta os
 /// descendentes como `~/.config/gh/...`. Symlink sob caminho negado que resolve para dentro do
-/// HOME (ou para um ancestral dele, em qualquer das formas: HOME real/canônico ou HOME cru,
-/// `raw_home`) não é descido: o HOME já é varrido do nível 1 em estado normal e marcar seus
+/// HOME (ou para um ancestral dele em qualquer das formas de `HomeForms`: real, cru ou prefixo
+/// do cru resolvido) não é descido: o HOME já é varrido do nível 1 em estado normal e marcar seus
 /// symlinks legítimos como descendentes de segredo recusaria pasta-fonte válida (falso positivo
 /// de reentrada, P-29); o symlink em si continua em `descendentes`, e o lado "dentro" de
 /// `check_secret_dir` não o trata como destino de segredo quando ele aponta para o
@@ -443,9 +446,10 @@ fn collect_denied(
             continue;
         }
         if sob_denegado && tipo.is_symlink() && home.reentra_no_home(&real) {
-            // Reentrância no HOME (ou num ancestral, em qualquer das formas: real ou cru): a
-            // árvore do HOME já é varrida do nível 1 em estado normal; descer aqui marcaria
-            // symlinks legítimos do HOME como descendentes de segredo (falso positivo, P-29).
+            // Reentrância no HOME (ou num ancestral, nas formas de `HomeForms`: real, cru ou
+            // prefixo do cru resolvido): a árvore do HOME já é varrida do nível 1 em estado
+            // normal; descer aqui marcaria symlinks legítimos do HOME como descendentes de
+            // segredo (falso positivo, P-29).
             continue;
         }
         let proximo = depth + 1;
@@ -1183,7 +1187,7 @@ mod tests {
     fn check_source_dir_aceita_dir_sob_ancestral_do_home_cru() {
         // Pasta-fonte sob `<base>/cru` (pai do HOME cru) está dentro do destino de
         // `.ssh/para_cru -> <base>/cru`, mas o lado "dentro" não vale para HOME/ancestral em
-        // nenhuma das formas (real ou cru).
+        // nenhuma das formas conhecidas de `HomeForms`.
         let tmp = TmpDir::novo();
         let base = std::fs::canonicalize(tmp.path()).unwrap();
         let cru = base.join("cru");
@@ -1201,13 +1205,15 @@ mod tests {
 
     #[test]
     fn check_source_dir_aceita_dir_sob_ancestral_symlinkado_do_home_cru() {
-        // HOME cru = `<base>/alias/u`, `alias -> <base>/srv`, `srv/u -> <base>/dados/u`: o
-        // ancestral `<base>/srv` do caminho cru é um prefixo resolvido por symlink (não está no
-        // texto cru nem é ancestral do HOME real). `.ssh/para_alias -> <base>/alias` resolve para
-        // `<base>/srv`; nem a descida nem o lado "dentro" valem para ele.
+        // HOME cru = `<base>/alias/u`, `alias -> <base>/srv/sub`, `sub/u -> <base>/dados/u`: os
+        // prefixos resolvidos do caminho cru incluem `<base>/srv/sub` (igual ao alvo de
+        // `para_alias`) e `<base>/srv` (ancestral estrito dele, alvo de `para_srv`), que não estão
+        // no texto cru nem são ancestrais do HOME real. Nem a descida nem o lado "dentro" valem
+        // para eles.
         let tmp = TmpDir::novo();
         let base = std::fs::canonicalize(tmp.path()).unwrap();
         let srv = base.join("srv");
+        let sub = srv.join("sub");
         let alias = base.join("alias");
         let home_real = base.join("dados/u");
         let ssh = home_real.join(".ssh");
@@ -1218,14 +1224,19 @@ mod tests {
         fs::create_dir_all(&outro).unwrap();
         fs::create_dir_all(&alvo).unwrap();
         fs::create_dir_all(&dir).unwrap();
-        symlink(&srv, &alias).unwrap();
-        symlink(&home_real, srv.join("u")).unwrap();
+        fs::create_dir_all(&sub).unwrap();
+        symlink(&sub, &alias).unwrap();
+        symlink(&home_real, sub.join("u")).unwrap();
         symlink(&alias, ssh.join("para_alias")).unwrap();
+        symlink(&srv, ssh.join("para_srv")).unwrap();
         symlink(&alvo, outro.join("link")).unwrap();
         let home_cru = alias.join("u");
         assert_eq!(std::fs::canonicalize(&home_cru).unwrap(), home_real);
         let paths = denied_paths(&home_real, &home_cru).unwrap();
-        assert_eq!(paths.descendentes, vec![ssh.join("para_alias")]);
+        assert_eq!(
+            paths.descendentes,
+            vec![ssh.join("para_alias"), ssh.join("para_srv")]
+        );
         assert!(paths.variantes.is_empty());
         assert!(check_source_dir(&home_real, &home_cru, &dir).is_ok());
         assert!(check_source_dir_inside(&home_real, &home_cru, &dir).is_ok());

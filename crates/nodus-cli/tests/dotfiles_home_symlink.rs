@@ -3033,17 +3033,19 @@ fn dir_set_aceita_pasta_sob_alvo_de_symlink_no_ancestral_do_home_cru() {
 }
 
 /// P-29 (ancestral do HOME cru via prefixo symlinkado). `HOME=<raiz>/alias/u`,
-/// `alias -> <raiz>/srv`, `srv/u -> <raiz>/dados/u`; `.ssh/para_alias -> <raiz>/alias` resolve
-/// para `<raiz>/srv`, que não está no texto cru nem é ancestral do HOME real; `dir set` aceita
-/// pasta-fonte sob `<raiz>/srv`.
+/// `alias -> <raiz>/srv/sub`, `sub/u -> <raiz>/dados/u`; `.ssh/para_alias -> <raiz>/alias`
+/// resolve para `<raiz>/srv/sub` e `.ssh/para_srv -> <raiz>/srv` para o ancestral estrito
+/// dele; nenhum está no texto cru nem é ancestral do HOME real, e `dir set` aceita pasta-fonte
+/// sob `<raiz>/srv`.
 #[test]
 fn dir_set_aceita_pasta_fonte_sob_ancestral_symlinkado_do_home_cru() {
     let mut c = cenario("p29-ancestral-cru-alias");
     let srv = c.raiz.join("srv");
+    let sub = srv.join("sub");
     let alias = c.raiz.join("alias");
-    std::fs::create_dir_all(&srv).unwrap();
-    symlink(&srv, &alias).unwrap();
-    symlink(&c.real, srv.join("u")).unwrap();
+    std::fs::create_dir_all(&sub).unwrap();
+    symlink(&sub, &alias).unwrap();
+    symlink(&c.real, sub.join("u")).unwrap();
     let home_cru = alias.join("u");
     assert_eq!(std::fs::canonicalize(&home_cru).unwrap(), c.real);
     assert!(!home_cru.starts_with(&srv));
@@ -3052,8 +3054,13 @@ fn dir_set_aceita_pasta_fonte_sob_ancestral_symlinkado_do_home_cru() {
     c.home = home_cru;
     std::fs::create_dir_all(c.real.join(".ssh")).unwrap();
     symlink(&alias, c.real.join(".ssh/para_alias")).unwrap();
+    symlink(&srv, c.real.join(".ssh/para_srv")).unwrap();
     assert_eq!(
         std::fs::canonicalize(c.real.join(".ssh/para_alias")).unwrap(),
+        std::fs::canonicalize(&sub).unwrap()
+    );
+    assert_eq!(
+        std::fs::canonicalize(c.real.join(".ssh/para_srv")).unwrap(),
         std::fs::canonicalize(&srv).unwrap()
     );
     let fonte = srv.join("dotfiles");
