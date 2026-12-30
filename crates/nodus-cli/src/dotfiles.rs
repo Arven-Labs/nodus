@@ -345,7 +345,7 @@ pub(crate) fn erro_validate_dir(
     match erro {
         nodus_core::dotfiles::DirError::DeniedSecret { dir, segredo } => {
             let denied = home.join(&segredo);
-            let destino = resolve_secret_dir(&denied).ok().flatten();
+            let destino: Option<PathBuf> = None;
             anyhow::Error::msg(frase_dentro_do_destino(
                 &dir,
                 &nome_do_segredo(home, &denied, destino.as_deref()),
