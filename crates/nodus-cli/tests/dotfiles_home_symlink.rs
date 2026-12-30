@@ -1262,6 +1262,35 @@ fn dir_set_falha_fechado_se_nao_consegue_listar_pasta_aninhada() {
     );
 }
 
+/// P-29 (history aninhada). Erro que não é "ausente" ao resolver o destino de uma pasta symlinkada
+/// (aqui sem permissão de busca num ancestral) falha fechado, como a pasta real.
+#[test]
+fn dir_set_falha_fechado_se_symlink_no_home_nao_resolve_por_permissao() {
+    let c = cenario("a4-aninhada-symlink-sem-permissao");
+    let fonte = c.raiz.join("dotfiles");
+    std::fs::create_dir_all(&fonte).unwrap();
+    let privado = c.raiz.join("privado");
+    std::fs::create_dir_all(privado.join("config")).unwrap();
+    std::fs::create_dir_all(c.real.join(".local")).unwrap();
+    symlink(privado.join("config"), c.real.join(".local/share")).unwrap();
+    std::fs::set_permissions(&privado, std::fs::Permissions::from_mode(0o000)).unwrap();
+    let r = rodar(
+        &c,
+        &c.home,
+        &["dotfiles", "dir", "set", fonte.to_str().unwrap()],
+    );
+    std::fs::set_permissions(&privado, std::fs::Permissions::from_mode(0o755)).unwrap();
+    assert!(
+        !r.sucesso
+            && r.stderr.contains("resolvendo ")
+            && r.stderr.contains(".local/share")
+            && !config_foi_escrito(&c),
+        "sucesso={} stderr={:?}",
+        r.sucesso,
+        r.stderr
+    );
+}
+
 /// A recusa léxica (a pasta de segredo é comum, sem symlink): só o nome lógico, sem repetir o
 /// destino quando ele coincide com o lógico.
 fn recusou_por_conter_a_pasta(r: &Saida, c: &Cenario, segredo: &str) -> bool {

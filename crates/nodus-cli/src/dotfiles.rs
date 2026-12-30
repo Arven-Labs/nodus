@@ -9,7 +9,7 @@ use nodus_core::dotfiles::{
     is_denied_home_variant, is_history_file, validate_path,
 };
 use nodus_core::snapshot::{DotfileEntry, dotfile_state};
-use std::collections::HashSet;
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 /// Troca caractere de controle por `?` antes de pôr um caminho em texto de terminal (P-29):
@@ -67,7 +67,8 @@ pub fn canonical_home(home: Option<&str>) -> Result<PathBuf> {
 /// precisa já ser canônico. É para os comandos que ESCREVEM na pasta-fonte ou a escolhem. Além dos
 /// nomes fixos de `denied_dirs`, resolve as variantes encontradas no HOME por `denied_variants`:
 /// `.claude*` e `*_history` no primeiro nível e `*_history` até `MAX_VARIANT_DEPTH` níveis
-/// (`.config/fish/fish_history`), sem seguir pasta que é symlink.
+/// (`.config/fish/fish_history`), seguindo pasta que é symlink quando o destino resolvido está
+/// dentro do HOME ou da pasta-fonte.
 pub fn check_source_dir(home: &Path, dir: &Path) -> Result<()> {
     check_secret_dirs(home, dir, true)
 }
@@ -194,22 +195,27 @@ pub(crate) fn check_not_history(home: &Path, path: &str, history_path: &Path) ->
 /// entradas no nível seguinte ficam de fora.
 const MAX_VARIANT_DEPTH: usize = 6;
 
+/// `ELOOP` do Linux (o nodus roda em Arch): symlink em loop é pulado na varredura; outro erro ao
+/// resolver o destino de um symlink falha fechado, como na pasta real.
+const ELOOP: i32 = 40;
+
 /// Variantes da denylist sem nome fixo encontradas no HOME: no primeiro nível, `.claude*` e
 /// `*_history` (`is_denied_home_variant`); nos níveis 2 até `MAX_VARIANT_DEPTH`, só `*_history`
 /// (`is_history_file`, o que `is_denied` recusa em qualquer profundidade). O caminho lógico basta
 /// para resolver o destino, como nos nomes fixos. HOME ausente ou que não é pasta (o `snapshot`
-/// com HOME inexistente) não tem variantes; outro erro ao listar qualquer nível falha fechado.
-/// Pasta que é symlink é seguida com o caminho lógico quando o destino está dentro do HOME ou da
-/// pasta-fonte (`source_dir`), com os destinos já visitados marcados (sem loop); symlink para fora
-/// dos dois fica de fora.
+/// com HOME inexistente) não tem variantes; outro erro ao listar ou resolver qualquer nível falha
+/// fechado. Pasta que é symlink é seguida com o caminho lógico quando o destino resolvido está
+/// dentro do HOME ou da pasta-fonte (`source_dir`); symlink quebrado ou em loop é pulado, e
+/// symlink para destino fora dos dois fica de fora. `visitados` guarda a menor profundidade em que
+/// cada pasta real já foi varrida: a mesma pasta por um caminho mais raso volta a ser varrida.
 fn denied_variants(home: &Path, source_dir: &Path) -> Result<Vec<PathBuf>> {
     let mut paths = Vec::new();
     let home_real = std::fs::canonicalize(home).unwrap_or_else(|_| home.to_path_buf());
     let source_real =
         std::fs::canonicalize(source_dir).unwrap_or_else(|_| source_dir.to_path_buf());
     let raizes = [home_real.as_path(), source_real.as_path()];
-    let mut visitados = HashSet::new();
-    visitados.insert(home_real.clone());
+    let mut visitados = HashMap::new();
+    visitados.insert(home_real, 1usize);
     collect_variants(home, 1, &raizes, &mut visitados, &mut paths)?;
     paths.sort();
     Ok(paths)
@@ -219,7 +225,7 @@ fn collect_variants(
     dir: &Path,
     depth: usize,
     raizes: &[&Path],
-    visitados: &mut HashSet<PathBuf>,
+    visitados: &mut HashMap<PathBuf, usize>,
     paths: &mut Vec<PathBuf>,
 ) -> Result<()> {
     let entries = match std::fs::read_dir(dir) {
@@ -267,9 +273,6 @@ fn collect_variants(
         }
         let real = match std::fs::canonicalize(entry.path()) {
             Ok(real) => real,
-            // Symlink quebrado, em loop ou para destino que não resolve fica de fora (limite);
-            // pasta real que não resolve é erro, como o `read_dir` dela seria.
-            Err(_) if tipo.is_symlink() => continue,
             Err(e)
                 if matches!(
                     e.kind(),
@@ -278,6 +281,7 @@ fn collect_variants(
             {
                 continue;
             }
+            Err(e) if tipo.is_symlink() && e.raw_os_error() == Some(ELOOP) => continue,
             Err(e) => {
                 return Err(e)
                     .with_context(|| format!("resolvendo {}", sem_controle(&entry.path())));
@@ -289,9 +293,15 @@ fn collect_variants(
         if tipo.is_symlink() && !raizes.iter().any(|raiz| real.starts_with(raiz)) {
             continue;
         }
-        if visitados.insert(real) {
-            collect_variants(&entry.path(), depth + 1, raizes, visitados, paths)?;
+        let proximo = depth + 1;
+        if visitados
+            .get(&real)
+            .is_some_and(|&anterior| anterior <= proximo)
+        {
+            continue;
         }
+        visitados.insert(real, proximo);
+        collect_variants(&entry.path(), proximo, raizes, visitados, paths)?;
     }
     Ok(())
 }
@@ -697,6 +707,30 @@ mod tests {
         symlink(&fora, home.join(".atalho")).unwrap();
         symlink(&home, home.join(".loop")).unwrap();
         assert!(denied_variants(&home, &home).unwrap().is_empty());
+    }
+
+    #[test]
+    fn collect_variants_revisita_pasta_ja_vista_em_nivel_mais_fundo() {
+        // A ordem do `read_dir` do HOME não pode decidir: se o mesmo destino real foi varrido
+        // antes por um caminho fundo (aqui semeado como nível 6), o caminho raso pelo symlink ainda
+        // precisa ser varrido.
+        let tmp = TmpDir::novo();
+        let home = tmp.path().join("home");
+        let fonte = tmp.path().join("dotfiles");
+        fs::create_dir_all(&home).unwrap();
+        fs::create_dir_all(fonte.join("config")).unwrap();
+        fs::write(fonte.join("config/x_history"), "x").unwrap();
+        symlink(fonte.join("config"), home.join(".config")).unwrap();
+        let home_real = std::fs::canonicalize(&home).unwrap();
+        let source_real = std::fs::canonicalize(&fonte).unwrap();
+        let destino_real = std::fs::canonicalize(fonte.join("config")).unwrap();
+        let raizes = [home_real.as_path(), source_real.as_path()];
+        let mut visitados = HashMap::new();
+        visitados.insert(home_real, 1);
+        visitados.insert(destino_real, 6);
+        let mut paths = Vec::new();
+        collect_variants(&home, 1, &raizes, &mut visitados, &mut paths).unwrap();
+        assert_eq!(paths, vec![home.join(".config/x_history")]);
     }
 
     #[test]
