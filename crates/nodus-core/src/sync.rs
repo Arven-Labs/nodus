@@ -5,6 +5,7 @@
 //! smudge,process}`; o `status` e o `merge` só rodam depois dele, isolados como no ADR 0009. O avanço
 //! é só `--ff-only`: nunca `pull`, `reset`, `rebase`, troca de branch nem resolução de conflito.
 
+use crate::history::is_valid_commit;
 use crate::repos::{FetchResult, RepoStatus, git_error, run_git};
 use crate::runner::CommandRunner;
 use serde::Serialize;
@@ -209,7 +210,7 @@ pub fn fast_forward(
         .map_err(|e| AfterUnknown(git_error(&e)))?
         .trim()
         .to_string();
-    if after.is_empty() || after.chars().any(char::is_control) {
+    if !is_valid_commit(&after) {
         return Err(AfterUnknown("commit inválido depois do avanço".to_string()));
     }
     Ok(Advanced {
@@ -589,6 +590,21 @@ mod tests {
             matches!(erro, FastForwardError::AfterUnknown(_)),
             "{erro:?}"
         );
+    }
+
+    #[test]
+    fn rev_parse_fora_do_hexadecimal_depois_do_merge_diz_que_o_commit_e_desconhecido() {
+        for saida in ["zzzzzzz\n", "abc\n", "--hard\n", "123456g\n"] {
+            let git = Git {
+                rev_parse: Ok(saida.into()),
+                ..Git::limpo()
+            };
+            let erro = fast_forward(&git, &avanca()).unwrap_err();
+            assert!(
+                matches!(erro, FastForwardError::AfterUnknown(_)),
+                "{saida:?}: {erro:?}"
+            );
+        }
     }
 
     #[test]

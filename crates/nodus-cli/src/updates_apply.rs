@@ -6,8 +6,8 @@
 
 use anyhow::{Result, anyhow, bail};
 use nodus_core::history::{
-    ExecResult, HistoryEntry, MAX_UPDATE_NAMES, Manager, UPDATE_FLATPAK_COMMAND,
-    UPDATE_PACMAN_COMMAND, entry_from_update, parse_line, to_line, update_names_for_history,
+    ExecResult, MAX_UPDATE_NAMES, Manager, UPDATE_FLATPAK_COMMAND, UPDATE_PACMAN_COMMAND,
+    entry_from_update, to_line, update_names_for_history,
 };
 use nodus_core::runner::RunnerError;
 use nodus_core::updates::{PacmanSource, Updates};
@@ -219,10 +219,10 @@ fn names_for_history(
 }
 
 /// Roda um passo e grava a entrada v6 dele, com sucesso ou não, se houver nome a registrar
-/// (`planned` vazio: nada é gravado, e o aviso já foi dado). A entrada passa por `parse_line` antes
-/// de ir ao arquivo, como rede de segurança: uma linha que a leitura estrita recusaria deixaria o
-/// `history` inteiro ilegível. `nota` fecha a mensagem de erro (o que o outro passo deixou de fazer
-/// ou já tinha feito).
+/// (`planned` vazio: nada é gravado, e o aviso já foi dado). O `append` confere a entrada com
+/// `parse_line` antes de abrir o arquivo, como rede de segurança: uma linha que a leitura estrita
+/// recusaria deixaria o `history` inteiro ilegível. `nota` fecha a mensagem de erro (o que o outro
+/// passo deixou de fazer ou já tinha feito).
 fn run_step(
     req: &Request,
     history_path: &Path,
@@ -243,7 +243,7 @@ fn run_step(
         Ok(())
     } else {
         let entry = entry_from_update(manager, &planned, &owned(command), result, req.now_unix);
-        record(history_path, &entry)
+        crate::history::append(history_path, &entry)
     };
     match (ran, recorded) {
         (Ok(()), Ok(())) => Ok(()),
@@ -255,12 +255,6 @@ fn run_step(
             "`{command_text}` não concluiu: {erro}. Também não consegui gravar o histórico: {gravacao:#}.{nota}"
         )),
     }
-}
-
-/// Confere que a leitura estrita aceitaria a linha e só então a grava.
-fn record(history_path: &Path, entry: &HistoryEntry) -> Result<()> {
-    parse_line(&to_line(entry))?;
-    crate::history::append(history_path, entry)
 }
 
 fn owned(command: &[&str]) -> Vec<String> {

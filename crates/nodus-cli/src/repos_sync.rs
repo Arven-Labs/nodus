@@ -572,6 +572,42 @@ mod tests {
     }
 
     #[test]
+    fn dir_com_controle_e_recusado_antes_da_confirmacao_e_do_merge() {
+        let falso = Falso::novo(vec![("repo\u{1b}[31m", Cfg::avanca())]);
+        let tmp = TmpDir::novo();
+        let h = tmp.path().join("history.jsonl");
+        let repos = [RepoDir {
+            name: "repo".into(),
+            path: PathBuf::from("/ws/repo\u{1b}[31m"),
+        }];
+        let req = Request {
+            repos: &repos,
+            interactive: true,
+            json: false,
+            history_path: &h,
+            now_unix: 1_700_000_000,
+        };
+        let mut input = Cursor::new(b"s\n".to_vec());
+        let mut output = Cursor::new(Vec::new());
+        let erro = format!(
+            "{:#}",
+            run(&req, &falso, &mut input, &mut output).unwrap_err()
+        );
+        assert!(
+            erro.contains("`repos sync` registra o que faz no histórico"),
+            "{erro}"
+        );
+        assert!(
+            erro.contains("`dir` precisa ser um caminho absoluto"),
+            "{erro}"
+        );
+        assert!(falso.merges().is_empty(), "{:?}", falso.merges());
+        assert!(!h.exists());
+        let saida = String::from_utf8(output.into_inner()).unwrap();
+        assert!(!saida.contains("Executar?"), "{saida}");
+    }
+
+    #[test]
     fn historico_que_nao_grava_recusa_antes_da_pergunta_sem_avancar() {
         let falso = Falso::novo(vec![("alfa", Cfg::avanca())]);
         let tmp = TmpDir::novo();
