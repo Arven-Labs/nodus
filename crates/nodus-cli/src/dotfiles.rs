@@ -392,7 +392,7 @@ fn collect_denied(
         // das duas raízes.
         let dentro_das_raizes = raizes.iter().any(|raiz| real.starts_with(raiz));
         if tipo.is_symlink()
-            && !(raiz_denegada || ancestral_fixo || sob_denegado || dentro_das_raizes)
+            && !(raiz_denegada || ancestral_fixo || dentro_das_raizes)
         {
             continue;
         }
