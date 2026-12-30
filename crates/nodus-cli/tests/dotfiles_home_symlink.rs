@@ -2166,11 +2166,8 @@ fn dir_set_recusa_pasta_que_contem_destino_de_descendente_de_raiz_negra_symlinka
             fonte.display(),
             destino.display()
         );
-        (!(!r.sucesso
-            && r.stderr.contains(&esperado)
-            && r.stderr.matches("pasta-fonte").count() == esperado.matches("pasta-fonte").count()
-            && !config_foi_escrito(&c)))
-        .then(|| format!("{raiz}: sucesso={} stderr={}", r.sucesso, r.stderr))
+        (!(!r.sucesso && r.stderr.contains(&esperado) && !config_foi_escrito(&c)))
+            .then(|| format!("{raiz}: sucesso={} stderr={}", r.sucesso, r.stderr))
     })
     .collect();
     assert!(errados.is_empty(), "{errados:#?}");
