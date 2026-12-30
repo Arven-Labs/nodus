@@ -6,7 +6,7 @@
 use anyhow::{Context, Result, bail};
 use nodus_core::dotfiles::{
     Entry, Observed, check_dir_contains, check_dir_resolved, classify, denied_dirs,
-    is_denied_home_variant, validate_path,
+    is_denied_home_variant, is_history_file, validate_path,
 };
 use nodus_core::snapshot::{DotfileEntry, dotfile_state};
 use std::path::{Path, PathBuf};
@@ -64,9 +64,9 @@ pub fn canonical_home(home: Option<&str>) -> Result<PathBuf> {
 /// léxica o destino é resolvido só para a mensagem: um erro de resolução não troca a recusa
 /// "contém" pelo erro. `dir`
 /// precisa já ser canônico. É para os comandos que ESCREVEM na pasta-fonte ou a escolhem. Além dos
-/// nomes fixos de `denied_dirs`, resolve as variantes do primeiro nível do HOME (`.claude*` e
-/// `*_history`, via `denied_variants`); as `*_history` aninhadas ficam de fora, porque não se varre
-/// o HOME inteiro.
+/// nomes fixos de `denied_dirs`, resolve as variantes encontradas no HOME por `denied_variants`:
+/// `.claude*` e `*_history` no primeiro nível e `*_history` até `MAX_VARIANT_DEPTH` níveis
+/// (`.config/fish/fish_history`), sem seguir pasta que é symlink.
 pub fn check_source_dir(home: &Path, dir: &Path) -> Result<()> {
     check_secret_dirs(home, dir, true)
 }
@@ -188,12 +188,26 @@ pub(crate) fn check_not_history(home: &Path, path: &str, history_path: &Path) ->
     Ok(())
 }
 
-/// Variantes da denylist sem nome fixo no primeiro nível do HOME (`.claude*` e `*_history`), lidas
-/// do diretório: o caminho lógico basta para resolver o destino, como nos nomes fixos. HOME
-/// ausente ou que não é pasta (o `snapshot` com HOME inexistente) não tem variantes; outro erro ao
-/// listar falha fechado. `*_history` aninhadas não entram (não se varre o HOME inteiro).
+/// Teto de profundidade de `denied_variants` (P-29): o nível 1 é o filho direto do HOME; um
+/// `*_history` até esse nível entra na denylist. Pasta no nível do teto não é descida, então
+/// entradas no nível seguinte ficam de fora.
+const MAX_VARIANT_DEPTH: usize = 6;
+
+/// Variantes da denylist sem nome fixo encontradas no HOME: no primeiro nível, `.claude*` e
+/// `*_history` (`is_denied_home_variant`); nos níveis 2 até `MAX_VARIANT_DEPTH`, só `*_history`
+/// (`is_history_file`, o que `is_denied` recusa em qualquer profundidade). O caminho lógico basta
+/// para resolver o destino, como nos nomes fixos. HOME ausente ou que não é pasta (o `snapshot`
+/// com HOME inexistente) não tem variantes; outro erro ao listar qualquer nível falha fechado. Não
+/// segue pasta que é symlink (nem loop): o que mora atrás dela fica de fora.
 fn denied_variants(home: &Path) -> Result<Vec<PathBuf>> {
-    let entries = match std::fs::read_dir(home) {
+    let mut paths = Vec::new();
+    collect_variants(home, 1, &mut paths)?;
+    paths.sort();
+    Ok(paths)
+}
+
+fn collect_variants(dir: &Path, depth: usize, paths: &mut Vec<PathBuf>) -> Result<()> {
+    let entries = match std::fs::read_dir(dir) {
         Ok(entries) => entries,
         Err(e)
             if matches!(
@@ -201,24 +215,43 @@ fn denied_variants(home: &Path) -> Result<Vec<PathBuf>> {
                 std::io::ErrorKind::NotFound | std::io::ErrorKind::NotADirectory
             ) =>
         {
-            return Ok(Vec::new());
+            return Ok(());
         }
         Err(e) => {
-            return Err(e).with_context(|| format!("listando o HOME {}", sem_controle(home)));
+            let contexto = if depth == 1 {
+                format!("listando o HOME {}", sem_controle(dir))
+            } else {
+                format!("listando {}", sem_controle(dir))
+            };
+            return Err(e).with_context(|| contexto);
         }
     };
-    let mut paths = Vec::new();
     for entry in entries {
-        let entry = entry.with_context(|| format!("listando o HOME {}", sem_controle(home)))?;
+        let entry = entry.with_context(|| format!("listando {}", sem_controle(dir)))?;
         let name = entry.file_name();
         // Os padrões são ASCII: `to_string_lossy` casa nomes fora de UTF-8 e `entry.path()`
         // preserva o caminho original.
-        if is_denied_home_variant(&name.to_string_lossy()) {
+        let nome = name.to_string_lossy();
+        let variante = if depth == 1 {
+            is_denied_home_variant(&nome)
+        } else {
+            is_history_file(&nome)
+        };
+        if variante {
             paths.push(entry.path());
         }
+        if depth >= MAX_VARIANT_DEPTH {
+            continue;
+        }
+        // `file_type` de `DirEntry` não segue symlink: pasta symlinkada não é descida.
+        let tipo = entry
+            .file_type()
+            .with_context(|| format!("lendo {}", sem_controle(&entry.path())))?;
+        if tipo.is_dir() {
+            collect_variants(&entry.path(), depth + 1, paths)?;
+        }
     }
-    paths.sort();
-    Ok(paths)
+    Ok(())
 }
 
 /// O nome lógico do segredo sob o HOME (`~/.ssh`, `~/.config/gh`) e o destino resolvido entre
