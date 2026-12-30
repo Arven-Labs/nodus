@@ -396,7 +396,7 @@ fn collect_denied(
         {
             continue;
         }
-        let denegado = raiz_denegada || sob_denegado;
+        let denegado = raiz_denegada;
         let chave = (real, denegado);
         if visitados
             .get(&chave)
