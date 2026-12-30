@@ -78,9 +78,9 @@ pub fn is_history_file(name: &str) -> bool {
     name.ends_with("_history")
 }
 
-/// Caminho relativo ao HOME do segredo conhecido que casa por componente, na mesma ordem de
-/// `is_denied`: primeiro componente fixo ou `.claude*`, `.config/gh`, ou o componente final
-/// `*_history`. Puro: não resolve symlink.
+/// Caminho relativo ao HOME do segredo conhecido que casa por componente, na ordem: primeiro
+/// componente fixo ou `.claude*`, `.config/gh`, ou o componente final `*_history`. Puro: não
+/// resolve symlink.
 fn denied_relative(parts: &[&str]) -> Option<PathBuf> {
     let first = *parts.first()?;
     let last = parts[parts.len() - 1];
@@ -208,6 +208,8 @@ pub enum DirError {
     IsHome,
     #[error("a pasta-fonte está dentro de um caminho de segredo ou credencial")]
     Denied,
+    /// `dir` é a pasta recusada; `segredo` é relativo ao HOME (`.ssh`, `.config/gh`), não absoluto
+    /// nem resolvido; o CLI resolve symlink só para exibir o destino.
     #[error(
         "a pasta-fonte {} está dentro do destino de ~/{}, um caminho de segredo ou credencial",
         .dir.display(),
@@ -296,7 +298,7 @@ pub fn check_dir_contains(dir: &Path, resolved: &[PathBuf]) -> Result<(), DirErr
 pub enum AdoptError {
     #[error("caminho inválido: {0}")]
     Path(#[from] DotfileError),
-    #[error("pasta-fonte inválida: {0}")]
+    #[error("{0}")]
     Dir(#[from] DirError),
     #[error("o arquivo não existe")]
     Missing,
@@ -353,7 +355,7 @@ pub fn plan_adopt(
 pub enum LinkError {
     #[error("caminho inválido: {0}")]
     Path(#[from] DotfileError),
-    #[error("pasta-fonte inválida: {0}")]
+    #[error("{0}")]
     Dir(#[from] DirError),
     #[error("o arquivo na pasta-fonte não existe")]
     SourceMissing,
@@ -421,7 +423,7 @@ pub fn plan_link(
 pub enum UndoLinkError {
     #[error("caminho inválido: {0}")]
     Path(#[from] DotfileError),
-    #[error("pasta-fonte inválida: {0}")]
+    #[error("{0}")]
     Dir(#[from] DirError),
     #[error("o caminho no HOME não é um symlink; o nodus só remove o que o `link` criou")]
     NotALink,
@@ -473,7 +475,7 @@ pub fn plan_undo_link(
 pub enum UndoAdoptError {
     #[error("caminho inválido: {0}")]
     Path(#[from] DotfileError),
-    #[error("pasta-fonte inválida: {0}")]
+    #[error("{0}")]
     Dir(#[from] DirError),
     #[error("o caminho no HOME não é mais um symlink; o nodus não toca em arquivo comum")]
     NotALink,

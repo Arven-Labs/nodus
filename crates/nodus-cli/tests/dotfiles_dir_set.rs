@@ -333,9 +333,7 @@ fn recusa_pasta_em_segredo_nomeia_o_logico_sem_repetir_pasta_fonte() {
             "a pasta-fonte {} está dentro do destino de {segredo}, um caminho de segredo ou credencial",
             p.display()
         );
-        let repetiu = r
-            .stderr
-            .contains(&format!("pasta-fonte {}: a pasta-fonte", p.display()));
+        let repetiu = r.stderr.matches("pasta-fonte").count() != 1;
         if r.sucesso
             || !r.stderr.contains(&esperado)
             || repetiu
@@ -466,8 +464,9 @@ fn com_home_symlink_adopt_e_link_recusam_fonte_em_pasta_de_segredo() {
             let r = rodar_comando(&c, comando, &[".bashrc"]);
             (r.sucesso
                 || !r.stderr.contains("segredo ou credencial")
-                || !r.stderr.contains(&esperado))
-            .then(|| format!("{comando:?}: sucesso={} stderr={}", r.sucesso, r.stderr))
+                || !r.stderr.contains(&esperado)
+                || r.stderr.matches("pasta-fonte").count() != 1)
+                .then(|| format!("{comando:?}: sucesso={} stderr={}", r.sucesso, r.stderr))
         })
         .collect();
     assert!(errados.is_empty(), "{errados:#?}");

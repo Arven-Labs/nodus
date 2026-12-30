@@ -120,7 +120,10 @@ fn link_all_com_home_symlink_pula_o_item_cuja_fonte_esta_em_pasta_de_segredo() {
         "a pasta-fonte {} está dentro do destino de ~/.ssh, um caminho de segredo ou credencial",
         ssh.display()
     );
-    assert!(linha.contains(&esperado), "{linha}");
+    assert!(
+        linha.contains(&esperado) && linha.matches("pasta-fonte").count() == 1,
+        "{linha}"
+    );
     assert!(
         std::fs::symlink_metadata(c.real.join(".bashrc")).is_err(),
         "o link não devia ter sido criado"
@@ -401,12 +404,35 @@ fn undo_com_home_symlink_recusa_dir_de_segredo_escrito_com_o_texto_cru_do_home()
                 real.display()
             );
             (r.sucesso
-                || !r.stderr.contains("pasta-fonte inválida")
-                || !r.stderr.contains(&esperado))
+                || !r.stderr.contains(&esperado)
+                || r.stderr.matches("pasta-fonte").count() != 1)
             .then(|| format!("{acao} {dir}: sucesso={} stderr={}", r.sucesso, r.stderr))
         })
         .collect();
     assert!(errados.is_empty(), "{errados:#?}");
+}
+
+/// P-29 (validate_dir nomeia o segredo). Se a resolução do destino do segredo falha (loop), a
+/// recusa continua fechada e a mensagem mostra só o nome lógico, sem "resolvendo" nem parênteses.
+#[test]
+fn undo_com_segredo_em_loop_mostra_so_o_logico() {
+    let c = cenario("undo-segredo-loop");
+    symlink(".ssh", c.real.join(".ssh")).unwrap();
+    let cru = c.home.join(".ssh/chaves");
+    let r = desfazer_com_historico_de(&c, "link", &cru);
+    let esperado = format!(
+        "a pasta-fonte {} está dentro do destino de ~/.ssh, um caminho de segredo ou credencial",
+        cru.display()
+    );
+    assert!(
+        !r.sucesso
+            && r.stderr.contains(&esperado)
+            && !r.stderr.contains("resolvendo")
+            && !r.stderr.contains("~/.ssh ("),
+        "sucesso={} stderr={}",
+        r.sucesso,
+        r.stderr
+    );
 }
 
 /// Caracterização: com o HOME por symlink, um `dir` comum do histórico passa pela revalidação e o

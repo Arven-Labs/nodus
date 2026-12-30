@@ -322,6 +322,16 @@ fn nome_do_segredo(home: &Path, denied: &Path, destino: Option<&Path>) -> String
     }
 }
 
+/// Frase única da recusa "dentro do destino": usada pelo `check_secret_dirs` e pelo
+/// `erro_validate_dir`; o teste unitário a prende ao `Display` do `DirError::DeniedSecret`.
+fn frase_dentro_do_destino(dir: &Path, segredo: &str) -> String {
+    format!(
+        "a pasta-fonte {} está dentro do destino de {}, um caminho de segredo ou credencial",
+        sem_controle(dir),
+        segredo
+    )
+}
+
 /// Formata a recusa de `validate_dir` como o `check_secret_dirs`: nome lógico e destino resolvido
 /// entre parênteses só quando difere (os mesmos `nome_do_segredo`/`sem_controle`). O destino é
 /// resolvido só para a mensagem: erro de resolução cai no lógico, sem trocar a recusa. Outros
@@ -334,11 +344,10 @@ pub(crate) fn erro_validate_dir(
         nodus_core::dotfiles::DirError::DeniedSecret { dir, segredo } => {
             let denied = home.join(&segredo);
             let destino = resolve_secret_dir(&denied).ok().flatten();
-            anyhow::anyhow!(
-                "a pasta-fonte {} está dentro do destino de {}, um caminho de segredo ou credencial",
-                sem_controle(&dir),
-                nome_do_segredo(home, &denied, destino.as_deref())
-            )
+            anyhow::Error::msg(frase_dentro_do_destino(
+                &dir,
+                &nome_do_segredo(home, &denied, destino.as_deref()),
+            ))
         }
         outro => anyhow::Error::new(outro),
     }
@@ -373,11 +382,10 @@ fn check_secret_dirs(home: &Path, dir: &Path, also_contains: bool) -> Result<()>
             continue;
         }
         check_dir_resolved(dir, std::slice::from_ref(&real)).map_err(|_| {
-            anyhow::anyhow!(
-                "a pasta-fonte {} está dentro do destino de {}, um caminho de segredo ou credencial",
-                sem_controle(dir),
-                nome_do_segredo(home, &denied, Some(&real))
-            )
+            anyhow::Error::msg(frase_dentro_do_destino(
+                dir,
+                &nome_do_segredo(home, &denied, Some(&real)),
+            ))
         })?;
         if also_contains {
             // Sem `{e}`: o texto de `Denied` diz "está dentro de", falso para "contém".
@@ -470,6 +478,16 @@ mod tests {
     use nodus_core::dotfiles::{Kind, Observed};
     use std::fs;
     use std::os::unix::fs::{PermissionsExt, symlink};
+
+    #[test]
+    fn frase_da_recusa_do_validate_dir_bate_com_o_display_do_core() {
+        let dir = Path::new("/home/u/.ssh/chaves");
+        let erro = nodus_core::dotfiles::DirError::DeniedSecret {
+            dir: dir.to_path_buf(),
+            segredo: PathBuf::from(".ssh"),
+        };
+        assert_eq!(frase_dentro_do_destino(dir, "~/.ssh"), erro.to_string());
+    }
 
     // --- estados para o snapshot v2 (Fase 2, fatia 6) ---
 
