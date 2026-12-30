@@ -749,6 +749,7 @@ fn workspace_set(dir: &std::path::Path) -> Result<()> {
 /// não é o HOME nem pasta de segredo) e grava o caminho real, não o digitado; o HOME é o da
 /// variável (pelo caminho real), como no `adopt`.
 fn dotfiles_dir_set(dir: &std::path::Path) -> Result<()> {
+    let raw_home = dotfiles::home_dir(std::env::var("HOME").ok().as_deref())?;
     let home = dotfiles::canonical_home(std::env::var("HOME").ok().as_deref())?;
     let real = std::fs::canonicalize(dir)
         .with_context(|| format!("abrindo {}", dotfiles::sem_controle(dir)))?;
@@ -761,7 +762,7 @@ fn dotfiles_dir_set(dir: &std::path::Path) -> Result<()> {
         }
         e => anyhow::anyhow!("pasta-fonte {}: {e}", dotfiles::sem_controle(dir)),
     })?;
-    dotfiles::check_source_dir(&home, &real)?;
+    dotfiles::check_source_dir(&home, &raw_home, &real)?;
     let file = config_file()?;
     let previous = config::read(&file)?.dotfiles_dir;
     config::write_dotfiles_dir(&file, &real)?;
@@ -840,16 +841,20 @@ fn dotfiles_source_dir() -> Result<std::path::PathBuf> {
 /// segredo que seja symlink (P-29 a4). `status` e `compare` só leem snapshots e usam
 /// `dotfiles_source_dir` direto; o `snapshot`, que **grava** `.nodus/snapshots/` na pasta-fonte,
 /// confere a denylist por conta própria (a4c).
-fn dotfiles_checked_source_dir(home: &std::path::Path) -> Result<std::path::PathBuf> {
+fn dotfiles_checked_source_dir(
+    home: &std::path::Path,
+    raw_home: &std::path::Path,
+) -> Result<std::path::PathBuf> {
     let dir = dotfiles_source_dir()?;
-    dotfiles::check_source_dir(home, &dir)?;
+    dotfiles::check_source_dir(home, raw_home, &dir)?;
     Ok(dir)
 }
 
 fn dotfiles_link(path: &str) -> Result<()> {
     use std::io::IsTerminal;
+    let raw_home = dotfiles::home_dir(std::env::var("HOME").ok().as_deref())?;
     let home = dotfiles::canonical_home(std::env::var("HOME").ok().as_deref())?;
-    let dir = dotfiles_checked_source_dir(&home)?;
+    let dir = dotfiles_checked_source_dir(&home, &raw_home)?;
     let history_path = history_file()?;
     let now_unix = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -870,8 +875,9 @@ fn dotfiles_link(path: &str) -> Result<()> {
 
 fn dotfiles_link_all() -> Result<()> {
     use std::io::IsTerminal;
+    let raw_home = dotfiles::home_dir(std::env::var("HOME").ok().as_deref())?;
     let home = dotfiles::canonical_home(std::env::var("HOME").ok().as_deref())?;
-    let dir = dotfiles_checked_source_dir(&home)?;
+    let dir = dotfiles_checked_source_dir(&home, &raw_home)?;
     let config = config::read(&config_file()?)?;
     let paths = nodus_core::dotfiles::effective_list(&config.dotfiles_extra, &config.dotfiles_skip);
     let history_path = history_file()?;
@@ -894,8 +900,9 @@ fn dotfiles_link_all() -> Result<()> {
 
 fn dotfiles_adopt(path: &str) -> Result<()> {
     use std::io::IsTerminal;
+    let raw_home = dotfiles::home_dir(std::env::var("HOME").ok().as_deref())?;
     let home = dotfiles::canonical_home(std::env::var("HOME").ok().as_deref())?;
-    let dir = dotfiles_checked_source_dir(&home)?;
+    let dir = dotfiles_checked_source_dir(&home, &raw_home)?;
     let history_path = history_file()?;
     let now_unix = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -1216,7 +1223,7 @@ fn snapshot_command(name: Option<String>) -> Result<()> {
         }
         e => anyhow::anyhow!("pasta-fonte {}: {e}", dotfiles::sem_controle(&dir)),
     })?;
-    dotfiles::check_source_dir_inside(&real_home, &dir)?;
+    dotfiles::check_source_dir_inside(&real_home, &home, &dir)?;
     let name = match name {
         Some(name) => name,
         None => default_snapshot_name()?,
