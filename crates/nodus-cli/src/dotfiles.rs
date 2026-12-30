@@ -522,7 +522,7 @@ fn check_secret_dir(
     if real == *denied && dir == denied.as_path() {
         return Ok(());
     }
-    if lexical_contains || !home.starts_with(&real) {
+    if !home.starts_with(&real) {
         check_dir_resolved(dir, std::slice::from_ref(&real)).map_err(|_| {
             anyhow::Error::msg(frase_dentro_do_destino(
                 dir,
