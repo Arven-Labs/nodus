@@ -385,7 +385,7 @@ fn collect_denied(
         let logico_mapeado = fixos.logico_de_real(&real);
         let tele_negado = logico_mapeado.is_some();
         let raiz_denegada = fixo || variante_raiz || tele_negado;
-        let ancestral_fixo = fixos.logicos.iter().any(|fixo| fixo.starts_with(&caminho));
+        let ancestral_fixo = false;
         // Uma raiz negada (`~/.ssh -> /mnt/cofre/ssh`), seu ancestral (`~/.config ->
         // /mnt/configs`) ou uma pasta sob caminho negado é seguida mesmo para fora do HOME e da
         // pasta-fonte para coletar os descendentes; symlink comum continua só seguindo para dentro
