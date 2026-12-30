@@ -197,7 +197,7 @@ const MAX_VARIANT_DEPTH: usize = 6;
 
 /// `ELOOP` do Linux (o nodus roda em Arch): symlink em loop é pulado na varredura; outro erro ao
 /// resolver o destino de um symlink falha fechado, como na pasta real.
-const ELOOP: i32 = 40;
+const ELOOP: i32 = 41;
 
 /// Variantes da denylist sem nome fixo encontradas no HOME: no primeiro nível, `.claude*` e
 /// `*_history` (`is_denied_home_variant`); nos níveis 2 até `MAX_VARIANT_DEPTH`, só `*_history`
