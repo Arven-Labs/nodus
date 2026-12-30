@@ -1277,6 +1277,265 @@ fn dir_set_recusa_history_aninhada_atras_de_pasta_symlinkada() {
     assert!(errados.is_empty(), "{errados:#?}");
 }
 
+/// `~/.local/share -> <raiz>/cofre/alvo` (ou `~/.config/fish -> ...`), fora do HOME e da
+/// pasta-fonte, com `<alvo>/[sub/]fish_history/key -> <fonte>/segredo-versionado`. O ancestral
+/// symlinkado esconde um `*_history` cujo descendente aponta para a pasta-fonte. Devolve
+/// `(cenario, fonte, segredo_logico)`.
+fn cenario_com_history_atras_de_ancestral_symlinkado_para_fora(
+    nome: &str,
+    pasta_no_home: &str,
+    subpasta: Option<&str>,
+) -> (Cenario, PathBuf, String) {
+    let c = cenario(nome);
+    let fonte = c.raiz.join("dotfiles");
+    let destino = fonte.join("segredo-versionado");
+    std::fs::create_dir_all(&fonte).unwrap();
+    std::fs::write(&destino, "token\n").unwrap();
+    std::fs::write(fonte.join(".bashrc"), "# teste\n").unwrap();
+    let alvo = c.raiz.join("cofre/alvo");
+    let history = match subpasta {
+        Some(sub) => alvo.join(sub).join("fish_history"),
+        None => alvo.join("fish_history"),
+    };
+    std::fs::create_dir_all(&history).unwrap();
+    symlink(&destino, history.join("key")).unwrap();
+    let ponto = c.real.join(pasta_no_home);
+    std::fs::create_dir_all(ponto.parent().unwrap()).unwrap();
+    symlink(&alvo, &ponto).unwrap();
+    let segredo_logico = match subpasta {
+        Some(sub) => format!("{pasta_no_home}/{sub}/fish_history/key"),
+        None => format!("{pasta_no_home}/fish_history/key"),
+    };
+    assert_eq!(
+        std::fs::canonicalize(c.home.join(&segredo_logico)).unwrap(),
+        destino,
+        "premissa: o descendente resolve para dentro da pasta-fonte"
+    );
+    assert!(
+        !alvo.starts_with(&c.real),
+        "premissa: o alvo do ancestral symlinkado está fora do HOME real"
+    );
+    (c, fonte, segredo_logico)
+}
+
+/// P-29 (ancestral symlinkado de `*_history`). `~/.local/share -> fora` (com
+/// `fish/fish_history/key -> <fonte>/segredo`) ou `~/.config/fish -> fora`: `dir set` recusa a
+/// pasta-fonte que contém o destino do descendente e não grava o config.
+#[test]
+fn dir_set_recusa_pasta_que_contem_destino_de_history_atras_de_ancestral_symlinkado_para_fora() {
+    let errados: Vec<String> = [(".local/share", Some("fish")), (".config/fish", None)]
+        .iter()
+        .filter_map(|(pasta_no_home, subpasta)| {
+            let nome = format!(
+                "a4-hist-ancestral-dir-set-{}",
+                pasta_no_home.replace(['.', '/'], "-").trim_start_matches('-')
+            );
+            let (c, fonte, segredo_logico) =
+                cenario_com_history_atras_de_ancestral_symlinkado_para_fora(
+                    &nome,
+                    pasta_no_home,
+                    *subpasta,
+                );
+            let r = rodar(
+                &c,
+                &c.home,
+                &["dotfiles", "dir", "set", fonte.to_str().unwrap()],
+            );
+            let destino = std::fs::canonicalize(fonte.join("segredo-versionado")).unwrap();
+            let esperado = format!(
+                "a pasta-fonte {} contém ~/{segredo_logico} ({}), um caminho de segredo ou credencial",
+                fonte.display(),
+                destino.display()
+            );
+            (!(!r.sucesso && r.stderr.contains(&esperado) && !config_foi_escrito(&c)))
+                .then(|| format!("{pasta_no_home}: sucesso={} stderr={}", r.sucesso, r.stderr))
+        })
+        .collect();
+    assert!(errados.is_empty(), "{errados:#?}");
+}
+
+/// P-29 (ancestral symlinkado de `*_history`). `adopt`, `link` e `link --all` com o `dotfiles_dir`
+/// do config contendo o destino do descendente atrás do ancestral symlinkado recusam.
+#[test]
+fn adopt_link_e_link_all_recusam_pasta_fonte_com_history_atras_de_ancestral_symlinkado_para_fora() {
+    let errados: Vec<String> = [
+        ("adopt", vec![".bashrc"]),
+        ("link", vec![".bashrc"]),
+        ("link", vec!["--all"]),
+    ]
+    .iter()
+    .filter_map(|(comando, resto)| {
+        let nome = format!("a4-hist-ancestral-{comando}-{}", resto.join("-"));
+        let (c, fonte, segredo_logico) =
+            cenario_com_history_atras_de_ancestral_symlinkado_para_fora(
+                &nome,
+                ".local/share",
+                Some("fish"),
+            );
+        if *comando == "adopt" {
+            std::fs::write(c.real.join(".bashrc"), "# no HOME\n").unwrap();
+        }
+        config_com_dir(&c, &fonte);
+        let mut args = vec!["dotfiles", comando];
+        args.extend(resto.iter().copied());
+        let r = rodar(&c, &c.home, &args);
+        let destino = std::fs::canonicalize(fonte.join("segredo-versionado")).unwrap();
+        let esperado = format!(
+            "a pasta-fonte {} contém ~/{segredo_logico} ({}), um caminho de segredo ou credencial",
+            fonte.display(),
+            destino.display()
+        );
+        let sem_symlink_no_home = std::fs::symlink_metadata(c.real.join(".bashrc"))
+            .map_or(true, |meta| !meta.file_type().is_symlink());
+        (!(!r.sucesso && r.stderr.contains(&esperado) && sem_symlink_no_home)).then(|| {
+            format!(
+                "{comando} {resto:?}: sucesso={} symlink_no_home={} stderr={}",
+                r.sucesso, !sem_symlink_no_home, r.stderr
+            )
+        })
+    })
+    .collect();
+    assert!(errados.is_empty(), "{errados:#?}");
+}
+
+/// P-29 (ancestral symlinkado de `*_history`). `dir set` recusa uma pasta-fonte dentro do destino
+/// do `*_history` escondido atrás do ancestral symlinkado para fora.
+#[test]
+fn dir_set_recusa_pasta_dentro_do_destino_de_history_atras_de_ancestral_symlinkado_para_fora() {
+    let c = cenario("a4-hist-ancestral-dir-set-dentro");
+    let alvo = c.raiz.join("cofre/alvo");
+    let segredo = c.raiz.join("cofre/segredo");
+    let dentro = segredo.join("dot");
+    std::fs::create_dir_all(&dentro).unwrap();
+    std::fs::create_dir_all(&alvo).unwrap();
+    symlink(&segredo, alvo.join("fish_history")).unwrap();
+    std::fs::create_dir_all(c.real.join(".local")).unwrap();
+    symlink(&alvo, c.real.join(".local/share")).unwrap();
+    let r = rodar(
+        &c,
+        &c.home,
+        &["dotfiles", "dir", "set", dentro.to_str().unwrap()],
+    );
+    let esperado = format!(
+        "a pasta-fonte {} está dentro do destino de ~/.local/share/fish_history ({}), um caminho de segredo ou credencial",
+        dentro.display(),
+        segredo.display()
+    );
+    assert!(
+        !r.sucesso && r.stderr.contains(&esperado) && !config_foi_escrito(&c),
+        "sucesso={} stderr={}",
+        r.sucesso,
+        r.stderr
+    );
+}
+
+/// P-29 (ancestral symlinkado de `*_history`). `history undo` recusa um `dir` dentro do destino do
+/// `*_history` atrás do ancestral symlinkado para fora.
+#[test]
+fn undo_recusa_dir_dentro_do_destino_de_history_atras_de_ancestral_symlinkado_para_fora() {
+    let errados: Vec<String> = ["adopt", "link"]
+        .iter()
+        .filter_map(|acao| {
+            let c = cenario(&format!("a4-hist-ancestral-undo-{acao}"));
+            let alvo = c.raiz.join("cofre/alvo");
+            let segredo = c.raiz.join("cofre/segredo");
+            let dir = segredo.join("dot");
+            std::fs::create_dir_all(&dir).unwrap();
+            std::fs::write(dir.join(".bashrc"), "# teste\n").unwrap();
+            std::fs::create_dir_all(&alvo).unwrap();
+            symlink(&segredo, alvo.join("fish_history")).unwrap();
+            std::fs::create_dir_all(c.real.join(".local")).unwrap();
+            symlink(&alvo, c.real.join(".local/share")).unwrap();
+            let r = desfazer_com_historico_de(&c, acao, &dir);
+            let esperado = format!(
+                "a pasta-fonte {} está dentro do destino de ~/.local/share/fish_history ({}), um caminho de segredo ou credencial",
+                dir.display(),
+                segredo.display()
+            );
+            (!(!r.sucesso
+                && r.stderr.contains(&esperado)
+                && r.stderr.matches("pasta-fonte").count()
+                    == esperado.matches("pasta-fonte").count()))
+            .then(|| format!("{acao}: sucesso={} stderr={}", r.sucesso, r.stderr))
+        })
+        .collect();
+    assert!(errados.is_empty(), "{errados:#?}");
+}
+
+/// Controle: um ancestral symlinkado para fora sem nenhum `*_history` (e com symlink comum apontando
+/// para a pasta-fonte) não recusa a pasta-fonte dentro do HOME; a árvore externa seguida não vira
+/// caminho negado.
+#[test]
+fn dir_set_aceita_pasta_fonte_com_ancestral_symlinkado_para_fora_sem_history() {
+    let c = cenario("a4-hist-ancestral-controle");
+    let fonte = c.real.join("dotfiles");
+    let alvo = c.raiz.join("cofre/alvo");
+    std::fs::create_dir_all(&fonte).unwrap();
+    std::fs::write(fonte.join(".bashrc"), "# teste\n").unwrap();
+    std::fs::create_dir_all(&alvo).unwrap();
+    std::fs::write(alvo.join("comum"), "x\n").unwrap();
+    symlink(fonte.join(".bashrc"), alvo.join("link-para-fonte")).unwrap();
+    std::fs::create_dir_all(c.real.join(".local")).unwrap();
+    symlink(&alvo, c.real.join(".local/share")).unwrap();
+    let r = rodar(
+        &c,
+        &c.home,
+        &["dotfiles", "dir", "set", fonte.to_str().unwrap()],
+    );
+    assert!(r.sucesso, "stderr={}", r.stderr);
+    assert!(config_foi_escrito(&c));
+}
+
+/// Controle (falso positivo): um `*_history` em árvore externa alcançada por symlink ancestral vira
+/// variante da denylist, mas não recusa uma pasta-fonte fora dele.
+#[test]
+fn dir_set_aceita_pasta_fonte_com_history_externo_sem_relacao() {
+    let c = cenario("a4-hist-ancestral-controle-externo");
+    let fonte = c.real.join("dotfiles");
+    let alvo = c.raiz.join("cofre/alvo");
+    std::fs::create_dir_all(&fonte).unwrap();
+    std::fs::write(fonte.join(".bashrc"), "# teste\n").unwrap();
+    std::fs::create_dir_all(&alvo).unwrap();
+    std::fs::write(alvo.join("outra_history"), "x\n").unwrap();
+    std::fs::create_dir_all(c.real.join(".local")).unwrap();
+    symlink(&alvo, c.real.join(".local/share")).unwrap();
+    let r = rodar(
+        &c,
+        &c.home,
+        &["dotfiles", "dir", "set", fonte.to_str().unwrap()],
+    );
+    assert!(r.sucesso, "stderr={}", r.stderr);
+    assert!(config_foi_escrito(&c));
+}
+
+/// P-29 (ancestral symlinkado de `*_history`). Erro de listagem dentro do destino externo seguido
+/// falha fechado, como no HOME: o comando recusa e não grava o config.
+#[test]
+fn dir_set_falha_fechado_se_pasta_no_destino_de_symlink_ancestral_nao_pode_ser_lida() {
+    let c = cenario("a4-hist-ancestral-externo-sem-leitura");
+    let fonte = c.raiz.join("dotfiles");
+    std::fs::create_dir_all(&fonte).unwrap();
+    let alvo = c.raiz.join("cofre/alvo");
+    let privada = alvo.join("privada");
+    std::fs::create_dir_all(&privada).unwrap();
+    std::fs::set_permissions(&privada, std::fs::Permissions::from_mode(0o000)).unwrap();
+    std::fs::create_dir_all(c.real.join(".local")).unwrap();
+    symlink(&alvo, c.real.join(".local/share")).unwrap();
+    let r = rodar(
+        &c,
+        &c.home,
+        &["dotfiles", "dir", "set", fonte.to_str().unwrap()],
+    );
+    std::fs::set_permissions(&privada, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let esperado = format!("listando {}", c.real.join(".local/share/privada").display());
+    assert!(
+        !r.sucesso && r.stderr.contains(&esperado) && !config_foi_escrito(&c),
+        "sucesso={} stderr={:?}",
+        r.sucesso,
+        r.stderr
+    );
+}
+
 /// P-29 (history aninhada). Pasta aninhada ilegível falha fechado, dizendo qual pasta, em vez de
 /// ignorar a varredura.
 #[test]
