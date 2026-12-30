@@ -82,7 +82,7 @@ pub fn is_history_file(name: &str) -> bool {
 /// `is_denied`: primeiro componente fixo ou `.claude*`, `.config/gh`, ou o componente final
 /// `*_history`. Puro: não resolve symlink.
 fn denied_relative(parts: &[&str]) -> Option<PathBuf> {
-    let first = parts[0];
+    let first = *parts.first()?;
     let last = parts[parts.len() - 1];
     if DENIED_FIRST.contains(&first) || is_claude_variant(first) {
         return Some(PathBuf::from(first));
@@ -247,13 +247,11 @@ pub fn validate_dir(home: &Path, dir: &Path) -> Result<(), DirError> {
     }
     if let Ok(relative) = dir.strip_prefix(home) {
         let parts: Vec<&str> = relative.iter().filter_map(|c| c.to_str()).collect();
-        if !parts.is_empty() {
-            if let Some(segredo) = denied_relative(&parts) {
-                return Err(DirError::DeniedSecret {
-                    dir: dir.to_path_buf(),
-                    segredo,
-                });
-            }
+        if let Some(segredo) = denied_relative(&parts) {
+            return Err(DirError::DeniedSecret {
+                dir: dir.to_path_buf(),
+                segredo,
+            });
         }
     }
     Ok(())
