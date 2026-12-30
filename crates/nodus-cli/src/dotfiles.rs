@@ -76,9 +76,10 @@ pub fn canonical_home(home: Option<&str>) -> Result<PathBuf> {
 /// HOME; o symlink em si continua em `descendentes`, e o lado "dentro" não se aplica quando o
 /// destino é o HOME/ancestral (ver `denied_paths` e `check_secret_dir`). `home` é o HOME real e
 /// `raw_home` o `$HOME` como o ambiente o escreveu (pode ser igual): um ancestral do HOME cru que
-/// não é ancestral do real (`HOME=/home/u -> /data/u` com `.ssh/link -> /home`) também não é
-/// descido em `collect_denied` nem aplica o lado "dentro" a descendentes (falso positivo
-/// fail-closed, P-29); raízes (`lexical_contains`) e o lado "contém" continuam como antes.
+/// não é ancestral do real (`HOME=/home/u -> /data/u` com `.ssh/link -> /home`, ou o prefixo cru
+/// resolvido por symlink em `HomeForms`) também não é descido em `collect_denied` nem aplica o
+/// lado "dentro" a descendentes (falso positivo fail-closed, P-29); raízes (`lexical_contains`)
+/// e o lado "contém" continuam como antes.
 pub fn check_source_dir(home: &Path, raw_home: &Path, dir: &Path) -> Result<()> {
     check_secret_dirs(home, raw_home, dir, true)
 }
@@ -209,20 +210,47 @@ const MAX_VARIANT_DEPTH: usize = 6;
 /// resolver o destino de um symlink falha fechado, como na pasta real.
 const ELOOP: i32 = 40;
 
-/// As duas formas do HOME conhecidas: o real (`canonicalize`) e o cru (`$HOME` como o ambiente o
-/// escreveu; pode ser igual ao real).
+/// As formas do HOME conhecidas: o real (`canonicalize`), o cru (`$HOME` como o ambiente o
+/// escreveu; pode ser igual ao real) e os prefixos do cru já resolvidos (`canonicalize`), para
+/// reconhecer um ancestral do caminho cru mesmo quando o próprio prefixo passa por symlink
+/// (`HOME=/x/alias/u` com `/x/alias -> /x/srv` e `.ssh/link -> /x/alias`).
 struct HomeForms<'a> {
     real: &'a Path,
     raw: &'a Path,
+    raw_ancestors: Vec<PathBuf>,
 }
 
-impl HomeForms<'_> {
+impl<'a> HomeForms<'a> {
+    fn novo(real: &'a Path, raw: &'a Path) -> Self {
+        let mut raw_ancestors = Vec::new();
+        let mut prefixo = PathBuf::new();
+        for componente in raw.components() {
+            prefixo.push(componente);
+            if let Ok(canonico) = std::fs::canonicalize(&prefixo) {
+                raw_ancestors.push(canonico);
+            }
+        }
+        HomeForms {
+            real,
+            raw,
+            raw_ancestors,
+        }
+    }
+
     /// O destino canônico `real` está dentro do HOME, é o HOME ou é um ancestral dele em alguma
-    /// das duas formas (real ou cru)? Usado só em `collect_denied` para não descer em symlink sob
-    /// caminho negado que reentra no HOME/ancestral; o lado "dentro" de `check_secret_dir` usa só
-    /// o predicado de ancestral (não o de dentro), de propósito.
+    /// das formas (real, cru ou prefixo do cru resolvido)? Usado só em `collect_denied` para não
+    /// descer em symlink sob caminho negado que reentra no HOME/ancestral; o lado "dentro" de
+    /// `check_secret_dir` usa só `e_ancestral_do_home` (não o de dentro), de propósito.
     fn reentra_no_home(&self, real: &Path) -> bool {
-        real.starts_with(self.real) || self.real.starts_with(real) || self.raw.starts_with(real)
+        real.starts_with(self.real) || self.e_ancestral_do_home(real)
+    }
+
+    /// `real` é o HOME ou um ancestral dele em alguma das formas (real, cru ou prefixo do cru
+    /// resolvido por symlink)?
+    fn e_ancestral_do_home(&self, real: &Path) -> bool {
+        self.real.starts_with(real)
+            || self.raw.starts_with(real)
+            || self.raw_ancestors.iter().any(|ancestral| ancestral == real)
     }
 }
 
@@ -318,8 +346,9 @@ impl Fixos {
 /// HOME/ancestral. Não descer deixa de coletar os symlinks dessa subárvore do HOME alcançada
 /// pelo symlink negado (que passariam a apontar para a pasta-fonte); o symlink em si, o destino
 /// dele ("dentro"/"contém") e as raízes e variantes do HOME continuam checados. Ancestral do
-/// HOME cru que não é ancestral do real (`HOME=/home/u -> /data/u`, `.ssh/link -> /home`) é
-/// reconhecido por `raw_home.starts_with(&real)`, em vez de descer na árvore sob `/home`.
+/// HOME cru que não é ancestral do real (`HOME=/home/u -> /data/u`, `.ssh/link -> /home`, ou um
+/// prefixo do cru que passa por symlink e resolve para o alvo) é reconhecido por `HomeForms`
+/// (texto cru ou prefixos canonicalizados), em vez de descer na árvore sob `/home`.
 fn denied_paths(home: &Path, raw_home: &Path) -> Result<DeniedPaths> {
     let mut paths = DeniedPaths {
         variantes: Vec::new(),
@@ -327,10 +356,7 @@ fn denied_paths(home: &Path, raw_home: &Path) -> Result<DeniedPaths> {
     };
     let fixos = fixos_de(home);
     let home_real = std::fs::canonicalize(home).unwrap_or_else(|_| home.to_path_buf());
-    let formas = HomeForms {
-        real: &home_real,
-        raw: raw_home,
-    };
+    let formas = HomeForms::novo(&home_real, raw_home);
     let mut visitados = HashMap::new();
     visitados.insert((home_real.clone(), false), 1usize);
     collect_denied(home, 1, false, &fixos, &formas, &mut visitados, &mut paths)?;
@@ -502,13 +528,13 @@ pub(crate) fn erro_validate_dir(
 /// (`false`), só o destino resolvido importa — a árvore lógica já está coberta pela raiz negada.
 /// Descendente cujo caminho lógico está dentro de `dir` (inclusive `dir == raiz negada`, que
 /// `link --all` trata como "pulado") não é checado. Descendente que resolve para o HOME (ou um
-/// ancestral dele, em qualquer das formas: real ou cru) não aplica o lado "dentro": senão toda
-/// pasta-fonte no HOME seria recusada por causa de um symlink sob segredo que volta para o HOME
-/// (falso positivo de reentrada, P-29); o lado "contém" continua valendo. Retorna cedo no skip da
-/// raiz comum (`real == denied && dir == denied`), como antes.
+/// ancestral dele, em qualquer das formas: real, cru ou prefixo do cru resolvido) não aplica o
+/// lado "dentro": senão toda pasta-fonte no HOME seria recusada por causa de um symlink sob
+/// segredo que volta para o HOME (falso positivo de reentrada, P-29); o lado "contém" continua
+/// valendo. Retorna cedo no skip da raiz comum (`real == denied && dir == denied`), como antes.
 fn check_secret_dir(
     home: &Path,
-    raw_home: &Path,
+    formas: &HomeForms<'_>,
     dir: &Path,
     denied: &PathBuf,
     also_contains: bool,
@@ -540,7 +566,9 @@ fn check_secret_dir(
     if real == *denied && dir == denied.as_path() {
         return Ok(());
     }
-    let home_ou_ancestral = home.starts_with(&real) || raw_home.starts_with(&real);
+    // Só ancestral (sem o ramo "dentro" de `reentra_no_home`): descendente apontando para dentro
+    // do HOME continua recusando a pasta-fonte que contém o destino (P-29).
+    let home_ou_ancestral = formas.e_ancestral_do_home(&real);
     if lexical_contains || !home_ou_ancestral {
         check_dir_resolved(dir, std::slice::from_ref(&real)).map_err(|_| {
             anyhow::Error::msg(frase_dentro_do_destino(
@@ -563,12 +591,13 @@ fn check_secret_dir(
 }
 
 fn check_secret_dirs(home: &Path, raw_home: &Path, dir: &Path, also_contains: bool) -> Result<()> {
+    let formas = HomeForms::novo(home, raw_home);
     let extras = denied_paths(home, raw_home)?;
     for denied in denied_dirs(home).into_iter().chain(extras.variantes) {
-        check_secret_dir(home, raw_home, dir, &denied, also_contains, true)?;
+        check_secret_dir(home, &formas, dir, &denied, also_contains, true)?;
     }
     for denied in extras.descendentes {
-        check_secret_dir(home, raw_home, dir, &denied, also_contains, false)?;
+        check_secret_dir(home, &formas, dir, &denied, also_contains, false)?;
     }
     Ok(())
 }
@@ -1169,6 +1198,38 @@ mod tests {
         fs::create_dir_all(&ssh).unwrap();
         symlink(&home_real, &home_cru).unwrap();
         symlink(&cru, ssh.join("para_cru")).unwrap();
+        assert!(check_source_dir(&home_real, &home_cru, &dir).is_ok());
+        assert!(check_source_dir_inside(&home_real, &home_cru, &dir).is_ok());
+    }
+
+    #[test]
+    fn check_source_dir_aceita_dir_sob_ancestral_symlinkado_do_home_cru() {
+        // HOME cru = `<base>/alias/u`, `alias -> <base>/srv`, `srv/u -> <base>/dados/u`: o
+        // ancestral `<base>/srv` do caminho cru é um prefixo resolvido por symlink (não está no
+        // texto cru nem é ancestral do HOME real). `.ssh/para_alias -> <base>/alias` resolve para
+        // `<base>/srv`; nem a descida nem o lado "dentro" valem para ele.
+        let tmp = TmpDir::novo();
+        let base = std::fs::canonicalize(tmp.path()).unwrap();
+        let srv = base.join("srv");
+        let alias = base.join("alias");
+        let home_real = base.join("dados/u");
+        let ssh = home_real.join(".ssh");
+        let dir = srv.join("dotfiles");
+        let outro = srv.join("outro");
+        let alvo = base.join("alvo");
+        fs::create_dir_all(&ssh).unwrap();
+        fs::create_dir_all(&outro).unwrap();
+        fs::create_dir_all(&alvo).unwrap();
+        fs::create_dir_all(&dir).unwrap();
+        symlink(&srv, &alias).unwrap();
+        symlink(&home_real, srv.join("u")).unwrap();
+        symlink(&alias, ssh.join("para_alias")).unwrap();
+        symlink(&alvo, outro.join("link")).unwrap();
+        let home_cru = alias.join("u");
+        assert_eq!(std::fs::canonicalize(&home_cru).unwrap(), home_real);
+        let paths = denied_paths(&home_real, &home_cru).unwrap();
+        assert_eq!(paths.descendentes, vec![ssh.join("para_alias")]);
+        assert!(paths.variantes.is_empty());
         assert!(check_source_dir(&home_real, &home_cru, &dir).is_ok());
         assert!(check_source_dir_inside(&home_real, &home_cru, &dir).is_ok());
     }

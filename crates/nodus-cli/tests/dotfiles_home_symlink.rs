@@ -2984,6 +2984,10 @@ fn dir_set_aceita_pasta_fonte_sob_ancestral_do_home_cru() {
     let c = cenario_com_ancestral_do_home_cru("p29-ancestral-cru-dir-dentro");
     let fonte = c.raiz.join("cru/dotfiles");
     std::fs::create_dir_all(&fonte).unwrap();
+    assert!(
+        !fonte.starts_with(&c.real),
+        "premissa: a fonte está fora do HOME real"
+    );
     let r = rodar(
         &c,
         &c.home,
@@ -3008,7 +3012,52 @@ fn dir_set_aceita_pasta_sob_alvo_de_symlink_no_ancestral_do_home_cru() {
     let fonte = alvo.join("dotfiles");
     std::fs::create_dir_all(&fonte).unwrap();
     std::fs::create_dir_all(c.raiz.join("cru/outro")).unwrap();
-    symlink(&alvo, c.raiz.join("cru/outro/link")).unwrap();
+    let link = c.raiz.join("cru/outro/link");
+    symlink(&alvo, &link).unwrap();
+    assert_eq!(std::fs::canonicalize(&link).unwrap(), alvo);
+    assert!(
+        !alvo.starts_with(&c.real),
+        "premissa: o alvo está fora do HOME real"
+    );
+    let r = rodar(
+        &c,
+        &c.home,
+        &["dotfiles", "dir", "set", fonte.to_str().unwrap()],
+    );
+    assert!(
+        r.sucesso && config_foi_escrito(&c),
+        "sucesso={} stderr={}",
+        r.sucesso,
+        r.stderr
+    );
+}
+
+/// P-29 (ancestral do HOME cru via prefixo symlinkado). `HOME=<raiz>/alias/u`,
+/// `alias -> <raiz>/srv`, `srv/u -> <raiz>/dados/u`; `.ssh/para_alias -> <raiz>/alias` resolve
+/// para `<raiz>/srv`, que não está no texto cru nem é ancestral do HOME real; `dir set` aceita
+/// pasta-fonte sob `<raiz>/srv`.
+#[test]
+fn dir_set_aceita_pasta_fonte_sob_ancestral_symlinkado_do_home_cru() {
+    let mut c = cenario("p29-ancestral-cru-alias");
+    let srv = c.raiz.join("srv");
+    let alias = c.raiz.join("alias");
+    std::fs::create_dir_all(&srv).unwrap();
+    symlink(&srv, &alias).unwrap();
+    symlink(&c.real, srv.join("u")).unwrap();
+    let home_cru = alias.join("u");
+    assert_eq!(std::fs::canonicalize(&home_cru).unwrap(), c.real);
+    assert!(!home_cru.starts_with(&srv));
+    assert!(!c.real.starts_with(&srv));
+    std::fs::remove_file(&c.home).unwrap();
+    c.home = home_cru;
+    std::fs::create_dir_all(c.real.join(".ssh")).unwrap();
+    symlink(&alias, c.real.join(".ssh/para_alias")).unwrap();
+    assert_eq!(
+        std::fs::canonicalize(c.real.join(".ssh/para_alias")).unwrap(),
+        std::fs::canonicalize(&srv).unwrap()
+    );
+    let fonte = srv.join("dotfiles");
+    std::fs::create_dir_all(&fonte).unwrap();
     let r = rodar(
         &c,
         &c.home,
