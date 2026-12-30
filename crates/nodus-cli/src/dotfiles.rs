@@ -290,7 +290,7 @@ fn collect_variants(
         if !real.is_dir() {
             continue;
         }
-        if tipo.is_symlink() && !raizes.iter().any(|raiz| real.starts_with(raiz)) {
+        if tipo.is_symlink() && !raizes.last().is_some_and(|raiz| real.starts_with(raiz)) {
             continue;
         }
         let proximo = depth + 1;
