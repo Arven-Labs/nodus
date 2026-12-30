@@ -839,3 +839,28 @@ fn o_snapshot_recusa_o_proprio_home_como_pasta_fonte() {
         s.stderr
     );
 }
+
+/// P-29 (ancestral do HOME cru). `<raiz>/cru/u -> <raiz>/real` e `.ssh/para_cru -> <raiz>/cru`:
+/// `snapshot` recebe o HOME cru na checagem "dentro" e grava na pasta-fonte sob `<raiz>/cru`.
+#[test]
+fn o_snapshot_aceita_pasta_fonte_sob_ancestral_do_home_cru() {
+    let c = cenario("p29-ancestral-cru", "");
+    let cru = c.raiz.join("cru");
+    let real = c.raiz.join("real");
+    let fonte = cru.join("dotfiles");
+    std::fs::create_dir_all(&fonte).unwrap();
+    std::fs::create_dir_all(real.join(".ssh")).unwrap();
+    let home_cru = cru.join("u");
+    symlink(&real, &home_cru).unwrap();
+    symlink(&cru, real.join(".ssh/para_cru")).unwrap();
+    assert_eq!(
+        std::fs::canonicalize(&home_cru).unwrap(),
+        std::fs::canonicalize(&real).unwrap()
+    );
+    assert!(home_cru.starts_with(&cru));
+    assert!(!real.starts_with(&cru));
+    config_com_fonte(&c, &fonte);
+    let s = rodar_com(&c, Some(&home_cru), &["snapshot", "--name", "teste"]);
+    assert!(s.sucesso, "sucesso={} stderr={}", s.sucesso, s.stderr);
+    assert!(fonte.join(".nodus/snapshots/teste.json").exists());
+}

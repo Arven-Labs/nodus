@@ -2956,8 +2956,8 @@ fn link_all_com_fonte_em_pasta_de_segredo_com_descendente_mantem_pulado() {
 /// `HOME` = `<raiz>/cru/u -> <raiz>/dados/u`: o pai do HOME cru (`<raiz>/cru`) não é ancestral
 /// do HOME real. `~/.ssh/para_cru -> <raiz>/cru` é um symlink sob caminho negado apontando para
 /// esse ancestral do HOME cru.
-fn cenario_com_ancestral_do_home_cru(nome: &str) -> (Cenario, PathBuf) {
-    let c = cenario(nome);
+fn cenario_com_ancestral_do_home_cru(nome: &str) -> Cenario {
+    let mut c = cenario(nome);
     let cru = c.raiz.join("cru");
     std::fs::create_dir_all(&cru).unwrap();
     let home_cru = cru.join("u");
@@ -2965,13 +2965,15 @@ fn cenario_com_ancestral_do_home_cru(nome: &str) -> (Cenario, PathBuf) {
     assert_eq!(std::fs::canonicalize(&home_cru).unwrap(), c.real);
     assert!(home_cru.starts_with(&cru));
     assert!(!c.real.starts_with(&cru));
+    std::fs::remove_file(&c.home).unwrap();
+    c.home = home_cru;
     std::fs::create_dir_all(c.real.join(".ssh")).unwrap();
     symlink(&cru, c.real.join(".ssh/para_cru")).unwrap();
     assert_eq!(
         std::fs::canonicalize(c.real.join(".ssh/para_cru")).unwrap(),
         cru
     );
-    (c, home_cru)
+    c
 }
 
 /// P-29 (ancestral do HOME cru). `.ssh/para_cru -> <raiz>/cru` é ancestral do HOME cru
@@ -2979,12 +2981,12 @@ fn cenario_com_ancestral_do_home_cru(nome: &str) -> (Cenario, PathBuf) {
 /// como "dentro do destino" desse symlink (o HOME cru passa pelo ancestral, como o real).
 #[test]
 fn dir_set_aceita_pasta_fonte_sob_ancestral_do_home_cru() {
-    let (c, home_cru) = cenario_com_ancestral_do_home_cru("p29-ancestral-cru-dir-dentro");
+    let c = cenario_com_ancestral_do_home_cru("p29-ancestral-cru-dir-dentro");
     let fonte = c.raiz.join("cru/dotfiles");
     std::fs::create_dir_all(&fonte).unwrap();
     let r = rodar(
         &c,
-        &home_cru,
+        &c.home,
         &["dotfiles", "dir", "set", fonte.to_str().unwrap()],
     );
     assert!(
@@ -3001,7 +3003,7 @@ fn dir_set_aceita_pasta_fonte_sob_ancestral_do_home_cru() {
 /// sob `<raiz>/alvo`.
 #[test]
 fn dir_set_aceita_pasta_sob_alvo_de_symlink_no_ancestral_do_home_cru() {
-    let (c, home_cru) = cenario_com_ancestral_do_home_cru("p29-ancestral-cru-irmao");
+    let c = cenario_com_ancestral_do_home_cru("p29-ancestral-cru-irmao");
     let alvo = c.raiz.join("alvo");
     let fonte = alvo.join("dotfiles");
     std::fs::create_dir_all(&fonte).unwrap();
@@ -3009,7 +3011,7 @@ fn dir_set_aceita_pasta_sob_alvo_de_symlink_no_ancestral_do_home_cru() {
     symlink(&alvo, c.raiz.join("cru/outro/link")).unwrap();
     let r = rodar(
         &c,
-        &home_cru,
+        &c.home,
         &["dotfiles", "dir", "set", fonte.to_str().unwrap()],
     );
     assert!(
@@ -3018,4 +3020,61 @@ fn dir_set_aceita_pasta_sob_alvo_de_symlink_no_ancestral_do_home_cru() {
         r.sucesso,
         r.stderr
     );
+}
+
+/// P-29 (ancestral do HOME cru). `adopt`, `link` e `link --all` também recebem o HOME cru na
+/// checagem da pasta-fonte sob `<raiz>/cru` e chegam ao plano/confirmação (param por falta de
+/// terminal), em vez de recusar por segredo.
+#[test]
+fn adopt_link_e_link_all_aceitam_pasta_fonte_sob_ancestral_do_home_cru() {
+    let errados: Vec<String> = [
+        ("adopt", vec![".bashrc"]),
+        ("link", vec![".bashrc"]),
+        ("link", vec!["--all"]),
+    ]
+    .iter()
+    .filter_map(|(comando, resto)| {
+        let c = cenario_com_ancestral_do_home_cru(&format!(
+            "p29-ancestral-cru-{comando}-{}",
+            resto[0].trim_start_matches('-')
+        ));
+        let fonte = c.raiz.join("cru/dotfiles");
+        std::fs::create_dir_all(&fonte).unwrap();
+        if *comando == "adopt" {
+            std::fs::write(c.real.join(".bashrc"), "# no HOME\n").unwrap();
+        } else {
+            std::fs::write(fonte.join(".bashrc"), "# na fonte\n").unwrap();
+        }
+        config_com_dir(&c, &fonte);
+        let mut args = vec!["dotfiles", comando];
+        args.extend(resto.iter().copied());
+        let r = rodar(&c, &c.home, &args);
+        (!(!r.sucesso && r.stderr.contains("sem terminal interativo"))).then(|| {
+            format!(
+                "{comando} {resto:?}: sucesso={} stderr={}",
+                r.sucesso, r.stderr
+            )
+        })
+    })
+    .collect();
+    assert!(errados.is_empty(), "{errados:#?}");
+}
+
+/// P-29 (ancestral do HOME cru). O `history undo` também recebe o HOME cru e aceita um `dir` sob
+/// `<raiz>/cru` (chega à confirmação; para por falta de terminal).
+#[test]
+fn undo_aceita_dir_sob_ancestral_do_home_cru_e_para_no_terminal() {
+    let errados: Vec<String> = ["adopt", "link"]
+        .iter()
+        .filter_map(|acao| {
+            let c = cenario_com_ancestral_do_home_cru(&format!("p29-ancestral-cru-undo-{acao}"));
+            let fonte = c.raiz.join("cru/dotfiles");
+            std::fs::create_dir_all(&fonte).unwrap();
+            std::fs::write(fonte.join(".bashrc"), "# na fonte\n").unwrap();
+            let r = desfazer_com_historico_de(&c, acao, &fonte);
+            (!(!r.sucesso && r.stderr.contains("sem terminal interativo")))
+                .then(|| format!("{acao}: sucesso={} stderr={}", r.sucesso, r.stderr))
+        })
+        .collect();
+    assert!(errados.is_empty(), "{errados:#?}");
 }

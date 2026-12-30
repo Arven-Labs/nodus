@@ -77,7 +77,8 @@ pub fn canonical_home(home: Option<&str>) -> Result<PathBuf> {
 /// destino é o HOME/ancestral (ver `denied_paths` e `check_secret_dir`). `home` é o HOME real e
 /// `raw_home` o `$HOME` como o ambiente o escreveu (pode ser igual): um ancestral do HOME cru que
 /// não é ancestral do real (`HOME=/home/u -> /data/u` com `.ssh/link -> /home`) também não é
-/// descido em `collect_denied` nem aplica o lado "dentro" (falso positivo fail-closed, P-29).
+/// descido em `collect_denied` nem aplica o lado "dentro" a descendentes (falso positivo
+/// fail-closed, P-29); raízes (`lexical_contains`) e o lado "contém" continuam como antes.
 pub fn check_source_dir(home: &Path, raw_home: &Path, dir: &Path) -> Result<()> {
     check_secret_dirs(home, raw_home, dir, true)
 }
@@ -216,9 +217,11 @@ struct HomeForms<'a> {
 }
 
 impl HomeForms<'_> {
-    /// `real` é o HOME ou um ancestral dele em alguma das duas formas? (O symlink sob caminho
-    /// negado que volta para o HOME/ancestral não é descido nem marca pasta-fonte como "dentro".)
-    fn e_home_ou_ancestral(&self, real: &Path) -> bool {
+    /// O destino canônico `real` está dentro do HOME, é o HOME ou é um ancestral dele em alguma
+    /// das duas formas (real ou cru)? Usado só em `collect_denied` para não descer em symlink sob
+    /// caminho negado que reentra no HOME/ancestral; o lado "dentro" de `check_secret_dir` usa só
+    /// o predicado de ancestral (não o de dentro), de propósito.
+    fn reentra_no_home(&self, real: &Path) -> bool {
         real.starts_with(self.real) || self.real.starts_with(real) || self.raw.starts_with(real)
     }
 }
@@ -413,7 +416,7 @@ fn collect_denied(
         if !real.is_dir() {
             continue;
         }
-        if sob_denegado && tipo.is_symlink() && home.e_home_ou_ancestral(&real) {
+        if sob_denegado && tipo.is_symlink() && home.reentra_no_home(&real) {
             // Reentrância no HOME (ou num ancestral, em qualquer das formas: real ou cru): a
             // árvore do HOME já é varrida do nível 1 em estado normal; descer aqui marcaria
             // symlinks legítimos do HOME como descendentes de segredo (falso positivo, P-29).
