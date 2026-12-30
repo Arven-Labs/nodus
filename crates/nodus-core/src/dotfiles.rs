@@ -298,7 +298,7 @@ pub fn check_dir_contains(dir: &Path, resolved: &[PathBuf]) -> Result<(), DirErr
 pub enum AdoptError {
     #[error("caminho inválido: {0}")]
     Path(#[from] DotfileError),
-    #[error(transparent)]
+    #[error("pasta-fonte inválida: {0}")]
     Dir(#[from] DirError),
     #[error("o arquivo não existe")]
     Missing,
@@ -355,7 +355,7 @@ pub fn plan_adopt(
 pub enum LinkError {
     #[error("caminho inválido: {0}")]
     Path(#[from] DotfileError),
-    #[error(transparent)]
+    #[error("pasta-fonte inválida: {0}")]
     Dir(#[from] DirError),
     #[error("o arquivo na pasta-fonte não existe")]
     SourceMissing,
@@ -423,7 +423,7 @@ pub fn plan_link(
 pub enum UndoLinkError {
     #[error("caminho inválido: {0}")]
     Path(#[from] DotfileError),
-    #[error(transparent)]
+    #[error("pasta-fonte inválida: {0}")]
     Dir(#[from] DirError),
     #[error("o caminho no HOME não é um symlink; o nodus só remove o que o `link` criou")]
     NotALink,
@@ -475,7 +475,7 @@ pub fn plan_undo_link(
 pub enum UndoAdoptError {
     #[error("caminho inválido: {0}")]
     Path(#[from] DotfileError),
-    #[error(transparent)]
+    #[error("pasta-fonte inválida: {0}")]
     Dir(#[from] DirError),
     #[error("o caminho no HOME não é mais um symlink; o nodus não toca em arquivo comum")]
     NotALink,
