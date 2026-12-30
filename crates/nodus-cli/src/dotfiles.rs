@@ -1053,6 +1053,43 @@ mod tests {
     }
 
     #[test]
+    fn denied_paths_segue_raiz_negra_symlinkada_para_fora_e_coleta_descendentes() {
+        let tmp = TmpDir::novo();
+        let home = tmp.path().join("home");
+        let fonte = tmp.path().join("dotfiles");
+        let cofre = tmp.path().join("cofre");
+        fs::create_dir_all(&home).unwrap();
+        fs::create_dir_all(&fonte).unwrap();
+        // Raiz fixa (`~/.ssh`) e variante (`~/.claude-extra`) symlinkadas para fora do HOME e da
+        // pasta-fonte, com descendentes (diretos, em subpasta e em pasta symlinkada) apontando
+        // para a fonte.
+        let ssh = cofre.join("ssh");
+        fs::create_dir_all(ssh.join("sub")).unwrap();
+        symlink(&ssh, home.join(".ssh")).unwrap();
+        symlink(fonte.join("x"), ssh.join("id_rsa")).unwrap();
+        symlink(fonte.join("y"), ssh.join("sub/outro")).unwrap();
+        let claude = cofre.join("claude");
+        fs::create_dir_all(&claude).unwrap();
+        symlink(&claude, home.join(".claude-extra")).unwrap();
+        symlink(fonte.join("z"), claude.join("key")).unwrap();
+        // Symlink comum para fora continua sem ser seguido.
+        let comum = cofre.join("comum");
+        fs::create_dir_all(&comum).unwrap();
+        symlink(fonte.join("w"), comum.join("solto")).unwrap();
+        symlink(&comum, home.join(".atalho")).unwrap();
+        let paths = denied_paths(&home, &fonte).unwrap();
+        assert_eq!(paths.variantes, vec![home.join(".claude-extra")]);
+        assert_eq!(
+            paths.descendentes,
+            vec![
+                home.join(".claude-extra/key"),
+                home.join(".ssh/id_rsa"),
+                home.join(".ssh/sub/outro"),
+            ]
+        );
+    }
+
+    #[test]
     fn denied_paths_encontra_symlink_descendente_ate_o_teto_exato() {
         let tmp = TmpDir::novo();
         let home = tmp.path().join("home");
