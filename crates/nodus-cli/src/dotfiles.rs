@@ -681,10 +681,7 @@ mod tests {
     use std::os::unix::fs::{PermissionsExt, symlink};
 
     fn home_forms(home: &Path) -> HomeForms<'_> {
-        HomeForms {
-            real: home,
-            raw: home,
-        }
+        HomeForms::novo(home, home)
     }
 
     #[test]
