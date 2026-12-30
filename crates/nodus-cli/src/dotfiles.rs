@@ -347,7 +347,7 @@ fn check_secret_dirs(home: &Path, dir: &Path, also_contains: bool) -> Result<()>
         let Some(real) = resolvido? else {
             continue;
         };
-        if real == denied && dir == denied {
+        if real == denied {
             continue;
         }
         check_dir_resolved(dir, std::slice::from_ref(&real)).map_err(|_| {
