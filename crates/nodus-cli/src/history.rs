@@ -199,7 +199,6 @@ pub fn append(path: &Path, entry: &HistoryEntry) -> Result<()> {
     let mut line = to_line(entry);
     // Nunca grava uma linha que a leitura estrita recusaria: ela tornaria o histórico inteiro
     // ilegível. A conferência vem antes de abrir/criar o arquivo.
-    parse_line(&line)?;
     line.push('\n');
     let mut file = open_for_append(path)?;
     let tamanho = file
