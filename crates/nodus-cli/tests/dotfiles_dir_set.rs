@@ -311,6 +311,41 @@ fn recusa_o_home_e_pasta_de_segredo_como_o_adopt_recusaria() {
     assert!(errados.is_empty(), "{errados:#?}");
 }
 
+#[test]
+fn recusa_pasta_em_segredo_nomeia_o_logico_sem_repetir_pasta_fonte() {
+    let c = cenario("segredo-nomeado");
+    let fonte = pasta(&c, "dotfiles");
+    assert!(rodar(&c, &[fonte.to_str().unwrap()]).sucesso);
+    let antes = config_texto(&c).unwrap();
+    let casos = [
+        (".ssh", "~/.ssh"),
+        (".ssh/chaves", "~/.ssh"),
+        (".config/gh", "~/.config/gh"),
+        (".config/gh/x", "~/.config/gh"),
+        (".claude-exemplo/x", "~/.claude-exemplo"),
+        (".config/foo_history", "~/.config/foo_history"),
+    ];
+    let mut errados = Vec::new();
+    for (rel, segredo) in casos {
+        let p = pasta(&c, rel);
+        let r = rodar(&c, &[p.to_str().unwrap()]);
+        let esperado = format!(
+            "a pasta-fonte {} está dentro do destino de {segredo}, um caminho de segredo ou credencial",
+            p.display()
+        );
+        let repetiu =
+            r.stderr.matches("pasta-fonte").count() != esperado.matches("pasta-fonte").count();
+        if r.sucesso
+            || !r.stderr.contains(&esperado)
+            || repetiu
+            || config_texto(&c).as_deref() != Some(antes.as_str())
+        {
+            errados.push(format!("{rel}: sucesso={} stderr={}", r.sucesso, r.stderr));
+        }
+    }
+    assert!(errados.is_empty(), "{errados:#?}");
+}
+
 // ---- P-29 (a): o HOME é um symlink (`/home/u -> /data/u`) ----
 
 #[test]
@@ -420,12 +455,20 @@ fn com_home_symlink_adopt_e_link_recusam_fonte_em_pasta_de_segredo() {
     let ssh = pasta(&c, ".ssh");
     std::fs::write(c.home.join(".bashrc"), "# teste\n").unwrap();
     escrever_config(&c, &format!("version = 1\n{}\n", linha_do_dir(&ssh)));
+    let esperado = format!(
+        "a pasta-fonte {} está dentro do destino de ~/.ssh, um caminho de segredo ou credencial",
+        ssh.display()
+    );
     let errados: Vec<String> = [["dotfiles", "adopt"], ["dotfiles", "link"]]
         .iter()
         .filter_map(|comando| {
             let r = rodar_comando(&c, comando, &[".bashrc"]);
-            (r.sucesso || !r.stderr.contains("segredo ou credencial"))
-                .then(|| format!("{comando:?}: sucesso={} stderr={}", r.sucesso, r.stderr))
+            (r.sucesso
+                || !r.stderr.contains("segredo ou credencial")
+                || !r.stderr.contains(&esperado)
+                || r.stderr.matches("pasta-fonte").count()
+                    != esperado.matches("pasta-fonte").count())
+            .then(|| format!("{comando:?}: sucesso={} stderr={}", r.sucesso, r.stderr))
         })
         .collect();
     assert!(errados.is_empty(), "{errados:#?}");

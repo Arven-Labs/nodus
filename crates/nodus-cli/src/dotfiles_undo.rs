@@ -75,7 +75,7 @@ fn make_plan(request: &Request, kind: DotfileKind, path: &str, dir: &Path) -> Re
     validate_path(path).with_context(context)?;
     // O core valida contra `home` (real); a forma crua do HOME também vale para um `dir` escrito à mão.
     validate_dir(request.raw_home, dir)
-        .context("pasta-fonte inválida")
+        .map_err(|e| crate::dotfiles::erro_validate_dir(request.raw_home, e))
         .with_context(context)?;
     // O `dir` do histórico pode ser um atalho: o destino canônico dele é revalidado contra o HOME real
     // (um atalho para `~/.ssh` comum) e contra o destino das pastas de segredo que são symlink
@@ -86,11 +86,9 @@ fn make_plan(request: &Request, kind: DotfileKind, path: &str, dir: &Path) -> Re
     match fs::canonicalize(dir) {
         Ok(resolved) => {
             validate_dir(request.home, &resolved)
-                .context("pasta-fonte inválida")
+                .map_err(|e| crate::dotfiles::erro_validate_dir(request.home, e))
                 .with_context(context)?;
-            check_source_dir_inside(request.home, &resolved)
-                .context("pasta-fonte inválida")
-                .with_context(context)?;
+            check_source_dir_inside(request.home, &resolved).with_context(context)?;
         }
         Err(e)
             if matches!(
