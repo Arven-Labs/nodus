@@ -193,7 +193,7 @@ pub(crate) fn check_not_history(home: &Path, path: &str, history_path: &Path) ->
 /// Teto de profundidade de `denied_variants` (P-29): o nível 1 é o filho direto do HOME; um
 /// `*_history` até esse nível entra na denylist. Pasta no nível do teto não é descida, então
 /// entradas no nível seguinte ficam de fora.
-const MAX_VARIANT_DEPTH: usize = 6;
+const MAX_VARIANT_DEPTH: usize = 5;
 
 /// `ELOOP` do Linux (o nodus roda em Arch): symlink em loop é pulado na varredura; outro erro ao
 /// resolver o destino de um symlink falha fechado, como na pasta real.
