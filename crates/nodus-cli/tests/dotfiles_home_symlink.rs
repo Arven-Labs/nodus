@@ -2722,7 +2722,7 @@ fn undo_recusa_dir_dentro_do_destino_de_symlink_descendente_de_nome_fixo() {
 /// nem recusar pasta-fonte válida.
 #[test]
 fn dir_set_aceita_pasta_fonte_com_symlink_negado_que_reentra_no_home() {
-    let errados: Vec<String> = ["home", "config"]
+    let errados: Vec<String> = ["home", "config", "ancestral"]
         .iter()
         .filter_map(|alvo| {
             let c = cenario(&format!("p29-reentrada-{alvo}"));
@@ -2732,10 +2732,10 @@ fn dir_set_aceita_pasta_fonte_com_symlink_negado_que_reentra_no_home() {
             std::fs::create_dir_all(c.real.join(".ssh")).unwrap();
             std::fs::create_dir_all(c.real.join(".config")).unwrap();
             symlink(fonte.join("foo"), c.real.join(".config/foo")).unwrap();
-            let destino = if *alvo == "home" {
-                c.real.clone()
-            } else {
-                c.real.join(".config")
+            let destino = match *alvo {
+                "home" => c.real.clone(),
+                "config" => c.real.join(".config"),
+                _ => c.raiz.clone(),
             };
             symlink(&destino, c.real.join(".ssh/atalho")).unwrap();
             assert_eq!(
