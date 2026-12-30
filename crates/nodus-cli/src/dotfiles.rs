@@ -195,10 +195,6 @@ pub(crate) fn check_not_history(home: &Path, path: &str, history_path: &Path) ->
 /// entradas no nível seguinte ficam de fora.
 const MAX_VARIANT_DEPTH: usize = 6;
 
-/// `ELOOP` do Linux (o nodus roda em Arch): symlink em loop é pulado na varredura; outro erro ao
-/// resolver o destino de um symlink falha fechado, como na pasta real.
-const ELOOP: i32 = 40;
-
 /// Variantes da denylist sem nome fixo encontradas no HOME: no primeiro nível, `.claude*` e
 /// `*_history` (`is_denied_home_variant`); nos níveis 2 até `MAX_VARIANT_DEPTH`, só `*_history`
 /// (`is_history_file`, o que `is_denied` recusa em qualquer profundidade). O caminho lógico basta
@@ -281,7 +277,7 @@ fn collect_variants(
             {
                 continue;
             }
-            Err(e) if tipo.is_symlink() && e.raw_os_error() == Some(ELOOP) => continue,
+            Err(_) if tipo.is_symlink() => continue,
             Err(e) => {
                 return Err(e)
                     .with_context(|| format!("resolvendo {}", sem_controle(&entry.path())));
