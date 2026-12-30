@@ -379,8 +379,7 @@ fn collect_denied(
         }
         let proximo = depth + 1;
         let logico_mapeado = fixos.logico_de_real(&real);
-        let tele_negado = logico_mapeado.is_some();
-        let denegado = fixo || variante_raiz || tele_negado || sob_denegado;
+        let denegado = fixo || variante_raiz || sob_denegado;
         let chave = (real, denegado);
         if visitados
             .get(&chave)
