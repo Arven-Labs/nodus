@@ -648,6 +648,26 @@ fn o_snapshot_recusa_pasta_fonte_dentro_do_destino_de_history_atras_de_ancestral
     );
 }
 
+/// Controle: um ancestral symlinkado para fora sem `*_history` (e com symlink comum apontando para
+/// a pasta-fonte) não recusa o snapshot; a árvore externa seguida não vira caminho negado.
+#[test]
+fn o_snapshot_aceita_pasta_fonte_com_ancestral_symlinkado_para_fora_sem_history() {
+    let c = cenario("a4c-hist-ancestral-controle", "");
+    montar_home(&c);
+    let alvo = c.raiz.join("cofre/alvo");
+    std::fs::create_dir_all(&alvo).unwrap();
+    symlink(c.fonte.join(".bashrc"), alvo.join("link-para-fonte")).unwrap();
+    std::fs::create_dir_all(c.home.join(".local")).unwrap();
+    symlink(&alvo, c.home.join(".local/share")).unwrap();
+    let s = rodar(&c, &["snapshot", "--name", "teste"]);
+    assert!(
+        s.sucesso && c.fonte.join(".nodus/snapshots/teste.json").exists(),
+        "sucesso={} stderr={}",
+        s.sucesso,
+        s.stderr
+    );
+}
+
 /// P-29 (descendentes). `~/.ssh/chaves` é symlink para uma pasta fora do HOME e a pasta-fonte
 /// mora nela: o snapshot recusa pelo destino resolvido do symlink descendente de nome fixo.
 #[test]

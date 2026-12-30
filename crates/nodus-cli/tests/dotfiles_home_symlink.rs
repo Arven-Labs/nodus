@@ -1486,6 +1486,56 @@ fn dir_set_aceita_pasta_fonte_com_ancestral_symlinkado_para_fora_sem_history() {
     assert!(config_foi_escrito(&c));
 }
 
+/// Controle (falso positivo): um `*_history` em árvore externa alcançada por symlink ancestral vira
+/// variante da denylist, mas não recusa uma pasta-fonte fora dele.
+#[test]
+fn dir_set_aceita_pasta_fonte_com_history_externo_sem_relacao() {
+    let c = cenario("a4-hist-ancestral-controle-externo");
+    let fonte = c.real.join("dotfiles");
+    let alvo = c.raiz.join("cofre/alvo");
+    std::fs::create_dir_all(&fonte).unwrap();
+    std::fs::write(fonte.join(".bashrc"), "# teste\n").unwrap();
+    std::fs::create_dir_all(&alvo).unwrap();
+    std::fs::write(alvo.join("outra_history"), "x\n").unwrap();
+    std::fs::create_dir_all(c.real.join(".local")).unwrap();
+    symlink(&alvo, c.real.join(".local/share")).unwrap();
+    let r = rodar(
+        &c,
+        &c.home,
+        &["dotfiles", "dir", "set", fonte.to_str().unwrap()],
+    );
+    assert!(r.sucesso, "stderr={}", r.stderr);
+    assert!(config_foi_escrito(&c));
+}
+
+/// P-29 (ancestral symlinkado de `*_history`). Erro de listagem dentro do destino externo seguido
+/// falha fechado, como no HOME: o comando recusa e não grava o config.
+#[test]
+fn dir_set_falha_fechado_se_pasta_no_destino_de_symlink_ancestral_nao_pode_ser_lida() {
+    let c = cenario("a4-hist-ancestral-externo-sem-leitura");
+    let fonte = c.raiz.join("dotfiles");
+    std::fs::create_dir_all(&fonte).unwrap();
+    let alvo = c.raiz.join("cofre/alvo");
+    let privada = alvo.join("privada");
+    std::fs::create_dir_all(&privada).unwrap();
+    std::fs::set_permissions(&privada, std::fs::Permissions::from_mode(0o000)).unwrap();
+    std::fs::create_dir_all(c.real.join(".local")).unwrap();
+    symlink(&alvo, c.real.join(".local/share")).unwrap();
+    let r = rodar(
+        &c,
+        &c.home,
+        &["dotfiles", "dir", "set", fonte.to_str().unwrap()],
+    );
+    std::fs::set_permissions(&privada, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let esperado = format!("listando {}", c.real.join(".local/share/privada").display());
+    assert!(
+        !r.sucesso && r.stderr.contains(&esperado) && !config_foi_escrito(&c),
+        "sucesso={} stderr={:?}",
+        r.sucesso,
+        r.stderr
+    );
+}
+
 /// P-29 (history aninhada). Pasta aninhada ilegível falha fechado, dizendo qual pasta, em vez de
 /// ignorar a varredura.
 #[test]
