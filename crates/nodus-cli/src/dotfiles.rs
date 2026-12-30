@@ -516,7 +516,7 @@ fn check_secret_dirs(home: &Path, dir: &Path, also_contains: bool) -> Result<()>
         check_secret_dir(home, dir, &denied, also_contains, true)?;
     }
     for denied in extras.descendentes {
-        check_secret_dir(home, dir, &denied, also_contains, false)?;
+        check_secret_dir(home, dir, &denied, also_contains, true)?;
     }
     Ok(())
 }
