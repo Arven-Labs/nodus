@@ -85,7 +85,11 @@ fn denied_relative(parts: &[&str]) -> Option<PathBuf> {
     let first = *parts.first()?;
     let last = parts[parts.len() - 1];
     if DENIED_FIRST.contains(&first) || is_claude_variant(first) {
-        return Some(PathBuf::from(first));
+        let mut rel = PathBuf::new();
+        for part in parts {
+            rel.push(part);
+        }
+        return Some(rel);
     }
     if first == ".config" && parts.get(1) == Some(&"gh") {
         return Some(PathBuf::from(".config").join("gh"));
