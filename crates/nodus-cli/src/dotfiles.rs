@@ -238,14 +238,7 @@ fn collect_variants(
         {
             return Ok(());
         }
-        Err(e) => {
-            let contexto = if depth == 1 {
-                format!("listando o HOME {}", sem_controle(dir))
-            } else {
-                format!("listando {}", sem_controle(dir))
-            };
-            return Err(e).with_context(|| contexto);
-        }
+        Err(_) => return Ok(()),
     };
     for entry in entries {
         let entry = entry.with_context(|| format!("listando {}", sem_controle(dir)))?;
