@@ -268,7 +268,7 @@ fn collect_variants(
         let tipo = entry
             .file_type()
             .with_context(|| format!("lendo {}", sem_controle(&entry.path())))?;
-        if !tipo.is_dir() && !tipo.is_symlink() {
+        if !tipo.is_dir() {
             continue;
         }
         let real = match std::fs::canonicalize(entry.path()) {
