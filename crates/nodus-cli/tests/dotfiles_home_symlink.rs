@@ -1099,7 +1099,8 @@ fn adopt_link_e_link_all_recusam_pasta_fonte_com_history_aninhada() {
 }
 
 /// P-29 (history aninhada). O `history undo` recusa um `dir` dentro do destino de um `*_history`
-/// aninhado que é symlink (lado "dentro", `check_source_dir_inside`).
+/// aninhado que é symlink (lado "dentro", `check_source_dir_inside`), nomeando o segredo lógico e
+/// o destino resolvido.
 #[test]
 fn undo_recusa_dir_dentro_do_destino_de_history_aninhada() {
     let c = cenario("a4-aninhada-undo");
@@ -1109,14 +1110,51 @@ fn undo_recusa_dir_dentro_do_destino_de_history_aninhada() {
     std::fs::create_dir_all(c.real.join(".config/fish")).unwrap();
     symlink(&destino, c.real.join(".config/fish/fish_history")).unwrap();
     let r = desfazer_com_historico_de(&c, "link", &dentro);
+    let frase = format!(
+        "está dentro do destino de ~/.config/fish/fish_history ({}), um caminho de segredo ou credencial",
+        destino.display()
+    );
     assert!(
         !r.sucesso
             && r.stderr.contains("segredo ou credencial")
-            && r.stderr.contains("pasta-fonte inválida"),
+            && r.stderr.contains("pasta-fonte inválida")
+            && r.stderr.contains(&frase),
         "sucesso={} stderr={}",
         r.sucesso,
         r.stderr
     );
+}
+
+/// P-29 (history aninhada). Um diretório comum com nome `*_history` (não symlink) também é segredo:
+/// `dir set` e `history undo` recusam uma pasta-fonte dentro dele, mesmo o `validate_dir` léxico
+/// deixando passar (o último componente da pasta-fonte não termina em `_history`).
+#[test]
+fn dir_set_e_undo_recusam_pasta_dentro_de_history_aninhada_que_e_pasta() {
+    let errados: Vec<String> = ["dir-set", "undo"]
+        .iter()
+        .filter_map(|comando| {
+            let c = cenario(&format!("a4-aninhada-dentro-{comando}"));
+            let segredo = c.real.join(".config/foo_history");
+            let dentro = segredo.join("dot");
+            std::fs::create_dir_all(&dentro).unwrap();
+            let r = if *comando == "dir-set" {
+                rodar(
+                    &c,
+                    &c.home,
+                    &["dotfiles", "dir", "set", dentro.to_str().unwrap()],
+                )
+            } else {
+                desfazer_com_historico_de(&c, "link", &dentro)
+            };
+            let frase = "está dentro do destino de ~/.config/foo_history, um caminho de segredo ou credencial";
+            let recusou = !r.sucesso
+                && r.stderr.contains(frase)
+                && r.stderr.contains("segredo ou credencial")
+                && !config_foi_escrito(&c);
+            (!recusou).then(|| format!("{comando}: sucesso={} stderr={}", r.sucesso, r.stderr))
+        })
+        .collect();
+    assert!(errados.is_empty(), "{errados:#?}");
 }
 
 /// P-29 (history aninhada). Um `*_history` aninhado regular (sem symlink) dentro da pasta-fonte
