@@ -269,9 +269,10 @@ struct DeniedPaths {
 
 /// Os nomes fixos de `denied_dirs` e, para os que existem, o destino resolvido (`canonicalize`,
 /// erros ignorados aqui porque `check_secret_dirs` resolve cada raiz com erro próprio). Um alias
-/// symlinkado de uma pasta negada (ex.: `~/.cfg -> ~/.config`, ou `~/.ssh -> ~/.keys`) pode ser
-/// alcançado antes do nome fixo correspondente; o destino resolvido deixa reconhecer o alias como
-/// a raiz fixa e nomear os descendentes pelo caminho lógico fixo.
+/// symlinkado de uma pasta negada (ex.: `~/.cfg -> ~/.config`) ou o destino real de uma raiz fixa
+/// symlinkada (ex.: `~/.ssh -> ~/.keys`) pode ser alcançado antes do nome fixo correspondente; o
+/// destino resolvido deixa reconhecer o caso como a raiz fixa e nomear os descendentes pelo
+/// caminho lógico fixo.
 struct Fixos {
     logicos: Vec<PathBuf>,
     reais: Vec<(PathBuf, PathBuf)>,
@@ -482,8 +483,9 @@ fn visitar_entradas(
             return Err(e).with_context(|| contexto);
         }
     };
-    // Ordena por nome para que a varredura (inclusive qual erro de entrada sai primeiro) não
-    // dependa da ordem do `read_dir`.
+    // Ordena por nome para que os erros ao processar cada entrada (`file_type`/`canonicalize`, que
+    // nomeiam o caminho) saiam em ordem de nome; erro do iterador do `read_dir` continua na ordem
+    // da leitura.
     let mut entradas = entries
         .map(|entry| {
             let entry = entry.with_context(|| format!("listando {}", sem_controle(dir)))?;
@@ -1238,8 +1240,9 @@ mod tests {
 
     #[test]
     fn collect_denied_prefere_o_caminho_mais_raso_ao_mesmo_destino() {
-        // `~/.z -> X` (nível 2) e `~/.a/b -> X` (nível 3): a profundidade vem antes do caminho
-        // lógico (como em `visitados`), então o destino é varrido uma vez, pelo alias mais raso.
+        // `~/.z -> X` (profundidade 2, HOME = 1) e `~/.a/b -> X` (profundidade 3): a profundidade
+        // vem antes do caminho lógico (como em `visitados`), então o destino é varrido uma vez,
+        // pelo alias mais raso.
         let tmp = TmpDir::novo();
         let home = tmp.path().join("home");
         let segredo = tmp.path().join("segredo");
