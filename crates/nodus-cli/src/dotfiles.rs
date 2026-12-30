@@ -67,11 +67,11 @@ pub fn canonical_home(home: Option<&str>) -> Result<PathBuf> {
 /// precisa já ser canônico. É para os comandos que ESCREVEM na pasta-fonte ou a escolhem. Além dos
 /// nomes fixos de `denied_dirs`, resolve as variantes encontradas no HOME por `denied_paths`:
 /// `.claude*` e `*_history` no primeiro nível e `*_history` até `MAX_VARIANT_DEPTH` níveis
-/// (`.config/fish/fish_history`), seguindo pasta que é symlink quando o destino resolvido está
-/// dentro do HOME ou da pasta-fonte ou sob uma raiz fixa, quando a pasta é uma raiz negada
-/// (`~/.ssh -> /mnt/cofre/ssh`), ancestral de uma (`~/.config -> /mnt/configs`) ou está sob
-/// caminho negado; e os symlinks descendentes de qualquer caminho negado (ex.: `~/.ssh/id_rsa ->
-/// <pasta-fonte>/chave`), que ficam no mesmo teto de níveis.
+/// (`.config/fish/fish_history`), seguindo qualquer pasta que seja symlink até o teto — inclusive
+/// para fora do HOME e da pasta-fonte, porque qualquer pasta pode ser ancestral de um `*_history`
+/// (`~/.local/share -> /mnt/share` com `fish/fish_history/key` apontando para a fonte); e os
+/// symlinks descendentes de qualquer caminho negado (ex.: `~/.ssh/id_rsa -> <pasta-fonte>/chave`),
+/// que ficam no mesmo teto de níveis.
 pub fn check_source_dir(home: &Path, dir: &Path) -> Result<()> {
     check_secret_dirs(home, dir, true)
 }
@@ -268,37 +268,34 @@ impl Fixos {
 ///
 /// O caminho lógico basta para resolver o destino, como nos nomes fixos. A varredura é a mesma de
 /// antes, limitada a `MAX_VARIANT_DEPTH` níveis a partir do HOME (nível 1 = filho direto, então
-/// descendentes de `.config/gh` param antes dos de `.ssh`; mais fundo fica de fora). HOME ausente
-/// ou que não é pasta (o `snapshot` com HOME inexistente) não tem caminhos extras; outro erro ao
-/// listar ou resolver qualquer nível falha fechado. Pasta que é symlink é seguida com o caminho
-/// lógico quando o destino resolvido está dentro do HOME ou da pasta-fonte (`source_dir`) ou sob
-/// uma raiz fixa (alias dela), quando a pasta é uma raiz negada (`~/.ssh -> /mnt/cofre/ssh`,
-/// variante `.claude-extra -> ...`) ou ancestral de uma raiz fixa (`~/.config -> /mnt/configs`,
-/// para chegar a `.config/gh`), ou quando a pasta está sob caminho negado (descendentes de
-/// `~/.ssh` também são varridos em destino externo): os descendentes dentro desse destino fora do
-/// HOME são varridos como sob caminho negado, no mesmo teto. Um symlink quebrado ou em loop é
-/// pulado na descida, mas se está sob caminho negado entra em `descendentes` e a resolução em
-/// `check_secret_dirs` pode falhar fechado (loop) ou recusar "contém" (quebrado com cauda na
-/// pasta-fonte). Symlink comum para destino fora dos dois, que não é raiz nem ancestral de raiz
-/// negada nem está sob caminho negado, não é seguido. `visitados`
+/// descendentes de `.config/gh` param antes dos de `.ssh`; mais fundo fica de fora). Toda pasta que
+/// é symlink é seguida até o teto, para dentro ou para fora do HOME e da pasta-fonte, porque
+/// qualquer nome pode ser ancestral de um `*_history` (`~/.local/share -> /mnt/share` com
+/// `fish/fish_history`, `~/.config/fish -> /mnt/fish`): a árvore externa seguida só é negada
+/// (`denegado`) quando a pasta é uma raiz negada (`~/.ssh -> /mnt/cofre/ssh`, variante
+/// `.claude-extra -> ...`) ou está sob caminho negado (descendentes de `~/.ssh`, inclusive em
+/// pasta symlinkada para fora); seguir um symlink comum para fora varre o destino só à procura de
+/// variantes e raízes fixas, sem coletar seus symlinks como descendentes. HOME ausente ou que não
+/// é pasta (o `snapshot` com HOME inexistente) não tem caminhos extras; outro erro ao listar ou
+/// resolver qualquer nível, inclusive no destino externo, falha fechado (sem orçamento de
+/// entradas, P-29). Um symlink quebrado ou em loop é pulado na descida, mas se está sob caminho
+/// negado entra em `descendentes` e a resolução em `check_secret_dirs` pode falhar fechado (loop)
+/// ou recusar "contém" (quebrado com cauda na pasta-fonte). `visitados`
 /// guarda a menor profundidade em que cada pasta real já foi varrida em cada estado (fora ou sob
 /// caminho negado): a mesma pasta por um caminho mais raso, ou pelo estado negado depois do não
 /// negado, volta a ser varrida. Pasta cujo destino resolvido é uma raiz fixa (ou está sob ela) é
 /// visitada pelo caminho lógico fixo, então um alias (`~/.cfg -> ~/.config`) coleta os
 /// descendentes como `~/.config/gh/...`.
-fn denied_paths(home: &Path, source_dir: &Path) -> Result<DeniedPaths> {
+fn denied_paths(home: &Path) -> Result<DeniedPaths> {
     let mut paths = DeniedPaths {
         variantes: Vec::new(),
         descendentes: Vec::new(),
     };
     let fixos = fixos_de(home);
     let home_real = std::fs::canonicalize(home).unwrap_or_else(|_| home.to_path_buf());
-    let source_real =
-        std::fs::canonicalize(source_dir).unwrap_or_else(|_| source_dir.to_path_buf());
-    let raizes = [home_real.as_path(), source_real.as_path()];
     let mut visitados = HashMap::new();
-    visitados.insert((home_real.clone(), false), 1usize);
-    collect_denied(home, 1, false, &fixos, &raizes, &mut visitados, &mut paths)?;
+    visitados.insert((home_real, false), 1usize);
+    collect_denied(home, 1, false, &fixos, &mut visitados, &mut paths)?;
     paths.variantes.sort();
     paths.variantes.dedup();
     paths.descendentes.sort();
@@ -311,7 +308,6 @@ fn collect_denied(
     depth: usize,
     sob_denegado: bool,
     fixos: &Fixos,
-    raizes: &[&Path],
     visitados: &mut HashMap<(PathBuf, bool), usize>,
     paths: &mut DeniedPaths,
 ) -> Result<()> {
@@ -384,19 +380,7 @@ fn collect_denied(
         let proximo = depth + 1;
         let logico_mapeado = fixos.logico_de_real(&real);
         let tele_negado = logico_mapeado.is_some();
-        let raiz_denegada = fixo || variante_raiz || tele_negado;
-        let ancestral_fixo = fixos.logicos.iter().any(|fixo| fixo.starts_with(&caminho));
-        // Uma raiz negada (`~/.ssh -> /mnt/cofre/ssh`), seu ancestral (`~/.config ->
-        // /mnt/configs`) ou uma pasta sob caminho negado é seguida mesmo para fora do HOME e da
-        // pasta-fonte para coletar os descendentes; symlink comum continua só seguindo para dentro
-        // das duas raízes.
-        let dentro_das_raizes = raizes.iter().any(|raiz| real.starts_with(raiz));
-        if tipo.is_symlink()
-            && !(raiz_denegada || ancestral_fixo || sob_denegado || dentro_das_raizes)
-        {
-            continue;
-        }
-        let denegado = raiz_denegada || sob_denegado;
+        let denegado = fixo || variante_raiz || tele_negado || sob_denegado;
         let chave = (real, denegado);
         if visitados
             .get(&chave)
@@ -406,15 +390,7 @@ fn collect_denied(
         }
         visitados.insert(chave, proximo);
         let proximo_dir = logico_mapeado.unwrap_or(caminho);
-        collect_denied(
-            &proximo_dir,
-            proximo,
-            denegado,
-            fixos,
-            raizes,
-            visitados,
-            paths,
-        )?;
+        collect_denied(&proximo_dir, proximo, denegado, fixos, visitados, paths)?;
     }
     Ok(())
 }
@@ -527,7 +503,7 @@ fn check_secret_dir(
 }
 
 fn check_secret_dirs(home: &Path, dir: &Path, also_contains: bool) -> Result<()> {
-    let extras = denied_paths(home, dir)?;
+    let extras = denied_paths(home)?;
     for denied in denied_dirs(home).into_iter().chain(extras.variantes) {
         check_secret_dir(home, dir, &denied, also_contains, true)?;
     }
@@ -872,7 +848,7 @@ mod tests {
         let aninhado_claude = home.join(".config/fish/.claude.json");
         fs::create_dir_all(aninhado_claude.parent().unwrap()).unwrap();
         fs::write(&aninhado_claude, "{}").unwrap();
-        let paths = denied_paths(&home, &home).unwrap();
+        let paths = denied_paths(&home).unwrap();
         assert_eq!(
             paths.variantes,
             vec![home.join("d/d/d/d/d/no_teto_history")]
@@ -890,7 +866,7 @@ mod tests {
         fs::write(fora.join("fora_history"), "x").unwrap();
         symlink(&fora, home.join(".atalho")).unwrap();
         symlink(&home, home.join(".loop")).unwrap();
-        let paths = denied_paths(&home, &home).unwrap();
+        let paths = denied_paths(&home).unwrap();
         assert_eq!(paths.variantes, vec![home.join(".atalho/fora_history")]);
         assert!(paths.descendentes.is_empty());
     }
@@ -904,7 +880,7 @@ mod tests {
         fs::create_dir_all(fora.join("sub")).unwrap();
         fs::write(fora.join("sub/comum"), "x").unwrap();
         symlink(&fora, home.join(".atalho")).unwrap();
-        let paths = denied_paths(&home, &home).unwrap();
+        let paths = denied_paths(&home).unwrap();
         assert!(paths.variantes.is_empty());
         assert!(paths.descendentes.is_empty());
     }
@@ -918,7 +894,7 @@ mod tests {
         symlink("a", home.join("b")).unwrap();
         symlink("nao-existe", home.join("quebrado")).unwrap();
         symlink("a", home.join("normal_history")).unwrap();
-        let paths = denied_paths(&home, &home).unwrap();
+        let paths = denied_paths(&home).unwrap();
         assert_eq!(paths.variantes, vec![home.join("normal_history")]);
         assert!(paths.descendentes.is_empty());
     }
@@ -927,13 +903,11 @@ mod tests {
     fn denied_paths_segue_pasta_symlinkada_para_dentro_do_home() {
         let tmp = TmpDir::novo();
         let home = tmp.path().join("home");
-        let fonte = tmp.path().join("dotfiles");
         let alvo = home.join("a/b/c/d/e/f/real");
         fs::create_dir_all(&alvo).unwrap();
-        fs::create_dir_all(&fonte).unwrap();
         fs::write(alvo.join("x_history"), "x").unwrap();
         symlink(&alvo, home.join(".config")).unwrap();
-        let paths = denied_paths(&home, &fonte).unwrap();
+        let paths = denied_paths(&home).unwrap();
         assert_eq!(paths.variantes, vec![home.join(".config/x_history")]);
         assert!(paths.descendentes.is_empty());
     }
@@ -951,18 +925,16 @@ mod tests {
         fs::write(fonte.join("config/x_history"), "x").unwrap();
         symlink(fonte.join("config"), home.join(".config")).unwrap();
         let home_real = std::fs::canonicalize(&home).unwrap();
-        let source_real = std::fs::canonicalize(&fonte).unwrap();
         let destino_real = std::fs::canonicalize(fonte.join("config")).unwrap();
-        let raizes = [home_real.as_path(), source_real.as_path()];
         let fixos = fixos_de(&home);
         let mut visitados = HashMap::new();
-        visitados.insert((home_real.clone(), false), 1);
+        visitados.insert((home_real, false), 1);
         visitados.insert((destino_real, false), 6);
         let mut paths = DeniedPaths {
             variantes: Vec::new(),
             descendentes: Vec::new(),
         };
-        collect_denied(&home, 1, false, &fixos, &raizes, &mut visitados, &mut paths).unwrap();
+        collect_denied(&home, 1, false, &fixos, &mut visitados, &mut paths).unwrap();
         assert_eq!(paths.variantes, vec![home.join(".config/x_history")]);
         assert!(paths.descendentes.is_empty());
     }
@@ -980,11 +952,9 @@ mod tests {
         symlink(fonte.join("y"), home.join(".config/gh/hosts.yml")).unwrap();
         symlink(home.join(".config"), home.join(".cfg")).unwrap();
         let home_real = std::fs::canonicalize(&home).unwrap();
-        let source_real = std::fs::canonicalize(&fonte).unwrap();
-        let raizes = [home_real.as_path(), source_real.as_path()];
         let fixos = fixos_de(&home);
         let mut visitados = HashMap::new();
-        visitados.insert((home_real.clone(), false), 1);
+        visitados.insert((home_real, false), 1);
         let mut paths = DeniedPaths {
             variantes: Vec::new(),
             descendentes: Vec::new(),
@@ -994,7 +964,6 @@ mod tests {
             1,
             false,
             &fixos,
-            &raizes,
             &mut visitados,
             &mut paths,
         )
@@ -1017,19 +986,17 @@ mod tests {
         symlink(fonte.join("x"), extra.join("key")).unwrap();
         symlink(&extra, home.join(".cfg")).unwrap();
         let home_real = std::fs::canonicalize(&home).unwrap();
-        let source_real = std::fs::canonicalize(&fonte).unwrap();
         let extra_real = std::fs::canonicalize(&extra).unwrap();
-        let raizes = [home_real.as_path(), source_real.as_path()];
         let fixos = fixos_de(&home);
         let mut visitados = HashMap::new();
-        visitados.insert((home_real.clone(), false), 1);
+        visitados.insert((home_real, false), 1);
         // Simula a visita não-negada anterior de `~/.cfg`, no nível 2.
         visitados.insert((extra_real, false), 2);
         let mut paths = DeniedPaths {
             variantes: Vec::new(),
             descendentes: Vec::new(),
         };
-        collect_denied(&home, 1, false, &fixos, &raizes, &mut visitados, &mut paths).unwrap();
+        collect_denied(&home, 1, false, &fixos, &mut visitados, &mut paths).unwrap();
         assert_eq!(paths.variantes, vec![home.join(".claude-extra")]);
         assert_eq!(paths.descendentes, vec![home.join(".claude-extra/key")]);
     }
@@ -1043,7 +1010,7 @@ mod tests {
         fs::create_dir_all(fonte.join("config")).unwrap();
         fs::write(fonte.join("config/x_history"), "x").unwrap();
         symlink(fonte.join("config"), home.join(".config")).unwrap();
-        let paths = denied_paths(&home, &fonte).unwrap();
+        let paths = denied_paths(&home).unwrap();
         assert_eq!(paths.variantes, vec![home.join(".config/x_history")]);
         assert!(paths.descendentes.is_empty());
     }
@@ -1066,7 +1033,7 @@ mod tests {
         // Fora da denylist: symlink comum e prefixo de texto de nome fixo não entram.
         symlink(fonte.join("q"), home.join(".config/outro")).unwrap();
         symlink(fonte.join("q"), home.join(".sshrc")).unwrap();
-        let paths = denied_paths(&home, &fonte).unwrap();
+        let paths = denied_paths(&home).unwrap();
         assert_eq!(
             paths.variantes,
             vec![home.join(".claude-extra"), home.join(".config/foo_history"),]
@@ -1102,12 +1069,12 @@ mod tests {
         fs::create_dir_all(&claude).unwrap();
         symlink(&claude, home.join(".claude-extra")).unwrap();
         symlink(fonte.join("z"), claude.join("key")).unwrap();
-        // Symlink comum para fora continua sem ser seguido.
+        // Symlink comum para fora é seguido à procura de variantes, mas não vira caminho negado.
         let comum = cofre.join("comum");
         fs::create_dir_all(&comum).unwrap();
         symlink(fonte.join("w"), comum.join("solto")).unwrap();
         symlink(&comum, home.join(".atalho")).unwrap();
-        let paths = denied_paths(&home, &fonte).unwrap();
+        let paths = denied_paths(&home).unwrap();
         assert_eq!(paths.variantes, vec![home.join(".claude-extra")]);
         assert_eq!(
             paths.descendentes,
@@ -1134,7 +1101,7 @@ mod tests {
         symlink(&ssh, home.join(".ssh")).unwrap();
         symlink(&comum, ssh.join("atalho")).unwrap();
         symlink(fonte.join("x"), comum.join("solto")).unwrap();
-        let paths = denied_paths(&home, &fonte).unwrap();
+        let paths = denied_paths(&home).unwrap();
         // Uma pasta symlinkada sob caminho negado também é seguida para fora do HOME e da fonte.
         assert_eq!(
             paths.descendentes,
@@ -1154,7 +1121,7 @@ mod tests {
         fs::create_dir_all(config.join("gh")).unwrap();
         symlink(&config, home.join(".config")).unwrap();
         symlink(fonte.join("x"), config.join("gh/hosts.yml")).unwrap();
-        let paths = denied_paths(&home, &fonte).unwrap();
+        let paths = denied_paths(&home).unwrap();
         assert_eq!(paths.descendentes, vec![home.join(".config/gh/hosts.yml")]);
     }
 
@@ -1179,7 +1146,7 @@ mod tests {
         fs::create_dir_all(&history).unwrap();
         symlink(fonte.join("y"), history.join("key")).unwrap();
         symlink(&fish, home.join(".config/fish")).unwrap();
-        let paths = denied_paths(&home, &fonte).unwrap();
+        let paths = denied_paths(&home).unwrap();
         assert_eq!(
             paths.variantes,
             vec![
@@ -1210,7 +1177,7 @@ mod tests {
         fs::create_dir_all(share.join("d/d/d/d")).unwrap();
         fs::write(share.join("d/d/d/d/alem_history"), "x").unwrap();
         symlink(&share, home.join(".local/share")).unwrap();
-        let paths = denied_paths(&home, &fonte).unwrap();
+        let paths = denied_paths(&home).unwrap();
         assert_eq!(
             paths.variantes,
             vec![home.join(".local/share/d/d/d/no_teto_history")]
@@ -1237,7 +1204,7 @@ mod tests {
         let gh_alem = gh_no_teto.join("d");
         fs::create_dir_all(&gh_alem).unwrap();
         symlink(fonte.join("x"), gh_alem.join("alem")).unwrap();
-        let paths = denied_paths(&home, &fonte).unwrap();
+        let paths = denied_paths(&home).unwrap();
         assert!(paths.variantes.is_empty());
         assert_eq!(
             paths.descendentes,
