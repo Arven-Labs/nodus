@@ -242,7 +242,7 @@ fn collect_variants(
             let contexto = if depth == 1 {
                 format!("listando o HOME {}", sem_controle(dir))
             } else {
-                format!("listando {}", sem_controle(dir))
+                format!("listando o HOME {}", sem_controle(dir))
             };
             return Err(e).with_context(|| contexto);
         }
