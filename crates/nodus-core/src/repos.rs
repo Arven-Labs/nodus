@@ -257,7 +257,7 @@ pub fn inspect_repo(runner: &dyn CommandRunner, name: &str, path: &str, fetch: b
         None => match run_git(runner, path, &["rev-parse", "--short", "HEAD"]) {
             Ok(saida) => {
                 let commit = saida.trim();
-                if !is_valid_commit(commit) {
+                if commit.chars().any(char::is_control) {
                     return RepoStatus::com_erro(name, path, "commit inválido".to_string());
                 }
                 status.commit = Some(commit.to_string());
