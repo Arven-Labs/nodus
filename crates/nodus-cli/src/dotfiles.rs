@@ -270,8 +270,8 @@ struct DeniedPaths {
 /// Os nomes fixos de `denied_dirs` e, para os que existem, o destino resolvido (`canonicalize`,
 /// erros ignorados aqui porque `check_secret_dirs` resolve cada raiz com erro próprio). Um alias
 /// symlinkado de uma pasta negada (ex.: `~/.cfg -> ~/.config`, ou `~/.ssh -> ~/.keys`) pode ser
-/// visitado antes do caminho negado na árvore de nomes; o destino resolvido deixa reconhecer o
-/// alias como a raiz fixa e nomear os descendentes pelo caminho lógico fixo.
+/// alcançado antes do nome fixo correspondente; o destino resolvido deixa reconhecer o alias como
+/// a raiz fixa e nomear os descendentes pelo caminho lógico fixo.
 struct Fixos {
     logicos: Vec<PathBuf>,
     reais: Vec<(PathBuf, PathBuf)>,
@@ -389,8 +389,7 @@ fn denied_paths(home: &Path, raw_home: &Path) -> Result<DeniedPaths> {
 }
 
 /// Candidato a diretório da varredura, ordenado para o heap de menor prioridade primeiro:
-/// `(profundidade, caminho lógico)` crescente; `denegado` e `real` só desempatam caminhos iguais
-/// (possível só com o disco mudando entre duas resoluções) para a ordem ser total.
+/// `(profundidade, caminho lógico)` crescente; `denegado` e `real` completam a ordem total.
 #[derive(PartialEq, Eq)]
 struct Pendente {
     profundidade: usize,
@@ -483,9 +482,16 @@ fn visitar_entradas(
             return Err(e).with_context(|| contexto);
         }
     };
-    for entry in entries {
-        let entry = entry.with_context(|| format!("listando {}", sem_controle(dir)))?;
-        let name = entry.file_name();
+    // Ordena por nome para que a varredura (inclusive qual erro de entrada sai primeiro) não
+    // dependa da ordem do `read_dir`.
+    let mut entradas = entries
+        .map(|entry| {
+            let entry = entry.with_context(|| format!("listando {}", sem_controle(dir)))?;
+            Ok::<_, anyhow::Error>((entry.file_name(), entry))
+        })
+        .collect::<Result<Vec<_>>>()?;
+    entradas.sort_by(|(a, _), (b, _)| a.cmp(b));
+    for (name, entry) in entradas {
         // Os padrões são ASCII: `to_string_lossy` casa nomes fora de UTF-8 e `entry.path()`
         // preserva o caminho original.
         let nome = name.to_string_lossy();
@@ -1219,8 +1225,8 @@ mod tests {
         fs::create_dir_all(&fonte).unwrap();
         fs::create_dir_all(&x).unwrap();
         symlink(fonte.join("y"), x.join("leak")).unwrap();
-        symlink(&x, home.join(".ssh/.a")).unwrap();
         symlink(&x, home.join(".ssh/.z")).unwrap();
+        symlink(&x, home.join(".ssh/.a")).unwrap();
         let paths = denied_paths(&home, &home).unwrap();
         assert!(
             paths.descendentes.contains(&home.join(".ssh/.a/leak"))
@@ -1231,10 +1237,26 @@ mod tests {
     }
 
     #[test]
+    fn collect_denied_prefere_o_caminho_mais_raso_ao_mesmo_destino() {
+        // `~/.z -> X` (nível 2) e `~/.a/b -> X` (nível 3): a profundidade vem antes do caminho
+        // lógico (como em `visitados`), então o destino é varrido uma vez, pelo alias mais raso.
+        let tmp = TmpDir::novo();
+        let home = tmp.path().join("home");
+        let segredo = tmp.path().join("segredo");
+        fs::create_dir_all(home.join(".a")).unwrap();
+        fs::create_dir_all(&segredo).unwrap();
+        fs::write(segredo.join("x_history"), "x").unwrap();
+        symlink(&segredo, home.join(".z")).unwrap();
+        symlink(&segredo, home.join(".a/b")).unwrap();
+        let paths = denied_paths(&home, &home).unwrap();
+        assert_eq!(paths.variantes, vec![home.join(".z/x_history")]);
+    }
+
+    #[test]
     fn collect_denied_prefere_o_menor_caminho_logico_com_alias_remapado() {
         // `~/.a -> ~/.ssh` é remapeado para a raiz fixa `~/.ssh`; no mesmo nível do destino, o
-        // candidato `~/.aws/out2` ordena antes de `~/.ssh/out` e precisa ser o visitado, mesmo
-        // que `.ssh` apareça antes na árvore de nomes dos arquivos.
+        // candidato `~/.aws/out2` ordena antes de `~/.ssh/out` e precisa ser o visitado; na base
+        // anterior o alias `.a` fazia a varredura descer por `~/.ssh/out` antes de `~/.aws/out2`.
         let tmp = TmpDir::novo();
         let home = tmp.path().join("home");
         let fonte = tmp.path().join("dotfiles");
