@@ -2952,3 +2952,70 @@ fn link_all_com_fonte_em_pasta_de_segredo_com_descendente_mantem_pulado() {
         "o link não devia ter sido criado"
     );
 }
+
+/// `HOME` = `<raiz>/cru/u -> <raiz>/dados/u`: o pai do HOME cru (`<raiz>/cru`) não é ancestral
+/// do HOME real. `~/.ssh/para_cru -> <raiz>/cru` é um symlink sob caminho negado apontando para
+/// esse ancestral do HOME cru.
+fn cenario_com_ancestral_do_home_cru(nome: &str) -> (Cenario, PathBuf) {
+    let c = cenario(nome);
+    let cru = c.raiz.join("cru");
+    std::fs::create_dir_all(&cru).unwrap();
+    let home_cru = cru.join("u");
+    symlink(&c.real, &home_cru).unwrap();
+    assert_eq!(std::fs::canonicalize(&home_cru).unwrap(), c.real);
+    assert!(home_cru.starts_with(&cru));
+    assert!(!c.real.starts_with(&cru));
+    std::fs::create_dir_all(c.real.join(".ssh")).unwrap();
+    symlink(&cru, c.real.join(".ssh/para_cru")).unwrap();
+    assert_eq!(
+        std::fs::canonicalize(c.real.join(".ssh/para_cru")).unwrap(),
+        cru
+    );
+    (c, home_cru)
+}
+
+/// P-29 (ancestral do HOME cru). `.ssh/para_cru -> <raiz>/cru` é ancestral do HOME cru
+/// (`<raiz>/cru/u -> <raiz>/dados/u`); uma pasta-fonte sob `<raiz>/cru` não pode ser recusada
+/// como "dentro do destino" desse symlink (o HOME cru passa pelo ancestral, como o real).
+#[test]
+fn dir_set_aceita_pasta_fonte_sob_ancestral_do_home_cru() {
+    let (c, home_cru) = cenario_com_ancestral_do_home_cru("p29-ancestral-cru-dir-dentro");
+    let fonte = c.raiz.join("cru/dotfiles");
+    std::fs::create_dir_all(&fonte).unwrap();
+    let r = rodar(
+        &c,
+        &home_cru,
+        &["dotfiles", "dir", "set", fonte.to_str().unwrap()],
+    );
+    assert!(
+        r.sucesso && config_foi_escrito(&c),
+        "sucesso={} stderr={}",
+        r.sucesso,
+        r.stderr
+    );
+}
+
+/// P-29 (ancestral do HOME cru). O symlink sob caminho negado apontando para o ancestral do HOME
+/// cru não pode fazer `collect_denied` descer na árvore `<raiz>/cru`: um symlink irmão lá dentro
+/// (`<raiz>/cru/outro/link -> <raiz>/alvo`) não é descendente de segredo e não recusa a pasta-fonte
+/// sob `<raiz>/alvo`.
+#[test]
+fn dir_set_aceita_pasta_sob_alvo_de_symlink_no_ancestral_do_home_cru() {
+    let (c, home_cru) = cenario_com_ancestral_do_home_cru("p29-ancestral-cru-irmao");
+    let alvo = c.raiz.join("alvo");
+    let fonte = alvo.join("dotfiles");
+    std::fs::create_dir_all(&fonte).unwrap();
+    std::fs::create_dir_all(c.raiz.join("cru/outro")).unwrap();
+    symlink(&alvo, c.raiz.join("cru/outro/link")).unwrap();
+    let r = rodar(
+        &c,
+        &home_cru,
+        &["dotfiles", "dir", "set", fonte.to_str().unwrap()],
+    );
+    assert!(
+        r.sucesso && config_foi_escrito(&c),
+        "sucesso={} stderr={}",
+        r.sucesso,
+        r.stderr
+    );
+}
