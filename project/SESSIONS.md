@@ -2,6 +2,16 @@
 
 Mais recente no topo.
 
+### 2026-12-29 — Sessão 163, P-26: fixture do desktop usa o texto real de erro do git (#977)
+
+- **Sessão individual** (o dono deixou o P-29 de lado e pediu escolher outra frente de código segura do PENDING fora dele, sem decisão do dono; escolhida a fixture defasada do P-26, registrada na Sessão 152). Só teste/fixture: **não aproxima o produto da vez** (anchor; `docs/produto-da-vez.md`).
+- **Premissa (lida no código):** `git_error` (`crates/nodus-core/src/repos.rs:121`) produz `git terminou com erro (código 128)` via `exit_description`; `desktop/tests/fixtures/repos.json:52` ainda dizia `git terminou com status 128`, e o mesmo texto antigo era afirmado em `desktop/tests/repos.test.mjs:24` e `desktop/e2e/repos.test.mjs:75`.
+- **Mudança:** fixture e as duas asserções do desktop passam ao texto real; teste novo `repos::tests::fixture_do_desktop_usa_o_texto_de_erro_do_git` lê a fixture via `include_str!` e compara o erro de `delta` com `git_error` de código 128 (o mesmo padrão de `history.rs` que lê fixtures do desktop). Nenhuma linha de produção mudou; nenhum texto visível mudou.
+- **Testes:** vermelho em `05f3667` (só o teste novo, fixture antiga; run 52665917255, `CI`): 1 falhou por asserção, `repos::tests::fixture_do_desktop_usa_o_texto_de_erro_do_git`. Verde em `1921cc1` (fixture + testes do desktop): runs 52666774179 (`CI`), 52666774102 (`CI Desktop`, unit + e2e) e 52666774121 (`CI Private Files`). Sem linha de produção no diff: nenhuma mutação aplicável; o commit vermelho com a fixture antiga é a prova de que o teste pega o valor defasado.
+- **Revisão:** `adversarial-reviewer` 1 leitura (relatório literal em `/tmp/opencode/nodus-p26-fixture/relatorio-review.md`): sem crítico; 2 importantes, ambos de registro/PR (PENDING/SESSIONS só no working tree, PR em rascunho com corpo antigo), atendidos neste commit e na reescrita do corpo antes de `gh pr ready`; sugestões 3.1 (buscar `delta` por nome em vez de `fixture[3]`) e 3.2 (usar o helper `falhou`) mantidas como estão para preservar a versão exata que teve rodada vermelha; 3.3 (filtro do `CI Desktop` não lista `repos.rs`) é observação sem ação. Não foi §4, então sem `security-auditor`.
+- **Limites:** não verificado em janela real do desktop (só testes unitários/e2e com backend falso); os outros limites do P-26 seguem; P-29 ficou de lado a pedido do dono.
+- **Próximo:** P-26 segue com os limites não cobertos; P-29 de lado a pedido do dono; P-26/P-25 dependem do PC do dono; P-02/P-14 dependem da busca de marca e publicação no AUR. O produto da vez é o anchor.
+
 ### 2026-12-29 — Sessão 162, P-26: commit hexadecimal validado antes do histórico (#970)
 
 - **Sessão individual** (o dono pediu escolher outra frente de código do PENDING fora do P-29, sem decisão do dono; escolhido o limite do P-26 sobre `rev-parse` não hexadecimal). Manutenção de segurança baixa: **não aproxima o produto da vez** (anchor; `docs/produto-da-vez.md`).
