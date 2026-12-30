@@ -1099,6 +1099,27 @@ mod tests {
     }
 
     #[test]
+    fn denied_paths_nao_segue_symlink_de_pasta_dentro_de_raiz_negra_para_fora() {
+        let tmp = TmpDir::novo();
+        let home = tmp.path().join("home");
+        let fonte = tmp.path().join("dotfiles");
+        let cofre = tmp.path().join("cofre");
+        fs::create_dir_all(&home).unwrap();
+        fs::create_dir_all(&fonte).unwrap();
+        let ssh = cofre.join("ssh");
+        let comum = cofre.join("comum");
+        fs::create_dir_all(&ssh).unwrap();
+        fs::create_dir_all(&comum).unwrap();
+        symlink(&ssh, home.join(".ssh")).unwrap();
+        symlink(&comum, ssh.join("atalho")).unwrap();
+        symlink(fonte.join("x"), comum.join("solto")).unwrap();
+        let paths = denied_paths(&home, &fonte).unwrap();
+        // O próprio symlink de pasta entra como descendente, mas o destino fora das raízes não é
+        // varrido (só uma raiz negada symlinkada é seguida para fora).
+        assert_eq!(paths.descendentes, vec![home.join(".ssh/atalho")]);
+    }
+
+    #[test]
     fn denied_paths_encontra_symlink_descendente_ate_o_teto_exato() {
         let tmp = TmpDir::novo();
         let home = tmp.path().join("home");
