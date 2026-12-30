@@ -73,7 +73,8 @@ fn is_claude_variant(name: &str) -> bool {
     name.starts_with(".claude")
 }
 
-fn is_history_file(name: &str) -> bool {
+/// Nome que a denylist recusa como `*_history` em qualquer profundidade sob o HOME.
+pub fn is_history_file(name: &str) -> bool {
     name.ends_with("_history")
 }
 
@@ -89,8 +90,8 @@ fn is_denied(parts: &[&str]) -> bool {
 
 /// Nome de uma entrada do primeiro nível do HOME que é variante sem nome fixo da denylist:
 /// `.claude*` diferente de `.claude` (que é nome fixo em `denied_dirs`) ou `*_history`. O CLI usa
-/// para resolver o destino de symlinks dessas variantes (P-29 a4); `*_history` aninhadas (como
-/// `.config/fish/fish_history`) ficam de fora, porque não se varre o HOME inteiro.
+/// para resolver o destino de symlinks dessas variantes no primeiro nível (P-29 a4); nos níveis
+/// seguintes usa `is_history_file` (P-29, `*_history` aninhada).
 pub fn is_denied_home_variant(name: &str) -> bool {
     name != ".claude" && (is_claude_variant(name) || is_history_file(name))
 }
@@ -233,9 +234,9 @@ pub fn validate_dir(home: &Path, dir: &Path) -> Result<(), DirError> {
 /// Os caminhos de segredo de nome fixo no HOME: os de `DENIED_FIRST` (`.npmrc` é um arquivo), `.claude`
 /// e `.config/gh`. O CLI os resolve seguindo symlinks, mesmo com a cauda ainda inexistente
 /// (`resolve_secret_dir`), para achar o destino de um que seja symlink (P-29 a4) e recusa a
-/// pasta-fonte que os contém, com ou sem symlink (a4b). As variantes sem nome fixo do primeiro
-/// nível (`.claude*` e `*_history`, exceto `.claude`) são listadas pelo CLI com
-/// `is_denied_home_variant`; as `*_history` aninhadas ficam de fora (limite no P-29).
+/// pasta-fonte que os contém, com ou sem symlink (a4b). As variantes sem nome fixo são listadas
+/// pelo CLI: no primeiro nível (`.claude*` e `*_history`, exceto `.claude`) com
+/// `is_denied_home_variant`, e nos níveis seguintes só `*_history` com `is_history_file` (P-29).
 pub fn denied_dirs(home: &Path) -> Vec<PathBuf> {
     let mut dirs: Vec<PathBuf> = DENIED_FIRST.iter().map(|name| home.join(name)).collect();
     dirs.push(home.join(".claude"));

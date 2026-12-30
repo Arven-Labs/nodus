@@ -589,6 +589,31 @@ fn o_snapshot_recusa_pasta_fonte_dentro_do_destino_de_uma_pasta_de_segredo_symli
     );
 }
 
+/// P-29 (history aninhada). `~/.config/fish/fish_history` é symlink para uma pasta fora do HOME e
+/// a pasta-fonte mora nela: o snapshot recusa pelo destino resolvido do `*_history` aninhado.
+#[test]
+fn o_snapshot_recusa_pasta_fonte_dentro_do_destino_de_history_aninhada_symlink() {
+    let c = cenario("a4c-aninhada", "");
+    montar_home(&c);
+    let cofre = c.raiz.join("cofre/hist");
+    let fonte = cofre.join("dot");
+    std::fs::create_dir_all(&fonte).unwrap();
+    std::fs::create_dir_all(c.home.join(".config/fish")).unwrap();
+    symlink(&cofre, c.home.join(".config/fish/fish_history")).unwrap();
+    config_com_fonte(&c, &fonte);
+    let s = rodar(&c, &["snapshot", "--name", "teste"]);
+    let frase = format!(
+        "está dentro do destino de ~/.config/fish/fish_history ({}), um caminho de segredo ou credencial",
+        cofre.display()
+    );
+    assert!(
+        recusou_por_segredo(&s) && s.stderr.contains(&frase) && !fonte.join(".nodus").exists(),
+        "sucesso={} stderr={}",
+        s.sucesso,
+        s.stderr
+    );
+}
+
 /// Layout stow: `~/.ssh -> ~/dotfiles/ssh`, a pasta-fonte CONTÉM o destino. O snapshot não copia
 /// segredo nenhum (só grava o JSON do inventário), então esse lado da denylist não vale aqui, como
 /// no `undo`: o snapshot grava.
