@@ -285,7 +285,12 @@ impl Fixos {
 /// caminho negado): a mesma pasta por um caminho mais raso, ou pelo estado negado depois do não
 /// negado, volta a ser varrida. Pasta cujo destino resolvido é uma raiz fixa (ou está sob ela) é
 /// visitada pelo caminho lógico fixo, então um alias (`~/.cfg -> ~/.config`) coleta os
-/// descendentes como `~/.config/gh/...`.
+/// descendentes como `~/.config/gh/...`. Symlink sob caminho negado que resolve para dentro do
+/// HOME (ou para um ancestral dele) não é descido: o HOME já é varrido do nível 1 em estado
+/// normal e marcar seus symlinks legítimos como descendentes de segredo recusaria pasta-fonte
+/// válida (falso positivo de reentrada, P-29); o symlink em si continua em `descendentes`, e o
+/// lado "dentro" de `check_secret_dir` não o trata como destino de segredo quando ele aponta
+/// para o HOME/ancestral.
 fn denied_paths(home: &Path) -> Result<DeniedPaths> {
     let mut paths = DeniedPaths {
         variantes: Vec::new(),
@@ -294,8 +299,16 @@ fn denied_paths(home: &Path) -> Result<DeniedPaths> {
     let fixos = fixos_de(home);
     let home_real = std::fs::canonicalize(home).unwrap_or_else(|_| home.to_path_buf());
     let mut visitados = HashMap::new();
-    visitados.insert((home_real, false), 1usize);
-    collect_denied(home, 1, false, &fixos, &mut visitados, &mut paths)?;
+    visitados.insert((home_real.clone(), false), 1usize);
+    collect_denied(
+        home,
+        1,
+        false,
+        &fixos,
+        &home_real,
+        &mut visitados,
+        &mut paths,
+    )?;
     paths.variantes.sort();
     paths.variantes.dedup();
     paths.descendentes.sort();
@@ -308,6 +321,7 @@ fn collect_denied(
     depth: usize,
     sob_denegado: bool,
     fixos: &Fixos,
+    home_real: &Path,
     visitados: &mut HashMap<(PathBuf, bool), usize>,
     paths: &mut DeniedPaths,
 ) -> Result<()> {
@@ -377,6 +391,15 @@ fn collect_denied(
         if !real.is_dir() {
             continue;
         }
+        if sob_denegado
+            && tipo.is_symlink()
+            && (real.starts_with(home_real) || home_real.starts_with(&real))
+        {
+            // Reentrância no HOME (ou num ancestral): a árvore do HOME já é varrida do nível 1
+            // em estado normal; descer aqui marcaria symlinks legítimos do HOME como
+            // descendentes de segredo (falso positivo, P-29).
+            continue;
+        }
         let proximo = depth + 1;
         let logico_mapeado = fixos.logico_de_real(&real);
         let tele_negado = logico_mapeado.is_some();
@@ -390,7 +413,15 @@ fn collect_denied(
         }
         visitados.insert(chave, proximo);
         let proximo_dir = logico_mapeado.unwrap_or(caminho);
-        collect_denied(&proximo_dir, proximo, denegado, fixos, visitados, paths)?;
+        collect_denied(
+            &proximo_dir,
+            proximo,
+            denegado,
+            fixos,
+            home_real,
+            visitados,
+            paths,
+        )?;
     }
     Ok(())
 }
@@ -448,7 +479,10 @@ pub(crate) fn erro_validate_dir(
 /// raízes (fixas e variantes), cujo "contém" léxico também importa; para symlinks descendentes
 /// (`false`), só o destino resolvido importa — a árvore lógica já está coberta pela raiz negada.
 /// Descendente cujo caminho lógico está dentro de `dir` (inclusive `dir == raiz negada`, que
-/// `link --all` trata como "pulado") não é checado. Retorna cedo no skip da raiz comum
+/// `link --all` trata como "pulado") não é checado. Descendente que resolve para o HOME (ou um
+/// ancestral dele) não aplica o lado "dentro": senão toda pasta-fonte no HOME seria recusada por
+/// causa de um symlink sob segredo que volta para o HOME (falso positivo de reentrada, P-29); o
+/// lado "contém" continua valendo. Retorna cedo no skip da raiz comum
 /// (`real == denied && dir == denied`), como antes.
 fn check_secret_dir(
     home: &Path,
@@ -483,12 +517,14 @@ fn check_secret_dir(
     if real == *denied && dir == denied.as_path() {
         return Ok(());
     }
-    check_dir_resolved(dir, std::slice::from_ref(&real)).map_err(|_| {
-        anyhow::Error::msg(frase_dentro_do_destino(
-            dir,
-            &nome_do_segredo(home, denied, Some(&real)),
-        ))
-    })?;
+    if lexical_contains || !home.starts_with(&real) {
+        check_dir_resolved(dir, std::slice::from_ref(&real)).map_err(|_| {
+            anyhow::Error::msg(frase_dentro_do_destino(
+                dir,
+                &nome_do_segredo(home, denied, Some(&real)),
+            ))
+        })?;
+    }
     if also_contains {
         // Sem `{e}`: o texto de `Denied` diz "está dentro de", falso para "contém".
         check_dir_contains(dir, std::slice::from_ref(&real)).map_err(|_| {
@@ -928,13 +964,22 @@ mod tests {
         let destino_real = std::fs::canonicalize(fonte.join("config")).unwrap();
         let fixos = fixos_de(&home);
         let mut visitados = HashMap::new();
-        visitados.insert((home_real, false), 1);
+        visitados.insert((home_real.clone(), false), 1);
         visitados.insert((destino_real, false), 6);
         let mut paths = DeniedPaths {
             variantes: Vec::new(),
             descendentes: Vec::new(),
         };
-        collect_denied(&home, 1, false, &fixos, &mut visitados, &mut paths).unwrap();
+        collect_denied(
+            &home,
+            1,
+            false,
+            &fixos,
+            &home_real,
+            &mut visitados,
+            &mut paths,
+        )
+        .unwrap();
         assert_eq!(paths.variantes, vec![home.join(".config/x_history")]);
         assert!(paths.descendentes.is_empty());
     }
@@ -954,7 +999,7 @@ mod tests {
         let home_real = std::fs::canonicalize(&home).unwrap();
         let fixos = fixos_de(&home);
         let mut visitados = HashMap::new();
-        visitados.insert((home_real, false), 1);
+        visitados.insert((home_real.clone(), false), 1);
         let mut paths = DeniedPaths {
             variantes: Vec::new(),
             descendentes: Vec::new(),
@@ -964,6 +1009,7 @@ mod tests {
             1,
             false,
             &fixos,
+            &home_real,
             &mut visitados,
             &mut paths,
         )
@@ -989,14 +1035,23 @@ mod tests {
         let extra_real = std::fs::canonicalize(&extra).unwrap();
         let fixos = fixos_de(&home);
         let mut visitados = HashMap::new();
-        visitados.insert((home_real, false), 1);
+        visitados.insert((home_real.clone(), false), 1);
         // Simula a visita não-negada anterior de `~/.cfg`, no nível 2.
         visitados.insert((extra_real, false), 2);
         let mut paths = DeniedPaths {
             variantes: Vec::new(),
             descendentes: Vec::new(),
         };
-        collect_denied(&home, 1, false, &fixos, &mut visitados, &mut paths).unwrap();
+        collect_denied(
+            &home,
+            1,
+            false,
+            &fixos,
+            &home_real,
+            &mut visitados,
+            &mut paths,
+        )
+        .unwrap();
         assert_eq!(paths.variantes, vec![home.join(".claude-extra")]);
         assert_eq!(paths.descendentes, vec![home.join(".claude-extra/key")]);
     }
