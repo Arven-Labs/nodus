@@ -391,9 +391,7 @@ fn collect_denied(
         // pasta-fonte para coletar os descendentes; symlink comum continua só seguindo para dentro
         // das duas raízes.
         let dentro_das_raizes = raizes.iter().any(|raiz| real.starts_with(raiz));
-        if tipo.is_symlink()
-            && !(raiz_denegada || ancestral_fixo || sob_denegado || dentro_das_raizes)
-        {
+        if tipo.is_symlink() && !(ancestral_fixo || sob_denegado || dentro_das_raizes) {
             continue;
         }
         let denegado = raiz_denegada || sob_denegado;
