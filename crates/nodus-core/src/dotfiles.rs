@@ -211,7 +211,7 @@ pub enum DirError {
     /// `dir` é a pasta recusada; `segredo` é relativo ao HOME (`.ssh`, `.config/gh`), não absoluto
     /// nem resolvido; o CLI resolve symlink só para exibir o destino.
     #[error(
-        "a pasta-fonte {} está dentro do destino de ~/{}, um caminho de segredo ou credencial",
+        "a pasta-fonte {} está dentro do destino de ~/{}, um caminho de segredo",
         .dir.display(),
         .segredo.display()
     )]
