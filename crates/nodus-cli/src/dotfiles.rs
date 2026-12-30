@@ -404,7 +404,7 @@ impl Ord for Pendente {
         other
             .profundidade
             .cmp(&self.profundidade)
-            .then_with(|| other.logico.cmp(&self.logico))
+            .then_with(|| self.logico.cmp(&other.logico))
             .then_with(|| other.denegado.cmp(&self.denegado))
             .then_with(|| other.real.cmp(&self.real))
     }
