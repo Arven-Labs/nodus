@@ -90,7 +90,7 @@ fn denied_relative(parts: &[&str]) -> Option<PathBuf> {
     if first == ".config" && parts.get(1) == Some(&"gh") {
         return Some(PathBuf::from(".config").join("gh"));
     }
-    if is_history_file(last) {
+    if is_history_file(first) {
         let mut rel = PathBuf::new();
         for part in parts {
             rel.push(part);
