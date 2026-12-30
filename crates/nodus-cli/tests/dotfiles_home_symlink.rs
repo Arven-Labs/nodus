@@ -2881,6 +2881,34 @@ fn dir_set_recusa_pasta_que_contem_destino_de_symlink_descendente_por_alias_da_p
     assert!(errados.is_empty(), "{errados:#?}");
 }
 
+/// P-29 (empate de aliases). Duas raízes fixas do mesmo nível (`~/.aws` e `~/.claude`) apontam
+/// para o mesmo destino com o descendente que vaza para a pasta-fonte: a cascata de descendentes
+/// é nomeada pelo menor caminho lógico (`~/.aws/chave`), independente da ordem de `denied_dirs`.
+#[test]
+fn dir_set_recusa_pasta_que_contem_destino_de_descendente_com_empate_de_raizes_fixas() {
+    let c = cenario("p29-empate-raizes-fixas");
+    let fonte = c.raiz.join("dotfiles");
+    let segredo = fonte.join("segredo-versionado");
+    std::fs::create_dir_all(&fonte).unwrap();
+    std::fs::write(&segredo, "token\n").unwrap();
+    let cofre = c.raiz.join("cofre");
+    std::fs::create_dir_all(&cofre).unwrap();
+    symlink(&segredo, cofre.join("chave")).unwrap();
+    symlink(&cofre, c.real.join(".aws")).unwrap();
+    symlink(&cofre, c.real.join(".claude")).unwrap();
+    let r = rodar(
+        &c,
+        &c.home,
+        &["dotfiles", "dir", "set", fonte.to_str().unwrap()],
+    );
+    assert!(
+        recusou_por_conter(&r, &c, ".aws/chave") && !r.stderr.contains("~/.claude/chave"),
+        "sucesso={} stderr={}",
+        r.sucesso,
+        r.stderr
+    );
+}
+
 /// P-29 (descendentes). Um symlink descendente em loop falha fechado na resolução, como os
 /// segredos em loop.
 #[test]

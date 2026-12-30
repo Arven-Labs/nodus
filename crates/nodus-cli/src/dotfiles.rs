@@ -1118,6 +1118,22 @@ mod tests {
     }
 
     #[test]
+    fn collect_denied_escolhe_o_alias_de_nome_menor_no_mesmo_nivel() {
+        // Dois aliases para o mesmo destino real no mesmo nível: a varredura escolhe o menor
+        // caminho lógico (`.a`), independente da ordem em que o `read_dir` devolve as entradas.
+        let tmp = TmpDir::novo();
+        let home = tmp.path().join("home");
+        let segredo = tmp.path().join("segredo");
+        fs::create_dir_all(&home).unwrap();
+        fs::create_dir_all(&segredo).unwrap();
+        fs::write(segredo.join("x_history"), "x").unwrap();
+        symlink(&segredo, home.join(".z")).unwrap();
+        symlink(&segredo, home.join(".a")).unwrap();
+        let paths = denied_paths(&home, &home).unwrap();
+        assert_eq!(paths.variantes, vec![home.join(".a/x_history")]);
+    }
+
+    #[test]
     fn denied_paths_segue_pasta_symlinkada_para_dentro_da_fonte() {
         let tmp = TmpDir::novo();
         let home = tmp.path().join("home");
@@ -1519,6 +1535,34 @@ mod tests {
             symlink(filho, dir.join(filho)).unwrap();
             assert!(check_source_dir(&home, &home, &dir).is_ok(), "{raiz}");
         }
+    }
+
+    #[test]
+    fn logico_de_real_desempata_por_menor_caminho_na_mesma_profundidade() {
+        // Duas raízes fixas do mesmo nível apontando para o mesmo destino real: vence o menor
+        // caminho lógico, tanto quando ele vem antes de `denied_dirs` (`.aws` antes de `.claude`)
+        // quanto quando vem depois (`.claude` depois de `.ssh`).
+        let tmp = TmpDir::novo();
+        let base = std::fs::canonicalize(tmp.path()).unwrap();
+        let casos = [(".aws", ".claude", ".aws"), (".ssh", ".claude", ".claude")];
+        let mut errados = Vec::new();
+        for (i, (primeiro, segundo, esperado)) in casos.into_iter().enumerate() {
+            let home = base.join(format!("home-{i}"));
+            let cofre = base.join(format!("cofre-{i}"));
+            fs::create_dir_all(&home).unwrap();
+            fs::create_dir_all(&cofre).unwrap();
+            symlink(&cofre, home.join(primeiro)).unwrap();
+            symlink(&cofre, home.join(segundo)).unwrap();
+            let fixos = fixos_de(&home);
+            let obtido = fixos.logico_de_real(&cofre.join("hosts.yml"));
+            let esperado = Some(home.join(esperado).join("hosts.yml"));
+            if obtido != esperado {
+                errados.push(format!(
+                    "{primeiro}/{segundo}: {obtido:?}, esperado {esperado:?}"
+                ));
+            }
+        }
+        assert!(errados.is_empty(), "{errados:#?}");
     }
 
     #[test]
