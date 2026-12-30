@@ -170,7 +170,7 @@ pub fn parse_branches(output: &str) -> Result<Vec<BranchLine>, ParseError> {
         let [head, name, commit, upstream, track] = fields[..] else {
             return Err(invalid());
         };
-        if !matches!(head, "*" | " ") || name.is_empty() || !is_valid_commit(commit) {
+        if !matches!(head, "*" | " ") || name.is_empty() || commit.is_empty() {
             return Err(invalid());
         }
         let (ahead, behind, gone) =
