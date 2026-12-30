@@ -1040,6 +1040,143 @@ fn variantes_comuns_no_home_nao_recusam_pasta_fonte_dentro_do_home() {
     assert!(config_foi_escrito(&c));
 }
 
+/// P-29 (history aninhada). `*_history` em subpasta do HOME (`.config/fish/fish_history` etc.)
+/// também resolve o symlink: `dir set` recusa a pasta-fonte que contém o destino e não grava o
+/// config.
+#[test]
+fn dir_set_recusa_pasta_que_contem_o_destino_de_history_aninhada() {
+    let errados: Vec<String> = [".config/fish/fish_history", ".local/share/app/app_history"]
+        .iter()
+        .filter_map(|variante| {
+            let nome = format!(
+                "a4-aninhada-dir-set-{}",
+                variante.rsplit('/').next().unwrap()
+            );
+            let (c, fonte) = cenario_com_variante_na_fonte(&nome, variante);
+            let r = rodar(
+                &c,
+                &c.home,
+                &["dotfiles", "dir", "set", fonte.to_str().unwrap()],
+            );
+            (!recusou_por_conter(&r, &c, variante) || config_foi_escrito(&c))
+                .then(|| format!("{variante}: sucesso={} stderr={}", r.sucesso, r.stderr))
+        })
+        .collect();
+    assert!(errados.is_empty(), "{errados:#?}");
+}
+
+/// P-29 (history aninhada). `adopt`, `link` e `link --all` com o `dotfiles_dir` do config
+/// contendo o destino de um `*_history` aninhado também recusam.
+#[test]
+fn adopt_link_e_link_all_recusam_pasta_fonte_com_history_aninhada() {
+    let variante = ".config/fish/fish_history";
+    let errados: Vec<String> = [
+        ("adopt", vec![".bashrc"]),
+        ("link", vec![".bashrc"]),
+        ("link", vec!["--all"]),
+    ]
+    .iter()
+    .filter_map(|(comando, resto)| {
+        let nome = format!("a4-aninhada-{comando}-{}", resto.join("-"));
+        let (c, fonte) = cenario_com_variante_na_fonte(&nome, variante);
+        if *comando == "adopt" {
+            std::fs::write(c.real.join(".bashrc"), "# no HOME\n").unwrap();
+        }
+        config_com_dir(&c, &fonte);
+        let mut args = vec!["dotfiles", comando];
+        args.extend(resto.iter().copied());
+        let r = rodar(&c, &c.home, &args);
+        (!recusou_por_conter(&r, &c, variante)).then(|| {
+            format!(
+                "{comando} {resto:?}: sucesso={} stderr={}",
+                r.sucesso, r.stderr
+            )
+        })
+    })
+    .collect();
+    assert!(errados.is_empty(), "{errados:#?}");
+}
+
+/// P-29 (history aninhada). O `history undo` recusa um `dir` dentro do destino de um `*_history`
+/// aninhado que é symlink (lado "dentro", `check_source_dir_inside`).
+#[test]
+fn undo_recusa_dir_dentro_do_destino_de_history_aninhada() {
+    let c = cenario("a4-aninhada-undo");
+    let destino = c.raiz.join("cofre/hist");
+    let dentro = destino.join("dot");
+    std::fs::create_dir_all(&dentro).unwrap();
+    std::fs::create_dir_all(c.real.join(".config/fish")).unwrap();
+    symlink(&destino, c.real.join(".config/fish/fish_history")).unwrap();
+    let r = desfazer_com_historico_de(&c, "link", &dentro);
+    assert!(
+        !r.sucesso
+            && r.stderr.contains("segredo ou credencial")
+            && r.stderr.contains("pasta-fonte inválida"),
+        "sucesso={} stderr={}",
+        r.sucesso,
+        r.stderr
+    );
+}
+
+/// P-29 (history aninhada). Um `*_history` aninhado regular (sem symlink) dentro da pasta-fonte
+/// também é recusado pelo caminho léxico: a pasta-fonte o contém.
+#[test]
+fn dir_set_recusa_pasta_que_contem_history_aninhada_regular() {
+    let c = cenario("a4-aninhada-regular");
+    let fonte = c.real.join(".config/fish");
+    std::fs::create_dir_all(&fonte).unwrap();
+    std::fs::write(fonte.join("fish_history"), "ls\n").unwrap();
+    let r = rodar(
+        &c,
+        &c.home,
+        &["dotfiles", "dir", "set", fonte.to_str().unwrap()],
+    );
+    assert!(
+        !r.sucesso
+            && r.stderr.contains(
+                "contém ~/.config/fish/fish_history, um caminho de segredo ou credencial"
+            )
+            && r.stderr.contains("Aponte `dotfiles_dir`")
+            && !r.stderr.contains("está dentro de")
+            && !config_foi_escrito(&c),
+        "sucesso={} stderr={}",
+        r.sucesso,
+        r.stderr
+    );
+}
+
+/// P-29 (history aninhada). Pasta aninhada ilegível falha fechado, dizendo qual pasta, em vez de
+/// ignorar a varredura.
+#[test]
+fn dir_set_falha_fechado_se_nao_consegue_listar_pasta_aninhada() {
+    let c = cenario("a4-aninhada-sem-leitura");
+    let fonte = c.raiz.join("dotfiles");
+    std::fs::create_dir_all(&fonte).unwrap();
+    std::fs::create_dir_all(c.real.join(".local")).unwrap();
+    std::fs::set_permissions(
+        c.real.join(".local"),
+        std::fs::Permissions::from_mode(0o100),
+    )
+    .unwrap();
+    let r = rodar(
+        &c,
+        &c.home,
+        &["dotfiles", "dir", "set", fonte.to_str().unwrap()],
+    );
+    std::fs::set_permissions(
+        c.real.join(".local"),
+        std::fs::Permissions::from_mode(0o755),
+    )
+    .unwrap();
+    let frase = format!("listando {}", c.real.join(".local").display());
+    assert!(
+        !r.sucesso && r.stderr.contains(&frase) && !config_foi_escrito(&c),
+        "sucesso={} stderr={:?}",
+        r.sucesso,
+        r.stderr
+    );
+}
+
 /// A recusa léxica (a pasta de segredo é comum, sem symlink): só o nome lógico, sem repetir o
 /// destino quando ele coincide com o lógico.
 fn recusou_por_conter_a_pasta(r: &Saida, c: &Cenario, segredo: &str) -> bool {

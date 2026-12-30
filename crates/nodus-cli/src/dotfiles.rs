@@ -585,6 +585,43 @@ mod tests {
     }
 
     #[test]
+    fn denied_variants_encontra_history_aninhada_ate_o_teto_exato() {
+        let tmp = TmpDir::novo();
+        let home = tmp.path().join("home");
+        fs::create_dir_all(&home).unwrap();
+        let mut no_teto = home.clone();
+        for _ in 0..5 {
+            no_teto.push("d");
+        }
+        fs::create_dir_all(&no_teto).unwrap();
+        fs::write(no_teto.join("no_teto_history"), "x").unwrap();
+        let mut alem_do_teto = home.join("alem");
+        for _ in 0..5 {
+            alem_do_teto.push("d");
+        }
+        fs::create_dir_all(&alem_do_teto).unwrap();
+        fs::write(alem_do_teto.join("alem_history"), "x").unwrap();
+        let aninhado_claude = home.join(".config/fish/.claude.json");
+        fs::create_dir_all(aninhado_claude.parent().unwrap()).unwrap();
+        fs::write(&aninhado_claude, "{}").unwrap();
+        let variantes = denied_variants(&home).unwrap();
+        assert_eq!(variantes, vec![home.join("d/d/d/d/d/no_teto_history")]);
+    }
+
+    #[test]
+    fn denied_variants_nao_segue_pasta_que_e_symlink() {
+        let tmp = TmpDir::novo();
+        let home = tmp.path().join("home");
+        let fora = tmp.path().join("fora");
+        fs::create_dir_all(&home).unwrap();
+        fs::create_dir_all(&fora).unwrap();
+        fs::write(fora.join("fora_history"), "x").unwrap();
+        symlink(&fora, home.join(".atalho")).unwrap();
+        symlink(&home, home.join(".loop")).unwrap();
+        assert!(denied_variants(&home).unwrap().is_empty());
+    }
+
+    #[test]
     fn nome_do_segredo_mostra_logico_e_destino_so_quando_diferem() {
         let home = Path::new("/data/u");
         assert_eq!(
