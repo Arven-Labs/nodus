@@ -465,7 +465,7 @@ fn check_secret_dir(
     also_contains: bool,
     lexical_contains: bool,
 ) -> Result<()> {
-    if !lexical_contains && denied.as_path().starts_with(dir) {
+    if !lexical_contains && denied.as_path() == dir {
         return Ok(());
     }
     let resolvido = resolve_secret_dir(denied);
