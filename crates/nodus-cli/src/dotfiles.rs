@@ -402,9 +402,9 @@ struct Pendente {
 impl Ord for Pendente {
     fn cmp(&self, other: &Self) -> std::cmp::Ordering {
         other
-            .profundidade
-            .cmp(&self.profundidade)
-            .then_with(|| other.logico.cmp(&self.logico))
+            .logico
+            .cmp(&self.logico)
+            .then_with(|| other.profundidade.cmp(&self.profundidade))
             .then_with(|| other.denegado.cmp(&self.denegado))
             .then_with(|| other.real.cmp(&self.real))
     }
