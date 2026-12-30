@@ -253,11 +253,7 @@ fn collect_variants(
         // Os padrões são ASCII: `to_string_lossy` casa nomes fora de UTF-8 e `entry.path()`
         // preserva o caminho original.
         let nome = name.to_string_lossy();
-        let variante = if depth == 1 {
-            is_denied_home_variant(&nome)
-        } else {
-            is_history_file(&nome)
-        };
+        let variante = is_denied_home_variant(&nome) || (depth > 1 && is_history_file(&nome));
         if variante {
             paths.push(entry.path());
         }
