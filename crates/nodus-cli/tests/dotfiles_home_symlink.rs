@@ -1202,7 +1202,13 @@ fn dir_set_recusa_history_aninhada_atras_de_pasta_symlinkada() {
             let ponto = c.real.join(pasta_no_home);
             std::fs::create_dir_all(ponto.parent().unwrap()).unwrap();
             symlink(&alvo_dir, &ponto).unwrap();
-            std::fs::write(alvo_dir.join("fish_history"), "ls\n").unwrap();
+            let alvo = if *pasta_no_home == ".config" {
+                alvo_dir.join("fish")
+            } else {
+                alvo_dir
+            };
+            std::fs::create_dir_all(&alvo).unwrap();
+            std::fs::write(alvo.join("fish_history"), "ls\n").unwrap();
             let r = rodar(
                 &c,
                 &c.home,
