@@ -215,7 +215,7 @@ fn denied_variants(home: &Path, source_dir: &Path) -> Result<Vec<PathBuf>> {
         std::fs::canonicalize(source_dir).unwrap_or_else(|_| source_dir.to_path_buf());
     let raizes = [home_real.as_path(), source_real.as_path()];
     let mut visitados = HashMap::new();
-    visitados.insert(home_real, 1usize);
+    visitados.insert(home_real.clone(), 1usize);
     collect_variants(home, 1, &raizes, &mut visitados, &mut paths)?;
     paths.sort();
     Ok(paths)
@@ -707,6 +707,22 @@ mod tests {
         symlink(&fora, home.join(".atalho")).unwrap();
         symlink(&home, home.join(".loop")).unwrap();
         assert!(denied_variants(&home, &home).unwrap().is_empty());
+    }
+
+    #[test]
+    fn denied_variants_segue_pasta_symlinkada_para_dentro_do_home() {
+        let tmp = TmpDir::novo();
+        let home = tmp.path().join("home");
+        let fonte = tmp.path().join("dotfiles");
+        let alvo = home.join("a/b/c/d/e/f/real");
+        fs::create_dir_all(&alvo).unwrap();
+        fs::create_dir_all(&fonte).unwrap();
+        fs::write(alvo.join("x_history"), "x").unwrap();
+        symlink(&alvo, home.join(".config")).unwrap();
+        assert_eq!(
+            denied_variants(&home, &fonte).unwrap(),
+            vec![home.join(".config/x_history")]
+        );
     }
 
     #[test]
