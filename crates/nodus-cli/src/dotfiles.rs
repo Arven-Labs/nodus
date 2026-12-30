@@ -389,7 +389,7 @@ fn collect_denied(
             continue;
         }
         visitados.insert(chave, proximo);
-        let proximo_dir = logico_mapeado.unwrap_or(caminho);
+        let proximo_dir = caminho;
         collect_denied(
             &proximo_dir,
             proximo,
