@@ -710,6 +710,21 @@ mod tests {
     }
 
     #[test]
+    fn denied_variants_pula_symlink_em_loop_e_quebrado_com_nome_comum() {
+        let tmp = TmpDir::novo();
+        let home = tmp.path().join("home");
+        fs::create_dir_all(&home).unwrap();
+        symlink("b", home.join("a")).unwrap();
+        symlink("a", home.join("b")).unwrap();
+        symlink("nao-existe", home.join("quebrado")).unwrap();
+        symlink("a", home.join("normal_history")).unwrap();
+        assert_eq!(
+            denied_variants(&home, &home).unwrap(),
+            vec![home.join("normal_history")]
+        );
+    }
+
+    #[test]
     fn denied_variants_segue_pasta_symlinkada_para_dentro_do_home() {
         let tmp = TmpDir::novo();
         let home = tmp.path().join("home");
