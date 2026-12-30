@@ -68,7 +68,8 @@ pub fn canonical_home(home: Option<&str>) -> Result<PathBuf> {
 /// nomes fixos de `denied_dirs`, resolve as variantes encontradas no HOME por `denied_paths`:
 /// `.claude*` e `*_history` no primeiro nível e `*_history` até `MAX_VARIANT_DEPTH` níveis
 /// (`.config/fish/fish_history`), seguindo pasta que é symlink quando o destino resolvido está
-/// dentro do HOME ou da pasta-fonte; e os symlinks descendentes de qualquer caminho negado (ex.:
+/// dentro do HOME ou da pasta-fonte (ou quando a pasta é ela própria uma raiz negada, como
+/// `~/.ssh -> /mnt/cofre/ssh`); e os symlinks descendentes de qualquer caminho negado (ex.:
 /// `~/.ssh/id_rsa -> <pasta-fonte>/chave`), que ficam no mesmo teto de níveis.
 pub fn check_source_dir(home: &Path, dir: &Path) -> Result<()> {
     check_secret_dirs(home, dir, true)
@@ -269,16 +270,19 @@ impl Fixos {
 /// descendentes de `.config/gh` param antes dos de `.ssh`; mais fundo fica de fora). HOME ausente
 /// ou que não é pasta (o `snapshot` com HOME inexistente) não tem caminhos extras; outro erro ao
 /// listar ou resolver qualquer nível falha fechado. Pasta que é symlink é seguida com o caminho
-/// lógico quando o destino resolvido está dentro do HOME ou da pasta-fonte (`source_dir`); um
-/// symlink quebrado ou em loop é pulado na descida, mas se está sob caminho negado entra em
-/// `descendentes` e a resolução em `check_secret_dirs` pode falhar fechado (loop) ou recusar
-/// "contém" (quebrado com cauda na pasta-fonte). Symlink para destino fora dos dois não é
-/// seguido, inclusive quando é a própria pasta negada (`~/.ssh -> /mnt/cofre/ssh`): os
-/// descendentes dela não são varridos. `visitados` guarda a menor profundidade em que cada pasta
-/// real já foi varrida em cada estado (fora ou sob caminho negado): a mesma pasta por um caminho
-/// mais raso, ou pelo estado negado depois do não negado, volta a ser varrida. Pasta cujo destino
-/// resolvido é uma raiz fixa (ou está sob ela) é visitada pelo caminho lógico fixo, então um alias
-/// (`~/.cfg -> ~/.config`) coleta os descendentes como `~/.config/gh/...`.
+/// lógico quando o destino resolvido está dentro do HOME ou da pasta-fonte (`source_dir`) ou
+/// quando a pasta é ela própria uma raiz negada (`~/.ssh -> /mnt/cofre/ssh`, variante
+/// `.claude-extra -> ...`): os descendentes dentro desse destino fora do HOME são varridos como
+/// sob caminho negado, no mesmo teto. Um symlink quebrado ou em loop é pulado na descida, mas se
+/// está sob caminho negado entra em `descendentes` e a resolução em `check_secret_dirs` pode
+/// falhar fechado (loop) ou recusar "contém" (quebrado com cauda na pasta-fonte). Symlink comum
+/// para destino fora dos dois não é seguido, nem um symlink de pasta dentro de caminho negado que
+/// aponte para fora dos dois (só o próprio link entra em `descendentes`). `visitados` guarda a
+/// menor profundidade em que cada pasta real já foi varrida em cada estado (fora ou sob caminho
+/// negado): a mesma pasta por um caminho mais raso, ou pelo estado negado depois do não negado,
+/// volta a ser varrida. Pasta cujo destino resolvido é uma raiz fixa (ou está sob ela) é visitada
+/// pelo caminho lógico fixo, então um alias (`~/.cfg -> ~/.config`) coleta os descendentes como
+/// `~/.config/gh/...`.
 fn denied_paths(home: &Path, source_dir: &Path) -> Result<DeniedPaths> {
     let mut paths = DeniedPaths {
         variantes: Vec::new(),
@@ -374,13 +378,18 @@ fn collect_denied(
         if !real.is_dir() {
             continue;
         }
-        if tipo.is_symlink() && !raizes.iter().any(|raiz| real.starts_with(raiz)) {
-            continue;
-        }
         let proximo = depth + 1;
         let logico_mapeado = fixos.logico_de_real(&real);
         let tele_negado = logico_mapeado.is_some();
-        let denegado = fixo || sob_denegado || variante_raiz || tele_negado;
+        let raiz_denegada = fixo || variante_raiz || tele_negado;
+        // Uma raiz negada que é symlink (`~/.ssh -> /mnt/cofre/ssh`) é seguida mesmo para fora do
+        // HOME e da pasta-fonte para coletar os descendentes dela; symlink comum continua só
+        // seguindo para dentro das duas raízes.
+        if tipo.is_symlink() && !raiz_denegada && !raizes.iter().any(|raiz| real.starts_with(raiz))
+        {
+            continue;
+        }
+        let denegado = raiz_denegada || sob_denegado;
         let chave = (real, denegado);
         if visitados
             .get(&chave)
