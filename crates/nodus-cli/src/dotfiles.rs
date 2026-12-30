@@ -396,10 +396,7 @@ fn collect_denied(
         if !real.is_dir() {
             continue;
         }
-        if sob_denegado
-            && tipo.is_symlink()
-            && (real.starts_with(home_real) || home_real.starts_with(&real))
-        {
+        if sob_denegado && tipo.is_symlink() && real.starts_with(home_real) {
             // Reentrância no HOME (ou num ancestral): a árvore do HOME já é varrida do nível 1
             // em estado normal; descer aqui marcaria symlinks legítimos do HOME como
             // descendentes de segredo (falso positivo, P-29).
