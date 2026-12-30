@@ -107,8 +107,9 @@ pub(crate) fn longest_result() -> ExecResult {
 }
 
 /// Confere, antes de um comando que mexe no sistema ou no HOME, que o histórico pode receber
-/// `expected`: as entradas que o comando pode gravar, cada uma no seu maior tamanho. `command` é o
-/// subcomando do `nodusctl` e `outcome` diz à pessoa o que não aconteceu.
+/// `expected`: as entradas que o comando pode gravar passam por `parse_line` (a leitura estrita) e
+/// são medidas, cada uma no seu maior tamanho. `command` é o subcomando do `nodusctl` e `outcome`
+/// diz à pessoa o que não aconteceu.
 ///
 /// Não é trava nem transação: disco cheio, o arquivo trocado durante o comando e outro processo
 /// acrescentando no meio continuam falhando só no `append`.
@@ -139,6 +140,13 @@ fn check(
     by_hand: Option<&str>,
     outcome: &str,
 ) -> Result<()> {
+    for entry in expected {
+        if let Err(erro) = parse_line(&to_line(entry)) {
+            bail!(
+                "`{command}` registra o que faz no histórico e ele não pode ser gravado: {erro}. {outcome}"
+            );
+        }
+    }
     let bytes = expected
         .iter()
         .map(|entry| to_line(entry).len() as u64 + 1)
@@ -179,9 +187,10 @@ fn erro_de_limite(path: &Path) -> anyhow::Error {
     HistoryFull(path.to_path_buf()).into()
 }
 
-/// Acrescenta uma entrada (uma linha inteira). Recusa sem tocar no arquivo quando a linha passaria
-/// de 8 MiB (`MAX_HISTORY_BYTES`). Se a gravação falha no meio, `write_line` devolve o arquivo ao
-/// tamanho de antes quando consegue.
+/// Acrescenta uma entrada (uma linha inteira). A entrada é conferida por `parse_line` antes de abrir
+/// ou criar o arquivo/pasta: uma linha que a leitura estrita recusaria tornaria o histórico inteiro
+/// ilegível. Recusa sem tocar no arquivo quando a linha passaria de 8 MiB (`MAX_HISTORY_BYTES`). Se a
+/// gravação falha no meio, `write_line` devolve o arquivo ao tamanho de antes quando consegue.
 ///
 /// Limite: não há trava entre processos; dois `append` simultâneos perto do teto podem ambos ver
 /// espaço e estourá-lo (a conferência e a escrita não são atômicas, como no desfazer parcial de
@@ -340,33 +349,59 @@ mod tests {
 
     // --- gravação ---
 
-    #[test]
-    fn append_recusa_entrada_com_commit_fora_do_hexadecimal_sem_criar_arquivo() {
-        let tmp = TmpDir::novo();
-        let path = tmp.path().join("nodus/history.jsonl");
-        let mut command = vec![
-            "git".to_string(),
-            "-C".to_string(),
-            "/home/u/ws/repo".to_string(),
-        ];
+    fn entrada_sync(dir: &str, before: &str, after: &str) -> HistoryEntry {
+        let mut command = vec!["git".to_string(), "-C".to_string(), dir.to_string()];
         command.extend(
             nodus_core::sync::MERGE_ARGS
                 .iter()
                 .map(|arg| arg.to_string()),
         );
-        let entrada = nodus_core::history::entry_from_sync(
-            "/home/u/ws/repo",
-            "zzzzzzz",
-            "def5678",
-            &command,
-            1_700_000_000,
-        );
+        nodus_core::history::entry_from_sync(dir, before, after, &command, 1_700_000_000)
+    }
+
+    #[test]
+    fn append_recusa_entrada_com_commit_fora_do_hexadecimal_sem_criar_arquivo() {
+        let tmp = TmpDir::novo();
+        let path = tmp.path().join("nodus/history.jsonl");
+        let entrada = entrada_sync("/home/u/ws/repo", "zzzzzzz", "def5678");
         let erro = format!("{:#}", append(&path, &entrada).unwrap_err());
         assert!(erro.contains("nome de pacote inválido"), "{erro}");
         assert!(
             !path.exists(),
             "a entrada inválida não pode criar o arquivo"
         );
+        assert!(
+            !path.parent().unwrap().exists(),
+            "a entrada inválida não pode criar a pasta"
+        );
+    }
+
+    #[test]
+    fn check_before_recusa_entrada_invalida_antes_de_criar_arquivo() {
+        let tmp = TmpDir::novo();
+        let path = tmp.path().join("nodus/history.jsonl");
+        let entrada = entrada_sync("/home/u/ws/repo\u{1b}[31m", "1a2b3c4", "def5678");
+        let erro = format!(
+            "{:#}",
+            check_before(
+                &path,
+                "repos sync",
+                std::slice::from_ref(&entrada),
+                "Nenhum repositório avançou.",
+            )
+            .unwrap_err()
+        );
+        assert!(
+            erro.contains("`repos sync` registra o que faz no histórico"),
+            "{erro}"
+        );
+        assert!(
+            erro.contains("`dir` precisa ser um caminho absoluto"),
+            "{erro}"
+        );
+        assert!(erro.ends_with("Nenhum repositório avançou."), "{erro}");
+        assert!(!path.exists());
+        assert!(!path.parent().unwrap().exists());
     }
 
     #[test]

@@ -257,10 +257,10 @@ pub fn inspect_repo(runner: &dyn CommandRunner, name: &str, path: &str, fetch: b
         None => match run_git(runner, path, &["rev-parse", "--short", "HEAD"]) {
             Ok(saida) => {
                 let commit = saida.trim();
-                if !commit.is_empty() && !is_valid_commit(commit) {
+                if !is_valid_commit(commit) {
                     return RepoStatus::com_erro(name, path, "commit inválido".to_string());
                 }
-                status.commit = (!commit.is_empty()).then(|| commit.to_string());
+                status.commit = Some(commit.to_string());
             }
             // Repositório sem commits: `rev-parse HEAD` falha, e isso não é erro.
             Err(RunnerError::Failed { .. }) => {}
@@ -525,7 +525,7 @@ mod tests {
 
     #[test]
     fn head_solto_com_rev_parse_fora_do_hexadecimal_e_erro() {
-        for saida in ["zzzzzzz\n", "abc\n", "--hard\n", "123456g\n"] {
+        for saida in ["zzzzzzz\n", "abc\n", "--hard\n", "123456g\n", "\n", ""] {
             let mut r = Falso::novo();
             r.for_each_ref = Ok(SO_DEV.into());
             r.rev_parse = Ok(saida.into());
