@@ -522,14 +522,12 @@ fn check_secret_dir(
     if real == *denied && dir == denied.as_path() {
         return Ok(());
     }
-    if lexical_contains || !home.starts_with(&real) {
-        check_dir_resolved(dir, std::slice::from_ref(&real)).map_err(|_| {
-            anyhow::Error::msg(frase_dentro_do_destino(
-                dir,
-                &nome_do_segredo(home, denied, Some(&real)),
-            ))
-        })?;
-    }
+    check_dir_resolved(dir, std::slice::from_ref(&real)).map_err(|_| {
+        anyhow::Error::msg(frase_dentro_do_destino(
+            dir,
+            &nome_do_segredo(home, denied, Some(&real)),
+        ))
+    })?;
     if also_contains {
         // Sem `{e}`: o texto de `Denied` diz "está dentro de", falso para "contém".
         check_dir_contains(dir, std::slice::from_ref(&real)).map_err(|_| {
