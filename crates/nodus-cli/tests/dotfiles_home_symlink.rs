@@ -1191,11 +1191,21 @@ fn dir_set_recusa_pasta_que_contem_history_aninhada_regular() {
 #[test]
 fn dir_set_recusa_history_aninhada_atras_de_pasta_symlinkada() {
     let errados: Vec<String> = [
-        (".config/fish", "config/fish", "config/fish"),
-        (".local/share", "data", "data/fish"),
+        (
+            ".config/fish",
+            "config/fish",
+            "config/fish",
+            ".config/fish/fish_history",
+        ),
+        (
+            ".local/share",
+            "data",
+            "data/fish",
+            ".local/share/fish/fish_history",
+        ),
     ]
     .iter()
-    .filter_map(|(pasta_no_home, pasta_na_fonte, pasta_do_alvo)| {
+    .filter_map(|(pasta_no_home, pasta_na_fonte, pasta_do_alvo, segredo)| {
         let c = cenario(&format!(
             "a4-aninhada-symlink-{}",
             pasta_no_home.replace('.', "").replace('/', "-")
@@ -1208,13 +1218,12 @@ fn dir_set_recusa_history_aninhada_atras_de_pasta_symlinkada() {
         std::fs::create_dir_all(ponto.parent().unwrap()).unwrap();
         symlink(&alvo_dir, &ponto).unwrap();
         std::fs::write(alvo.join("fish_history"), "ls\n").unwrap();
-        let segredo = format!("{pasta_no_home}/fish/fish_history");
         let r = rodar(
             &c,
             &c.home,
             &["dotfiles", "dir", "set", fonte.to_str().unwrap()],
         );
-        (!recusou_por_conter(&r, &c, &segredo) || config_foi_escrito(&c))
+        (!recusou_por_conter(&r, &c, segredo) || config_foi_escrito(&c))
             .then(|| format!("{pasta_no_home}: sucesso={} stderr={}", r.sucesso, r.stderr))
     })
     .collect();
