@@ -881,7 +881,7 @@ mod tests {
     }
 
     #[test]
-    fn denied_paths_nao_segue_pasta_symlinkada_para_fora_do_home_e_da_fonte() {
+    fn denied_paths_encontra_history_atras_de_symlink_para_fora_do_home_e_da_fonte() {
         let tmp = TmpDir::novo();
         let home = tmp.path().join("home");
         let fora = tmp.path().join("fora");
@@ -890,6 +890,20 @@ mod tests {
         fs::write(fora.join("fora_history"), "x").unwrap();
         symlink(&fora, home.join(".atalho")).unwrap();
         symlink(&home, home.join(".loop")).unwrap();
+        let paths = denied_paths(&home, &home).unwrap();
+        assert_eq!(paths.variantes, vec![home.join(".atalho/fora_history")]);
+        assert!(paths.descendentes.is_empty());
+    }
+
+    #[test]
+    fn denied_paths_sem_history_atras_de_symlink_para_fora_nao_coleta_nada() {
+        let tmp = TmpDir::novo();
+        let home = tmp.path().join("home");
+        let fora = tmp.path().join("fora");
+        fs::create_dir_all(&home).unwrap();
+        fs::create_dir_all(fora.join("sub")).unwrap();
+        fs::write(fora.join("sub/comum"), "x").unwrap();
+        symlink(&fora, home.join(".atalho")).unwrap();
         let paths = denied_paths(&home, &home).unwrap();
         assert!(paths.variantes.is_empty());
         assert!(paths.descendentes.is_empty());
@@ -1142,6 +1156,66 @@ mod tests {
         symlink(fonte.join("x"), config.join("gh/hosts.yml")).unwrap();
         let paths = denied_paths(&home, &fonte).unwrap();
         assert_eq!(paths.descendentes, vec![home.join(".config/gh/hosts.yml")]);
+    }
+
+    #[test]
+    fn denied_paths_segue_ancestral_symlinkado_de_variante_history_para_fora() {
+        let tmp = TmpDir::novo();
+        let home = tmp.path().join("home");
+        let fonte = tmp.path().join("dotfiles");
+        let cofre = tmp.path().join("cofre");
+        fs::create_dir_all(home.join(".local")).unwrap();
+        fs::create_dir_all(home.join(".config")).unwrap();
+        fs::create_dir_all(&fonte).unwrap();
+        // `~/.local/share -> /mnt/share` com `fish/fish_history/key -> <fonte>/x`.
+        let share = cofre.join("share");
+        let history = share.join("fish/fish_history");
+        fs::create_dir_all(&history).unwrap();
+        symlink(fonte.join("x"), history.join("key")).unwrap();
+        symlink(&share, home.join(".local/share")).unwrap();
+        // `~/.config/fish -> /mnt/fish` com `fish_history/key -> <fonte>/y`.
+        let fish = cofre.join("fish");
+        let history = fish.join("fish_history");
+        fs::create_dir_all(&history).unwrap();
+        symlink(fonte.join("y"), history.join("key")).unwrap();
+        symlink(&fish, home.join(".config/fish")).unwrap();
+        let paths = denied_paths(&home, &fonte).unwrap();
+        assert_eq!(
+            paths.variantes,
+            vec![
+                home.join(".config/fish/fish_history"),
+                home.join(".local/share/fish/fish_history"),
+            ]
+        );
+        assert_eq!(
+            paths.descendentes,
+            vec![
+                home.join(".config/fish/fish_history/key"),
+                home.join(".local/share/fish/fish_history/key"),
+            ]
+        );
+    }
+
+    #[test]
+    fn denied_paths_encontra_history_no_teto_atras_de_ancestral_symlinkado() {
+        let tmp = TmpDir::novo();
+        let home = tmp.path().join("home");
+        let fonte = tmp.path().join("dotfiles");
+        let cofre = tmp.path().join("cofre");
+        fs::create_dir_all(home.join(".local")).unwrap();
+        fs::create_dir_all(&fonte).unwrap();
+        let share = cofre.join("share");
+        fs::create_dir_all(share.join("d/d/d")).unwrap();
+        fs::write(share.join("d/d/d/no_teto_history"), "x").unwrap();
+        fs::create_dir_all(share.join("d/d/d/d")).unwrap();
+        fs::write(share.join("d/d/d/d/alem_history"), "x").unwrap();
+        symlink(&share, home.join(".local/share")).unwrap();
+        let paths = denied_paths(&home, &fonte).unwrap();
+        assert_eq!(
+            paths.variantes,
+            vec![home.join(".local/share/d/d/d/no_teto_history")]
+        );
+        assert!(paths.descendentes.is_empty());
     }
 
     #[test]

@@ -618,6 +618,36 @@ fn o_snapshot_recusa_pasta_fonte_dentro_do_destino_de_history_aninhada_symlink()
     );
 }
 
+/// P-29 (ancestral symlinkado de `*_history`). `~/.local/share -> <raiz>/cofre/alvo` (fora do HOME
+/// e da pasta-fonte), `alvo/fish_history -> cofre/segredo` e a pasta-fonte mora em
+/// `cofre/segredo/dot`: o snapshot recusa pelo destino resolvido do `*_history` escondido atrás do
+/// ancestral symlinkado.
+#[test]
+fn o_snapshot_recusa_pasta_fonte_dentro_do_destino_de_history_atras_de_ancestral_symlinkado_para_fora()
+ {
+    let c = cenario("a4c-hist-ancestral", "");
+    let alvo = c.raiz.join("cofre/alvo");
+    let segredo = c.raiz.join("cofre/segredo");
+    let fonte = segredo.join("dot");
+    std::fs::create_dir_all(&fonte).unwrap();
+    std::fs::create_dir_all(&alvo).unwrap();
+    symlink(&segredo, alvo.join("fish_history")).unwrap();
+    std::fs::create_dir_all(c.home.join(".local")).unwrap();
+    symlink(&alvo, c.home.join(".local/share")).unwrap();
+    config_com_fonte(&c, &fonte);
+    let s = rodar(&c, &["snapshot", "--name", "teste"]);
+    let frase = format!(
+        "está dentro do destino de ~/.local/share/fish_history ({}), um caminho de segredo ou credencial",
+        segredo.display()
+    );
+    assert!(
+        recusou_por_segredo(&s) && s.stderr.contains(&frase) && !fonte.join(".nodus").exists(),
+        "sucesso={} stderr={}",
+        s.sucesso,
+        s.stderr
+    );
+}
+
 /// P-29 (descendentes). `~/.ssh/chaves` é symlink para uma pasta fora do HOME e a pasta-fonte
 /// mora nela: o snapshot recusa pelo destino resolvido do symlink descendente de nome fixo.
 #[test]
