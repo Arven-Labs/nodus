@@ -21,7 +21,7 @@ test("repositórios válidos: nome, branch, ahead/behind, upstream removido e er
   assert.equal(repos[1].ahead, null, "sem upstream: null, não 0");
   assert.equal(repos[2].upstreamGone, true);
   assert.equal(repos[3].branch, null);
-  assert.equal(repos[3].error, "git terminou com status 128");
+  assert.equal(repos[3].error, "git terminou com erro (código 128)");
 });
 
 test("lista vazia é válida", () => {
