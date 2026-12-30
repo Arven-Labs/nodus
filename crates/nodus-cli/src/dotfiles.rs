@@ -315,7 +315,7 @@ impl Fixos {
                 None => true,
                 Some((melhor_niveis, melhor_caminho)) => {
                     niveis > *melhor_niveis
-                        || (niveis == *melhor_niveis && mapeado < *melhor_caminho)
+                        || (niveis == *melhor_niveis && mapeado > *melhor_caminho)
                 }
             };
             if vence {
