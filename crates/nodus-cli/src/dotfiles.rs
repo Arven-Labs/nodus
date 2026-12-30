@@ -209,7 +209,7 @@ fn denied_variants(home: &Path, source_dir: &Path) -> Result<Vec<PathBuf>> {
         std::fs::canonicalize(source_dir).unwrap_or_else(|_| source_dir.to_path_buf());
     let raizes = [home_real.as_path(), source_real.as_path()];
     let mut visitados = HashSet::new();
-    visitados.insert(home_real);
+    visitados.insert(home_real.clone());
     collect_variants(home, 1, &raizes, &mut visitados, &mut paths)?;
     paths.sort();
     Ok(paths)
@@ -267,12 +267,13 @@ fn collect_variants(
         }
         let real = match std::fs::canonicalize(entry.path()) {
             Ok(real) => real,
+            // Symlink quebrado, em loop ou para destino que não resolve fica de fora (limite);
+            // pasta real que não resolve é erro, como o `read_dir` dela seria.
+            Err(_) if tipo.is_symlink() => continue,
             Err(e)
                 if matches!(
                     e.kind(),
-                    std::io::ErrorKind::NotFound
-                        | std::io::ErrorKind::NotADirectory
-                        | std::io::ErrorKind::FilesystemLoop
+                    std::io::ErrorKind::NotFound | std::io::ErrorKind::NotADirectory
                 ) =>
             {
                 continue;
