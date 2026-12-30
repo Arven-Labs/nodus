@@ -49,6 +49,6 @@
     "upstream_gone": false,
     "origin_url": null,
     "fetch": null,
-    "error": "git terminou com status 128"
+    "error": "git terminou com erro (código 128)"
   }
 ]

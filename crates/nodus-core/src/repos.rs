@@ -685,4 +685,17 @@ mod tests {
             "{\"failed\":\"x\"}"
         );
     }
+
+    #[test]
+    fn fixture_do_desktop_usa_o_texto_de_erro_do_git() {
+        let fixture: serde_json::Value =
+            serde_json::from_str(include_str!("../../../desktop/tests/fixtures/repos.json"))
+                .unwrap();
+        let erro = fixture[3]["error"].as_str().unwrap();
+        let esperado = git_error(&RunnerError::Failed {
+            program: "env".into(),
+            code: Some(128),
+        });
+        assert_eq!(erro, esperado);
+    }
 }

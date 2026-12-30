@@ -72,7 +72,7 @@ test("o erro de um repositório aparece nele e os outros continuam", async () =>
   const { page, errors, close } = await openApp(browser, app, { handlers: handlers() });
   await page.getByTestId("tab-repos").click();
   await page.getByTestId("repos-list").waitFor();
-  assert.match(await page.getByTestId("repo").nth(3).innerText(), /git terminou com status 128/);
+  assert.match(await page.getByTestId("repo").nth(3).innerText(), /git terminou com erro \(código 128\)/);
   assert.match(await page.getByTestId("repo").nth(0).innerText(), /alpha/);
   assert.deepEqual(errors, []);
   await close();
