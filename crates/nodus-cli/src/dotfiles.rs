@@ -273,7 +273,7 @@ fn collect_denied(
         } else {
             is_history_file(&nome)
         };
-        let fixo = fixos.iter().any(|fixo| caminho == *fixo);
+        let fixo = fixos.contains(&caminho);
         let sob_fixo = fixos.iter().any(|fixo| caminho.starts_with(fixo));
         let denegado = sob_denegado || variante || sob_fixo;
         // `file_type` de `DirEntry` não segue symlink: pasta symlinkada é tratada à parte.
