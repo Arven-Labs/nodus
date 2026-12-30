@@ -242,7 +242,7 @@ impl<'a> HomeForms<'a> {
     /// descer em symlink sob caminho negado que reentra no HOME/ancestral; o lado "dentro" de
     /// `check_secret_dir` usa só `e_ancestral_do_home` (não o de dentro), de propósito.
     fn reentra_no_home(&self, real: &Path) -> bool {
-        real.starts_with(self.real) || self.e_ancestral_do_home(real)
+        real.starts_with(self.real) || self.real.starts_with(real)
     }
 
     /// `real` é o HOME ou um ancestral do caminho dele em alguma das formas (real, texto cru ou
