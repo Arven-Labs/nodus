@@ -1159,6 +1159,32 @@ mod tests {
     }
 
     #[test]
+    fn collect_denied_prefere_o_menor_caminho_logico_com_alias_remapado() {
+        // `~/.a -> ~/.ssh` é remapeado para a raiz fixa `~/.ssh`; no mesmo nível do destino, o
+        // candidato `~/.aws/out2` ordena antes de `~/.ssh/out` e precisa ser o visitado, mesmo
+        // que `.ssh` apareça antes na árvore de nomes dos arquivos.
+        let tmp = TmpDir::novo();
+        let home = tmp.path().join("home");
+        let fonte = tmp.path().join("dotfiles");
+        let x = tmp.path().join("x");
+        fs::create_dir_all(home.join(".ssh")).unwrap();
+        fs::create_dir_all(home.join(".aws")).unwrap();
+        fs::create_dir_all(&fonte).unwrap();
+        fs::create_dir_all(&x).unwrap();
+        symlink(fonte.join("y"), x.join("leak")).unwrap();
+        symlink(&x, home.join(".ssh/out")).unwrap();
+        symlink(&x, home.join(".aws/out2")).unwrap();
+        symlink(home.join(".ssh"), home.join(".a")).unwrap();
+        let paths = denied_paths(&home, &home).unwrap();
+        assert!(
+            paths.descendentes.contains(&home.join(".aws/out2/leak"))
+                && !paths.descendentes.contains(&home.join(".ssh/out/leak")),
+            "{:?}",
+            paths.descendentes
+        );
+    }
+
+    #[test]
     fn denied_paths_segue_pasta_symlinkada_para_dentro_da_fonte() {
         let tmp = TmpDir::novo();
         let home = tmp.path().join("home");
