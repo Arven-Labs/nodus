@@ -592,6 +592,21 @@ mod tests {
     }
 
     #[test]
+    fn rev_parse_fora_do_hexadecimal_depois_do_merge_diz_que_o_commit_e_desconhecido() {
+        for saida in ["zzzzzzz\n", "abc\n", "--hard\n", "123456g\n"] {
+            let git = Git {
+                rev_parse: Ok(saida.into()),
+                ..Git::limpo()
+            };
+            let erro = fast_forward(&git, &avanca()).unwrap_err();
+            assert!(
+                matches!(erro, FastForwardError::AfterUnknown(_)),
+                "{saida:?}: {erro:?}"
+            );
+        }
+    }
+
+    #[test]
     fn rev_parse_vazio_depois_do_merge_diz_que_o_commit_e_desconhecido() {
         let git = Git {
             rev_parse: Ok("\n".into()),

@@ -385,17 +385,17 @@ mod tests {
 
     #[test]
     fn so_a_frente_so_atras_e_em_dia() {
-        let a = parse_branches("*\tm\tc1\torigin/m\tahead 3\n").unwrap();
+        let a = parse_branches("*\tm\tc123\torigin/m\tahead 3\n").unwrap();
         assert_eq!((a[0].ahead, a[0].behind), (Some(3), Some(0)));
-        let b = parse_branches("*\tm\tc1\torigin/m\tbehind 4\n").unwrap();
+        let b = parse_branches("*\tm\tc123\torigin/m\tbehind 4\n").unwrap();
         assert_eq!((b[0].ahead, b[0].behind), (Some(0), Some(4)));
-        let c = parse_branches("*\tm\tc1\torigin/m\t\n").unwrap();
+        let c = parse_branches("*\tm\tc123\torigin/m\t\n").unwrap();
         assert_eq!((c[0].ahead, c[0].behind), (Some(0), Some(0)));
     }
 
     #[test]
     fn upstream_que_sumiu_e_gone() {
-        let l = parse_branches("*\tm\tc1\torigin/m\tgone\n").unwrap();
+        let l = parse_branches("*\tm\tc123\torigin/m\tgone\n").unwrap();
         assert!(l[0].gone);
         assert_eq!((l[0].ahead, l[0].behind), (None, None));
     }
@@ -415,22 +415,39 @@ mod tests {
 
     #[test]
     fn numero_de_colunas_errado_e_erro_com_a_linha() {
-        let erro = parse_branches("*\tmain\tc1\torigin/main\n").unwrap_err();
+        let erro = parse_branches("*\tmain\tc123\torigin/main\n").unwrap_err();
         assert!(matches!(erro, ParseError::InvalidLine { number: 1, .. }));
-        assert!(parse_branches("*\tmain\tc1\torigin/main\t\tx\n").is_err());
+        assert!(parse_branches("*\tmain\tc123\torigin/main\t\tx\n").is_err());
     }
 
     #[test]
     fn caractere_de_controle_e_erro() {
-        assert!(parse_branches("*\tma\x1bin\tc1\t\t\n").is_err());
-        assert!(parse_branches("*\tmain\tc1\torigin/ma\x07in\t\n").is_err());
+        assert!(parse_branches("*\tma\x1bin\tc123\t\t\n").is_err());
+        assert!(parse_branches("*\tmain\tc123\torigin/ma\x07in\t\n").is_err());
     }
 
     #[test]
     fn nome_vazio_ou_track_desconhecido_e_erro() {
-        assert!(parse_branches("*\t\tc1\t\t\n").is_err());
-        assert!(parse_branches("*\tm\tc1\torigin/m\tsideways 3\n").is_err());
-        assert!(parse_branches("*\tm\tc1\torigin/m\tahead x\n").is_err());
+        assert!(parse_branches("*\t\tc123\t\t\n").is_err());
+        assert!(parse_branches("*\tm\tc123\torigin/m\tsideways 3\n").is_err());
+        assert!(parse_branches("*\tm\tc123\torigin/m\tahead x\n").is_err());
+    }
+
+    #[test]
+    fn commit_fora_do_hexadecimal_na_branch_e_erro() {
+        let casos = [
+            "zzzzzzz",
+            "abc",
+            "123456g",
+            "--hard",
+            "1a2b3c4\u{1b}[31m",
+            &"a".repeat(65),
+        ];
+        let aceitos: Vec<&str> = casos
+            .into_iter()
+            .filter(|commit| parse_branches(&format!("*\tm\t{commit}\torigin/m\t\n")).is_ok())
+            .collect();
+        assert!(aceitos.is_empty(), "aceitou: {aceitos:?}");
     }
 
     // --- linha de comando isolada (receita do ADR 0009) ---
@@ -506,6 +523,27 @@ mod tests {
     }
 
     #[test]
+    fn head_solto_com_rev_parse_fora_do_hexadecimal_e_erro() {
+        for saida in ["zzzzzzz\n", "abc\n", "--hard\n", "123456g\n"] {
+            let mut r = Falso::novo();
+            r.for_each_ref = Ok(SO_DEV.into());
+            r.rev_parse = Ok(saida.into());
+            let s = inspecionar(&r, false);
+            assert_eq!(s.error.as_deref(), Some("commit inválido"), "{saida:?}");
+            assert_eq!(s.commit, None, "{saida:?}");
+        }
+    }
+
+    #[test]
+    fn branch_com_commit_fora_do_hexadecimal_vira_erro_do_repo() {
+        let mut r = Falso::novo();
+        r.for_each_ref = Ok("*\tmain\tzzzzzzz\torigin/main\t\n".into());
+        let s = inspecionar(&r, false);
+        assert!(s.error.is_some());
+        assert_eq!((s.branch, s.commit), (None, None));
+    }
+
+    #[test]
     fn repo_sem_commits_nao_e_erro() {
         let mut r = Falso::novo();
         r.for_each_ref = Ok(String::new());
@@ -536,7 +574,7 @@ mod tests {
     #[test]
     fn controle_na_saida_do_git_vira_erro_do_repo() {
         let mut r = Falso::novo();
-        r.for_each_ref = Ok("*\tma\x1b[31min\tc1\t\t\n".into());
+        r.for_each_ref = Ok("*\tma\x1b[31min\tc123\t\t\n".into());
         assert!(inspecionar(&r, false).error.is_some());
     }
 

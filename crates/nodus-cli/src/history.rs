@@ -338,6 +338,35 @@ mod tests {
     // --- gravação ---
 
     #[test]
+    fn append_recusa_entrada_com_commit_fora_do_hexadecimal_sem_criar_arquivo() {
+        let tmp = TmpDir::novo();
+        let path = tmp.path().join("nodus/history.jsonl");
+        let mut command = vec![
+            "git".to_string(),
+            "-C".to_string(),
+            "/home/u/ws/repo".to_string(),
+        ];
+        command.extend(
+            nodus_core::sync::MERGE_ARGS
+                .iter()
+                .map(|arg| arg.to_string()),
+        );
+        let entrada = nodus_core::history::entry_from_sync(
+            "/home/u/ws/repo",
+            "zzzzzzz",
+            "def5678",
+            &command,
+            1_700_000_000,
+        );
+        let erro = format!("{:#}", append(&path, &entrada).unwrap_err());
+        assert!(erro.contains("nome de pacote inválido"), "{erro}");
+        assert!(
+            !path.exists(),
+            "a entrada inválida não pode criar o arquivo"
+        );
+    }
+
+    #[test]
     fn append_cria_diretorio_0700_e_arquivo_0600() {
         let tmp = TmpDir::novo();
         let path = tmp.path().join("state/nodus/history.jsonl");
