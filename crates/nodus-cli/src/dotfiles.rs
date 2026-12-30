@@ -295,20 +295,33 @@ impl Fixos {
         self.logicos.iter().any(|fixo| fixo == caminho)
     }
 
+    /// Raízes fixas do mesmo nível apontando para o mesmo destino real (ex.: `.aws` e `.claude`
+    /// ambos symlink para o mesmo cofre): vence o menor caminho lógico mapeado, independente da
+    /// ordem de `denied_dirs`.
     fn logico_de_real(&self, real: &Path) -> Option<PathBuf> {
-        self.reais
-            .iter()
-            .filter_map(|(real_fixo, logico)| {
-                let rel = real.strip_prefix(real_fixo).ok()?;
-                let mapeado = if rel.as_os_str().is_empty() {
-                    logico.clone()
-                } else {
-                    logico.join(rel)
-                };
-                Some((real_fixo.components().count(), mapeado))
-            })
-            .max_by_key(|(niveis, _)| *niveis)
-            .map(|(_, mapeado)| mapeado)
+        let mut melhor: Option<(usize, PathBuf)> = None;
+        for (real_fixo, logico) in &self.reais {
+            let Ok(rel) = real.strip_prefix(real_fixo) else {
+                continue;
+            };
+            let mapeado = if rel.as_os_str().is_empty() {
+                logico.clone()
+            } else {
+                logico.join(rel)
+            };
+            let niveis = real_fixo.components().count();
+            let vence = match &melhor {
+                None => true,
+                Some((melhor_niveis, melhor_caminho)) => {
+                    niveis > *melhor_niveis
+                        || (niveis == *melhor_niveis && mapeado < *melhor_caminho)
+                }
+            };
+            if vence {
+                melhor = Some((niveis, mapeado));
+            }
+        }
+        melhor.map(|(_, mapeado)| mapeado)
     }
 }
 
@@ -338,11 +351,15 @@ impl Fixos {
 /// ou recusar "contém" (quebrado com cauda na pasta-fonte). `visitados`
 /// guarda a menor profundidade em que cada pasta real já foi varrida em cada estado (fora ou sob
 /// caminho negado): a mesma pasta por um caminho mais raso, ou pelo estado negado depois do não
-/// negado, volta a ser varrida. Pasta cujo destino resolvido é uma raiz fixa (ou está sob ela) é
-/// visitada pelo caminho lógico fixo, então um alias (`~/.cfg -> ~/.config`) coleta os
-/// descendentes como `~/.config/gh/...`. Symlink sob caminho negado que resolve para dentro do
-/// HOME (ou para um ancestral dele em qualquer das formas de `HomeForms`: real, cru ou prefixo
-/// do cru resolvido) não é descido: o HOME já é varrido do nível 1 em estado normal e marcar seus
+/// negado, volta a ser varrida. No mesmo nível, as entradas de cada pasta são ordenadas por nome
+/// antes da descida, então o primeiro caminho a chegar é o menor caminho lógico (critério estável,
+/// independente da ordem do `read_dir`). Pasta cujo destino resolvido é uma raiz fixa (ou está sob
+/// ela) é visitada pelo caminho lógico fixo, então um alias (`~/.cfg -> ~/.config`) coleta os
+/// descendentes como `~/.config/gh/...`; raízes fixas do mesmo nível e do mesmo destino real
+/// desempatam pelo menor caminho lógico mapeado (`Fixos::logico_de_real`). Symlink sob caminho
+/// negado que resolve para dentro do HOME (ou para um ancestral dele em qualquer das formas de
+/// `HomeForms`: real, cru ou prefixo do cru resolvido) não é descido: o HOME já é varrido do
+/// nível 1 em estado normal e marcar seus
 /// symlinks legítimos como descendentes de segredo recusaria pasta-fonte válida (falso positivo
 /// de reentrada, P-29); o symlink em si continua em `descendentes`, e o lado "dentro" de
 /// `check_secret_dir` não o trata como destino de segredo quando ele aponta para o
@@ -398,9 +415,17 @@ fn collect_denied(
             return Err(e).with_context(|| contexto);
         }
     };
-    for entry in entries {
-        let entry = entry.with_context(|| format!("listando {}", sem_controle(dir)))?;
-        let name = entry.file_name();
+    // Ordena por nome para que o primeiro caminho a chegar no mesmo nível seja o menor: `visitados`
+    // guarda só a menor profundidade, então o desempate no mesmo nível fica estável (não depende da
+    // ordem do `read_dir`).
+    let mut entradas = entries
+        .map(|entry| {
+            let entry = entry.with_context(|| format!("listando {}", sem_controle(dir)))?;
+            Ok::<_, anyhow::Error>((entry.file_name(), entry))
+        })
+        .collect::<Result<Vec<_>>>()?;
+    entradas.sort_by(|(a, _), (b, _)| a.cmp(b));
+    for (name, entry) in entradas {
         // Os padrões são ASCII: `to_string_lossy` casa nomes fora de UTF-8 e `entry.path()`
         // preserva o caminho original.
         let nome = name.to_string_lossy();
