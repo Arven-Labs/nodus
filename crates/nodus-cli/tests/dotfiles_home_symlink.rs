@@ -2310,11 +2310,11 @@ fn symlink_descendente_para_fora_da_fonte_nao_recusa_pasta_fonte_dentro_do_home(
 }
 
 /// P-29 (descendentes, revisão). Um alias não-negado no mesmo nível não pode esconder o
-/// descendente da pasta negada: `~/.keys` é a pasta real e `~/.ssh` o symlink (nome fixo); ou
-/// `~/.cfg -> ~/.config` com o descendente em `.config/gh`.
+/// descendente da pasta negada: `~/.keys` é a pasta real e `~/.ssh` o symlink (nome fixo);
+/// `~/.cfg -> ~/.config` com o descendente em `.config/gh`; ou `~/.cfg -> ~/.claude-extra`.
 #[test]
 fn dir_set_recusa_pasta_que_contem_destino_de_symlink_descendente_por_alias_da_pasta_negra() {
-    let errados: Vec<String> = [".ssh/id_rsa", ".config/gh/hosts.yml"]
+    let errados: Vec<String> = [".ssh/id_rsa", ".config/gh/hosts.yml", ".claude-extra/key"]
         .iter()
         .filter_map(|segredo| {
             let nome = format!(
@@ -2326,15 +2326,24 @@ fn dir_set_recusa_pasta_que_contem_destino_de_symlink_descendente_por_alias_da_p
             let destino = fonte.join("segredo-versionado");
             std::fs::create_dir_all(&fonte).unwrap();
             std::fs::write(&destino, "token\n").unwrap();
-            if *segredo == ".ssh/id_rsa" {
-                let chaves = c.real.join(".keys");
-                std::fs::create_dir_all(&chaves).unwrap();
-                symlink(&destino, chaves.join("id_rsa")).unwrap();
-                symlink(&chaves, c.real.join(".ssh")).unwrap();
-            } else {
-                std::fs::create_dir_all(c.real.join(".config/gh")).unwrap();
-                symlink(&destino, c.real.join(".config/gh/hosts.yml")).unwrap();
-                symlink(c.real.join(".config"), c.real.join(".cfg")).unwrap();
+            match *segredo {
+                ".ssh/id_rsa" => {
+                    let chaves = c.real.join(".keys");
+                    std::fs::create_dir_all(&chaves).unwrap();
+                    symlink(&destino, chaves.join("id_rsa")).unwrap();
+                    symlink(&chaves, c.real.join(".ssh")).unwrap();
+                }
+                ".config/gh/hosts.yml" => {
+                    std::fs::create_dir_all(c.real.join(".config/gh")).unwrap();
+                    symlink(&destino, c.real.join(".config/gh/hosts.yml")).unwrap();
+                    symlink(c.real.join(".config"), c.real.join(".cfg")).unwrap();
+                }
+                _ => {
+                    let extra = c.real.join(".claude-extra");
+                    std::fs::create_dir_all(&extra).unwrap();
+                    symlink(&destino, extra.join("key")).unwrap();
+                    symlink(&extra, c.real.join(".cfg")).unwrap();
+                }
             }
             let r = rodar(
                 &c,

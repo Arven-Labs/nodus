@@ -239,14 +239,19 @@ impl Fixos {
     }
 
     fn logico_de_real(&self, real: &Path) -> Option<PathBuf> {
-        self.reais.iter().find_map(|(real_fixo, logico)| {
-            let rel = real.strip_prefix(real_fixo).ok()?;
-            Some(if rel.as_os_str().is_empty() {
-                logico.clone()
-            } else {
-                logico.join(rel)
+        self.reais
+            .iter()
+            .filter_map(|(real_fixo, logico)| {
+                let rel = real.strip_prefix(real_fixo).ok()?;
+                let mapeado = if rel.as_os_str().is_empty() {
+                    logico.clone()
+                } else {
+                    logico.join(rel)
+                };
+                Some((real_fixo.components().count(), mapeado))
             })
-        })
+            .max_by_key(|(niveis, _)| *niveis)
+            .map(|(_, mapeado)| mapeado)
     }
 }
 
@@ -288,7 +293,9 @@ fn denied_paths(home: &Path, source_dir: &Path) -> Result<DeniedPaths> {
     visitados.insert((home_real.clone(), false), 1usize);
     collect_denied(home, 1, false, &fixos, &raizes, &mut visitados, &mut paths)?;
     paths.variantes.sort();
+    paths.variantes.dedup();
     paths.descendentes.sort();
+    paths.descendentes.dedup();
     Ok(paths)
 }
 
@@ -1077,14 +1084,42 @@ mod tests {
 
     #[test]
     fn check_source_dir_com_dir_igual_a_raiz_negra_ignora_descendentes() {
+        // `dir == raiz negada` (fixa ou variante) é o caso comum que o `link --all` trata como
+        // "pulado": o descendente em loop não troca a recusa pelo erro de resolução.
+        for (raiz, filho) in [
+            (".ssh", "config"),
+            (".config/gh", "hosts.yml"),
+            (".claude-extra", "key"),
+        ] {
+            let tmp = TmpDir::novo();
+            let base = std::fs::canonicalize(tmp.path()).unwrap();
+            let home = base.join("home");
+            let dir = home.join(raiz);
+            std::fs::create_dir_all(&dir).unwrap();
+            symlink(filho, dir.join(filho)).unwrap();
+            assert!(check_source_dir(&home, &dir).is_ok(), "{raiz}");
+        }
+    }
+
+    #[test]
+    fn logico_de_real_prefere_a_raiz_fixa_mais_especifica() {
+        // `~/.claude -> ~/.config`: o descendente de `.config/gh` é nomeado pela raiz mais
+        // específica, `.config/gh`, e não por `~/.claude/gh`.
         let tmp = TmpDir::novo();
-        let base = std::fs::canonicalize(tmp.path()).unwrap();
-        let home = base.join("home");
-        std::fs::create_dir_all(home.join(".ssh")).unwrap();
-        symlink("config", home.join(".ssh/config")).unwrap();
-        // `dir == ~/.ssh` é o caso comum que o `link --all` trata como "pulado": o descendente
-        // em loop não troca a recusa pelo erro de resolução.
-        assert!(check_source_dir(&home, &home.join(".ssh")).is_ok());
+        let home = std::fs::canonicalize(tmp.path()).unwrap().join("home");
+        std::fs::create_dir_all(home.join(".config/gh")).unwrap();
+        symlink(home.join(".config"), home.join(".claude")).unwrap();
+        let fixos = fixos_de(&home);
+        let real_gh = fixos
+            .reais
+            .iter()
+            .find(|(_, logico)| *logico == home.join(".config/gh"))
+            .map(|(real, _)| real.clone())
+            .unwrap();
+        assert_eq!(
+            fixos.logico_de_real(&real_gh.join("hosts.yml")),
+            Some(home.join(".config/gh/hosts.yml"))
+        );
     }
 
     #[test]
