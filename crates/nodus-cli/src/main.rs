@@ -764,7 +764,8 @@ fn dotfiles_dir_set(dir: &std::path::Path) -> Result<()> {
         }
         e => anyhow::anyhow!("pasta-fonte {}: {e}", dotfiles::sem_controle(dir)),
     })?;
-    dotfiles::check_source_dir(&home, &raw_home, &real)?;
+    let _ = raw_home.as_path();
+    dotfiles::check_source_dir(&home, &home, &real)?;
     let file = config_file()?;
     let previous = config::read(&file)?.dotfiles_dir;
     config::write_dotfiles_dir(&file, &real)?;
