@@ -742,7 +742,7 @@ mod tests {
         let destino_real = std::fs::canonicalize(fonte.join("config")).unwrap();
         let raizes = [home_real.as_path(), source_real.as_path()];
         let mut visitados = HashMap::new();
-        visitados.insert(home_real, 1);
+        visitados.insert(home_real.clone(), 1);
         visitados.insert(destino_real, 6);
         let mut paths = Vec::new();
         collect_variants(&home, 1, &raizes, &mut visitados, &mut paths).unwrap();
