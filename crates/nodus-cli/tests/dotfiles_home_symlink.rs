@@ -764,6 +764,7 @@ fn cenario_com_variante_na_fonte(nome: &str, variante: &str) -> (Cenario, PathBu
     std::fs::write(&destino, "token\n").unwrap();
     std::fs::write(fonte.join(".bashrc"), "# teste\n").unwrap();
     let ponto = c.real.join(variante);
+    std::fs::create_dir_all(ponto.parent().unwrap()).unwrap();
     symlink(&destino, &ponto).unwrap();
     assert_eq!(
         std::fs::canonicalize(&ponto).unwrap(),
