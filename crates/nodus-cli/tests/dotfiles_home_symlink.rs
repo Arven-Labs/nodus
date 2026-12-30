@@ -2194,7 +2194,7 @@ fn dir_set_recusa_pasta_dentro_do_destino_de_symlink_descendente_de_nome_fixo() 
 }
 
 /// P-29 (descendentes). `adopt`, `link` e `link --all` com o `dotfiles_dir` no destino de um
-/// symlink descendente de nome fixo também recusam.
+/// symlink descendente de nome fixo também recusam, com a frase de "dentro do destino".
 #[test]
 fn adopt_link_e_link_all_recusam_pasta_fonte_dentro_do_destino_de_symlink_descendente() {
     let errados: Vec<String> = [
@@ -2209,6 +2209,7 @@ fn adopt_link_e_link_all_recusam_pasta_fonte_dentro_do_destino_de_symlink_descen
             resto[0].trim_start_matches('-')
         );
         let (c, dir) = cenario_com_descendente_para_cofre(&nome, ".ssh/chaves");
+        let cofre = dir.parent().unwrap().to_path_buf();
         if *comando == "adopt" {
             std::fs::write(c.real.join(".bashrc"), "# no HOME\n").unwrap();
         }
@@ -2216,7 +2217,16 @@ fn adopt_link_e_link_all_recusam_pasta_fonte_dentro_do_destino_de_symlink_descen
         let mut args = vec!["dotfiles", comando];
         args.extend(resto.iter().copied());
         let r = rodar(&c, &c.home, &args);
-        (!recusou_por_segredo(&r)).then(|| {
+        let esperado = format!(
+            "a pasta-fonte {} está dentro do destino de ~/.ssh/chaves ({}), um caminho de segredo ou credencial",
+            dir.display(),
+            cofre.display()
+        );
+        (!(!r.sucesso
+            && r.stderr.contains(&esperado)
+            && r.stderr.matches("pasta-fonte").count() == esperado.matches("pasta-fonte").count()
+            && !r.stderr.contains("contém")))
+        .then(|| {
             format!(
                 "{comando} {resto:?}: sucesso={} stderr={}",
                 r.sucesso, r.stderr
@@ -2289,7 +2299,7 @@ fn symlink_descendente_para_fora_da_fonte_nao_recusa_pasta_fonte_dentro_do_home(
     std::fs::write(fonte.join("comum"), "x\n").unwrap();
     std::fs::create_dir_all(c.real.join(".ssh")).unwrap();
     symlink(cofre.join("chave"), c.real.join(".ssh/id_rsa")).unwrap();
-    std::fs::copy(fonte.join("comum"), c.real.join(".ssh/comum")).unwrap();
+    std::fs::write(c.real.join(".ssh/comum"), "x\n").unwrap();
     let r = rodar(
         &c,
         &c.home,
@@ -2297,4 +2307,115 @@ fn symlink_descendente_para_fora_da_fonte_nao_recusa_pasta_fonte_dentro_do_home(
     );
     assert!(r.sucesso, "stderr={}", r.stderr);
     assert!(config_foi_escrito(&c));
+}
+
+/// P-29 (descendentes, revisão). Um alias não-negado no mesmo nível não pode esconder o
+/// descendente da pasta negada: `~/.keys` é a pasta real e `~/.ssh` o symlink (nome fixo); ou
+/// `~/.cfg -> ~/.config` com o descendente em `.config/gh`.
+#[test]
+fn dir_set_recusa_pasta_que_contem_destino_de_symlink_descendente_por_alias_da_pasta_negra() {
+    let errados: Vec<String> = [".ssh/id_rsa", ".config/gh/hosts.yml"]
+        .iter()
+        .filter_map(|segredo| {
+            let nome = format!(
+                "a4-desc-alias-{}",
+                segredo.replace(['.', '/'], "-").trim_start_matches('-')
+            );
+            let c = cenario(&nome);
+            let fonte = c.raiz.join("dotfiles");
+            let destino = fonte.join("segredo-versionado");
+            std::fs::create_dir_all(&fonte).unwrap();
+            std::fs::write(&destino, "token\n").unwrap();
+            if *segredo == ".ssh/id_rsa" {
+                let chaves = c.real.join(".keys");
+                std::fs::create_dir_all(&chaves).unwrap();
+                symlink(&destino, chaves.join("id_rsa")).unwrap();
+                symlink(&chaves, c.real.join(".ssh")).unwrap();
+            } else {
+                std::fs::create_dir_all(c.real.join(".config/gh")).unwrap();
+                symlink(&destino, c.real.join(".config/gh/hosts.yml")).unwrap();
+                symlink(c.real.join(".config"), c.real.join(".cfg")).unwrap();
+            }
+            let r = rodar(
+                &c,
+                &c.home,
+                &["dotfiles", "dir", "set", fonte.to_str().unwrap()],
+            );
+            (!recusou_por_conter(&r, &c, segredo) || config_foi_escrito(&c))
+                .then(|| format!("{segredo}: sucesso={} stderr={}", r.sucesso, r.stderr))
+        })
+        .collect();
+    assert!(errados.is_empty(), "{errados:#?}");
+}
+
+/// P-29 (descendentes). Um symlink descendente em loop falha fechado na resolução, como os
+/// segredos em loop.
+#[test]
+fn dir_set_falha_fechado_com_symlink_descendente_em_loop() {
+    let c = cenario("a4-desc-loop");
+    let fonte = c.raiz.join("dotfiles");
+    std::fs::create_dir_all(&fonte).unwrap();
+    std::fs::create_dir_all(c.real.join(".ssh")).unwrap();
+    let laco = c.real.join(".ssh/laco");
+    symlink("laco", &laco).unwrap();
+    assert!(
+        std::fs::canonicalize(&laco).is_err(),
+        "premissa: o descendente é um loop de symlinks"
+    );
+    let r = rodar(
+        &c,
+        &c.home,
+        &["dotfiles", "dir", "set", fonte.to_str().unwrap()],
+    );
+    assert!(
+        !r.sucesso
+            && r.stderr.contains("resolvendo")
+            && r.stderr.contains(".ssh/laco")
+            && !config_foi_escrito(&c),
+        "sucesso={} stderr={}",
+        r.sucesso,
+        r.stderr
+    );
+}
+
+/// P-29 (descendentes, revisão). Com `dotfiles_dir` na própria pasta de segredo comum (`~/.ssh`)
+/// e um symlink descendente, o `link --all` continua pulando o item com o motivo de "está dentro
+/// do destino de ~/.ssh" (saída 0), como antes; o descendente não troca o motivo nem faz o lote
+/// falhar com "contém".
+#[test]
+fn link_all_com_fonte_em_pasta_de_segredo_com_descendente_mantem_pulado() {
+    let c = cenario("a4-desc-link-all-raiz");
+    let ssh = c.real.join(".ssh");
+    std::fs::create_dir_all(&ssh).unwrap();
+    std::fs::write(ssh.join(".bashrc"), "# teste\n").unwrap();
+    let fora = c.raiz.join("fora");
+    std::fs::create_dir_all(&fora).unwrap();
+    std::fs::write(fora.join("config"), "# fora\n").unwrap();
+    symlink(fora.join("config"), ssh.join("config")).unwrap();
+    escrever_config(
+        &c,
+        &format!("version = 1\ndotfiles_dir = {:?}\n", ssh.to_str().unwrap()),
+    );
+    let r = rodar(&c, &c.home, &["dotfiles", "link", "--all"]);
+    assert!(r.sucesso, "stderr={}", r.stderr);
+    assert!(r.stdout.contains("Nada a ligar."), "{}", r.stdout);
+    let linha = r
+        .stdout
+        .lines()
+        .find(|l| l.contains(".bashrc: pulado:"))
+        .unwrap_or_else(|| panic!("o .bashrc não aparece como pulado: {}", r.stdout));
+    let esperado = format!(
+        "a pasta-fonte {} está dentro do destino de ~/.ssh, um caminho de segredo ou credencial",
+        ssh.display()
+    );
+    assert!(
+        linha.contains(&esperado)
+            && linha.matches("pasta-fonte").count() == esperado.matches("pasta-fonte").count()
+            && !linha.contains("contém"),
+        "{linha}"
+    );
+    assert!(
+        std::fs::symlink_metadata(c.real.join(".bashrc")).is_err(),
+        "o link não devia ter sido criado"
+    );
 }
