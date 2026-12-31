@@ -261,6 +261,7 @@ pub(crate) fn check_history_limit(history_path: &Path) -> Result<()> {
 /// O erro é o teto de `resolve_secret_dir`? Olha a cadeia inteira do `anyhow` (contexto incluso).
 fn e_limite_de_resolucao(erro: &anyhow::Error) -> bool {
     erro.chain()
+        .take(1)
         .any(|causa| causa.downcast_ref::<LimiteDeResolucao>().is_some())
 }
 
