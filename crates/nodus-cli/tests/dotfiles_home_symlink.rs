@@ -3284,11 +3284,12 @@ fn dir_set_e_link_all_falham_fechado_acima_do_limite_de_entradas_sob_caminho_neg
     let _ = std::fs::remove_dir_all(&profundo);
 }
 
-/// P-29, Sessão 177: orçamento de entradas da descida sob caminho negado (Sessão 176) nos outros
-/// quatro comandos que passam pelo `check_secret_dirs`. Com `.claude/d/d/d/d/d` (pasta no nível 6,
-/// entradas no nível 7) contendo 100.001 arquivos, `adopt`, `link`, `snapshot` e `history undo`
-/// falham fechado com o limite, com saída padrão vazia e sem efeito (arquivo do HOME, pasta-fonte,
-/// snapshots, symlink e histórico ficam intactos). Acumula os quatro casos para que uma mutação
+/// P-29, Sessão 177: orçamento de entradas da descida sob caminho negado (Sessão 176) nos quatro
+/// comandos além de `dir set` e `link --all` (testados acima): `adopt`, `link`, `snapshot` e
+/// `history undo`, todos pelo `check_secret_dirs`. Com `.claude/d/d/d/d/d` (pasta no nível 6,
+/// entradas no nível 7) contendo 100.001 arquivos, os quatro falham fechado com o limite, com
+/// saída padrão vazia e sem efeito (arquivo do HOME e seu conteúdo, pasta-fonte e seu conteúdo,
+/// `.nodus`, symlink e histórico ficam intactos). Acumula os quatro casos para que uma mutação
 /// que desliga o orçamento mostre todos de uma vez. O HOME é symlink (cenario), então a fiação
 /// com real ≠ cru também é exercitada.
 #[test]
@@ -3314,70 +3315,89 @@ fn adopt_link_snapshot_e_undo_falham_fechado_acima_do_limite_de_entradas_sob_cam
         profundo.display()
     );
     let historico = c.raiz.join("state/nodus/history.jsonl");
+    let fonte_intacta = || {
+        std::fs::read_to_string(fonte.join(".bashrc")).is_ok_and(|c| c == "# na fonte\n")
+            && std::fs::read_dir(&fonte).is_ok_and(|it| it.count() == 1)
+    };
     let mut errados = Vec::new();
 
-    // adopt: o arquivo do HOME continua comum, nada vai para a fonte nem para o histórico.
+    // adopt: o arquivo do HOME segue comum e com o mesmo conteúdo; nada na fonte nem no histórico.
     let adotar = c.real.join(".profile");
     std::fs::write(&adotar, "# no HOME\n").unwrap();
     let r = rodar(&c, &c.home, &["dotfiles", "adopt", ".profile"]);
+    let arquivo_ok = std::fs::symlink_metadata(&adotar).is_ok_and(|meta| meta.is_file())
+        && std::fs::read_to_string(&adotar).is_ok_and(|conteudo| conteudo == "# no HOME\n");
+    let sem_profile_na_fonte = !fonte.join(".profile").exists();
     if !(!r.sucesso
         && r.stderr.contains(&esperado)
         && r.stdout.is_empty()
-        && std::fs::symlink_metadata(&adotar).is_ok_and(|meta| meta.is_file())
-        && !fonte.join(".profile").exists()
+        && arquivo_ok
+        && sem_profile_na_fonte
         && !historico.exists())
     {
         errados.push(format!(
-            "adopt: sucesso={} stdout={} stderr={}",
-            r.sucesso, r.stdout, r.stderr
+            "adopt: sucesso={} stdout={} stderr={} arquivo_ok={arquivo_ok} sem_profile_na_fonte={sem_profile_na_fonte} historico={}",
+            r.sucesso,
+            r.stdout,
+            r.stderr,
+            historico.exists()
         ));
     }
 
-    // link: nada é criado no HOME.
+    // link: nada no HOME nem no histórico, e a pasta-fonte intacta.
     let r = rodar(&c, &c.home, &["dotfiles", "link", ".bashrc"]);
+    let home_sem_bashrc = std::fs::symlink_metadata(c.real.join(".bashrc")).is_err();
+    let fonte_ok = fonte_intacta();
     if !(!r.sucesso
         && r.stderr.contains(&esperado)
         && r.stdout.is_empty()
-        && std::fs::symlink_metadata(c.real.join(".bashrc")).is_err()
+        && home_sem_bashrc
+        && fonte_ok
         && !historico.exists())
     {
         errados.push(format!(
-            "link: sucesso={} stdout={} stderr={}",
-            r.sucesso, r.stdout, r.stderr
+            "link: sucesso={} stdout={} stderr={} home_sem_bashrc={home_sem_bashrc} fonte_ok={fonte_ok} historico={}",
+            r.sucesso,
+            r.stdout,
+            r.stderr,
+            historico.exists()
         ));
     }
 
-    // snapshot: nada é gravado em `.nodus` na pasta-fonte.
+    // snapshot: nada em `.nodus` na pasta-fonte, e ela continua como estava.
     let r = rodar(&c, &c.home, &["snapshot", "--name", "teste"]);
-    if !(!r.sucesso
-        && r.stderr.contains(&esperado)
-        && r.stdout.is_empty()
-        && !fonte.join(".nodus").exists())
+    let sem_nodus = !fonte.join(".nodus").exists();
+    let fonte_ok = fonte_intacta();
+    if !(!r.sucesso && r.stderr.contains(&esperado) && r.stdout.is_empty() && sem_nodus && fonte_ok)
     {
         errados.push(format!(
-            "snapshot: sucesso={} stdout={} stderr={}",
+            "snapshot: sucesso={} stdout={} stderr={} sem_nodus={sem_nodus} fonte_ok={fonte_ok}",
             r.sucesso, r.stdout, r.stderr
         ));
     }
 
-    // history undo: o symlink e o histórico ficam intactos.
+    // history undo: o symlink, o histórico e a pasta-fonte ficam intactos.
     symlink(fonte.join(".bashrc"), c.real.join(".bashrc")).unwrap();
     escrever_historico_dotfile(&c, "link", &fonte);
     let antes = std::fs::read(&historico).unwrap();
     let r = rodar(&c, &c.home, &["history", "undo", "1"]);
+    let link_ok =
+        std::fs::read_link(c.real.join(".bashrc")).is_ok_and(|alvo| alvo == fonte.join(".bashrc"));
+    let historico_igual = std::fs::read(&historico).is_ok_and(|agora| agora == antes);
+    let fonte_ok = fonte_intacta();
     if !(!r.sucesso
         && r.stderr.contains(&esperado)
         && r.stdout.is_empty()
-        && std::fs::read_link(c.real.join(".bashrc"))
-            .is_ok_and(|alvo| alvo == fonte.join(".bashrc"))
-        && std::fs::read(&historico).unwrap() == antes)
+        && link_ok
+        && historico_igual
+        && fonte_ok)
     {
         errados.push(format!(
-            "history undo: sucesso={} stdout={} stderr={}",
+            "history undo: sucesso={} stdout={} stderr={} link_ok={link_ok} historico_igual={historico_igual} fonte_ok={fonte_ok}",
             r.sucesso, r.stdout, r.stderr
         ));
     }
 
-    assert!(errados.is_empty(), "{errados:#?}");
     let _ = std::fs::remove_dir_all(&profundo);
+    assert!(errados.is_empty(), "{errados:#?}");
 }
