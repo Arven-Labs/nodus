@@ -150,9 +150,8 @@ fn resolve_secret_dir_com_teto(
     restante: usize,
 ) -> Result<Option<PathBuf>> {
     if restante == 0 {
-        return Err(anyhow::Error::new(LimiteDeResolucao {
-            original: original.to_path_buf(),
-        }));
+        let _ = original;
+        return Ok(None);
     }
     match std::fs::canonicalize(path) {
         Ok(real) => return Ok(Some(real)),
