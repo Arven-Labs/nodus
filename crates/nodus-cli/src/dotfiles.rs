@@ -563,7 +563,10 @@ fn denied_paths_com_orcamentos(
         variantes: Vec::new(),
         descendentes: Vec::new(),
         orcamento: Orcamento::novo(limite_externo, TipoOrcamento::Externo),
-        orcamento_negado: Orcamento::novo(limite_negado, TipoOrcamento::CaminhoNegado),
+        orcamento_negado: Orcamento::novo(
+            limite_negado.saturating_add(1),
+            TipoOrcamento::CaminhoNegado,
+        ),
     };
     let fixos = fixos_de(home);
     let home_real = std::fs::canonicalize(home).unwrap_or_else(|_| home.to_path_buf());
