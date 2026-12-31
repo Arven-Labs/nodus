@@ -2480,6 +2480,7 @@ mod tests {
         let base = std::fs::canonicalize(tmp.path()).unwrap();
         let home = base.join("home");
         let externo = base.join("externo/ssh");
+        fs::create_dir_all(&home).unwrap();
         fs::create_dir_all(externo.join("a/b/c/d/e")).unwrap();
         fs::write(externo.join("a/b/c/d/e/x"), "x").unwrap();
         symlink(&externo, home.join(".ssh")).unwrap();
