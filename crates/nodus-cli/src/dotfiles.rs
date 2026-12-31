@@ -218,8 +218,9 @@ fn resolve_secret_dir_com_teto(
 /// continuam passando: no `link` quem os recusa são `missing_home_dirs`/`observe`/`plan_link` e no
 /// `adopt` `observe`/`plan_adopt` roda antes desta checagem, com o texto de sempre. Do histórico,
 /// permissão/laço continuam passando aqui: quem recusa é o `history::check_before`, antes de
-/// qualquer escrita. O teto do histórico é conferido uma vez pelo `link --all` antes de preparar os
-/// itens (`check_history_limit`), para o erro não virar "pulado" em todos.
+/// ligar/adotar (ele cria a pasta e o arquivo vazio do histórico nessa conferência). O teto do
+/// histórico é conferido uma vez pelo `link --all` antes de preparar os itens
+/// (`check_history_limit`), para o erro não virar "pulado" em todos.
 ///
 /// Não vê hardlink, bind mount, nome que só difere em maiúsculas num sistema de arquivos que as
 /// ignora, `..` depois de pasta ausente no `XDG_STATE_HOME`, pasta acima do histórico (um arquivo
@@ -247,7 +248,9 @@ pub(crate) fn check_not_history(home: &Path, path: &str, history_path: &Path) ->
 /// Falha fechado no teto de resolução do histórico (P-29, Sessão 173), para o `link --all` chamar
 /// antes de preparar os itens: o `check_not_history` já propaga esse erro, mas no lote ele viraria
 /// "pulado" para todos ("Nada a ligar", saída 0). Permissão/laço não são tratados aqui: quem recusa
-/// é o `history::check_before`, com o erro dele.
+/// é o `history::check_before`, com o erro dele. O `check_not_history` de cada item resolve o
+/// histórico de novo; se ele mudar entre as duas leituras, o item vira "pulado" (sem escrita), não
+/// erro do lote.
 pub(crate) fn check_history_limit(history_path: &Path) -> Result<()> {
     match resolve_secret_dir(history_path) {
         Err(erro) if e_limite_de_resolucao(&erro) => Err(erro),
@@ -904,6 +907,14 @@ mod tests {
         let debug = format!("{erro:?}");
         assert!(debug.contains("limite de 64 níveis"), "{debug}");
         assert!(!debug.contains('\u{1b}'), "{debug:?}");
+        let direto = LimiteDeResolucao {
+            original: PathBuf::from("/home/u/a\u{1b}[31m"),
+        };
+        assert_eq!(
+            format!("{direto:?}"),
+            "resolvendo /home/u/a?[31m: limite de 64 níveis (cadeia de symlinks ou caminho profundo demais)"
+        );
+        assert!(!format!("{erro:#?}").contains('\u{1b}'), "{erro:#?}");
     }
 
     #[test]
