@@ -487,6 +487,54 @@ mod tests {
     }
 
     #[test]
+    fn ligar_fonte_hardlink_do_historico_e_recusada_sem_plano_nem_escrita() {
+        let mut c = cenario();
+        c.history = c.tmp.path().join("state/nodus/history.jsonl");
+        let comando = ["nodusctl", "dotfiles", "link", "--", ".profile"].map(String::from);
+        let entrada = entry_from_link(".profile", "/tmp/dot", &comando, 1_700_000_000);
+        crate::history::append(&c.history, &entrada).unwrap();
+        let antes = fs::read(&c.history).unwrap();
+        fs::remove_file(c.dir.join(".bashrc")).unwrap();
+        fs::hard_link(&c.history, c.dir.join(".bashrc")).unwrap();
+        let (resultado, saida) = roda(&c, ".bashrc", true, "s\n");
+        let dito = match resultado {
+            Ok(outcome) => format!("{outcome:?}"),
+            Err(erro) => format!("{erro:#}"),
+        };
+        assert_eq!(dito, recusa_do_proprio_historico(".bashrc"));
+        assert_eq!(fs::read(&c.history).unwrap(), antes);
+        assert!(
+            fs::symlink_metadata(c.dir.join(".bashrc"))
+                .unwrap()
+                .file_type()
+                .is_file()
+        );
+        assert!(!c.home.join(".bashrc").exists());
+        assert!(saida.trim().is_empty(), "{saida}");
+    }
+
+    #[test]
+    fn ligar_fonte_no_proprio_caminho_do_historico_e_recusada() {
+        let mut c = cenario();
+        let alvo = "history.jsonl";
+        c.dir = c.tmp.path().join("state/nodus");
+        c.history = c.dir.join(alvo);
+        let comando = ["nodusctl", "dotfiles", "link", "--", ".profile"].map(String::from);
+        let entrada = entry_from_link(".profile", "/tmp/dot", &comando, 1_700_000_000);
+        crate::history::append(&c.history, &entrada).unwrap();
+        let antes = fs::read(&c.history).unwrap();
+        let (resultado, saida) = roda(&c, alvo, true, "s\n");
+        let dito = match resultado {
+            Ok(outcome) => format!("{outcome:?}"),
+            Err(erro) => format!("{erro:#}"),
+        };
+        assert_eq!(dito, recusa_do_proprio_historico(alvo));
+        assert_eq!(fs::read(&c.history).unwrap(), antes);
+        assert!(!c.home.join(alvo).exists());
+        assert!(saida.trim().is_empty(), "{saida}");
+    }
+
+    #[test]
     fn destino_que_e_symlink_em_laco_continua_dizendo_que_ja_existe() {
         let mut c = cenario();
         c.history = c.home.join(".local/state/nodus/history.jsonl");
@@ -1202,6 +1250,33 @@ mod tests_lote {
         let historico = crate::history::read(&c.history).unwrap();
         let pedidos: Vec<_> = historico.iter().map(|e| e.requested[0].as_str()).collect();
         assert_eq!(pedidos, [".profile", ".bashrc"]);
+        assert!(fs::read(&c.history).unwrap().len() > antes.len());
+    }
+
+    #[test]
+    fn o_lote_pula_fonte_hardlink_do_historico_com_o_motivo_e_liga_o_resto() {
+        let mut c = cenario();
+        c.history = c._tmp.path().join("state/nodus/history.jsonl");
+        let comando = ["nodusctl", "dotfiles", "link", "--", ".profile"].map(String::from);
+        let entrada = entry_from_link(".profile", "/tmp/dot", &comando, 1_700_000_000);
+        crate::history::append(&c.history, &entrada).unwrap();
+        let antes = fs::read(&c.history).unwrap();
+        fs::remove_file(c.dir.join(".bashrc")).unwrap();
+        fs::hard_link(&c.history, c.dir.join(".bashrc")).unwrap();
+        c.paths = [".bashrc", ".gitconfig"].map(String::from).to_vec();
+        let (resultado, saida) = roda(&c, true, "s\n");
+        let pulado = format!(
+            "  .bashrc: pulado: {}\n",
+            recusa_do_proprio_historico(".bashrc")
+        );
+        assert!(saida.contains(&pulado), "{saida}");
+        assert_eq!(resultado.unwrap(), BatchOutcome::Linked(1));
+        assert!(!eh_link(&c, ".bashrc"));
+        assert!(eh_link(&c, ".gitconfig"));
+        assert!(fs::symlink_metadata(c.home.join(".bashrc")).is_err());
+        let historico = crate::history::read(&c.history).unwrap();
+        let pedidos: Vec<_> = historico.iter().map(|e| e.requested[0].as_str()).collect();
+        assert_eq!(pedidos, [".profile", ".gitconfig"]);
         assert!(fs::read(&c.history).unwrap().len() > antes.len());
     }
 
