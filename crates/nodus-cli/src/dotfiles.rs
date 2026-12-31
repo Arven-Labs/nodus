@@ -502,8 +502,9 @@ impl Fixos {
 /// `.config/gh` param antes dos de `.ssh`) e, **sob caminho negado**, continua além do teto
 /// (entradas no nível ≥ 7; fora de caminho negado o teto continua 6). As entradas lidas nesses
 /// níveis sob caminho negado consomem o orçamento próprio (`MAX_DENIED_SCAN_ENTRIES`), além do
-/// externo quando o destino é externo. Toda pasta que
-/// é symlink é seguida até o teto (e além, sob caminho negado), para dentro ou para fora do HOME
+/// externo quando o destino é externo. Quando os dois orçamentos se aplicam, o externo é cobrado
+/// primeiro; se os dois estouram na mesma entrada, a mensagem externa vence. Toda pasta que é
+/// symlink é seguida até o teto (e além, sob caminho negado), para dentro ou para fora do HOME
 /// e da pasta-fonte, porque
 /// qualquer nome pode ser ancestral de um `*_history` (`~/.local/share -> /mnt/share` com
 /// `fish/fish_history`, `~/.config/fish -> /mnt/fish`): a árvore externa seguida só é negada
@@ -2407,11 +2408,13 @@ mod tests {
         let d = home.join(".ssh/a/b/c/d");
         fs::create_dir_all(d.join("vazia")).unwrap();
         fs::write(d.join("arquivo"), "x").unwrap();
-        // `.ssh/a/b/c/d/arquivo` está no nível 6 (listado em profundidade 6): nada em `depth > 6`,
-        // então o orçamento de descida zero passa (a pasta `vazia` do nível 6 é listada vazia).
+        // Sentinela positiva: o symlink no nível 6 sob caminho negado é coletado (a varredura
+        // chegou ao nível 6), mas não consome o orçamento de descida (só `depth > 6`).
+        symlink("fonte/x", d.join("link")).unwrap();
         let paths =
             denied_paths_com_orcamentos(&home, &home, MAX_EXTERNAL_SCAN_ENTRIES, 0).unwrap();
-        assert!(paths.variantes.is_empty() && paths.descendentes.is_empty());
+        assert!(paths.variantes.is_empty());
+        assert_eq!(paths.descendentes, vec![d.join("link")]);
     }
 
     #[test]
@@ -2493,6 +2496,19 @@ mod tests {
         };
         assert_eq!(
             externo5,
+            format!(
+                "a varredura externa da denylist passou do limite de 5 entradas (listando {})",
+                sem_controle(&e)
+            )
+        );
+        // Os dois estouram na mesma entrada (`x`): o externo é conferido primeiro e sua mensagem
+        // vence.
+        let os_dois = match denied_paths_com_orcamentos(&home, &home, 5, 0) {
+            Ok(_) => panic!("esperava a recusa pelos dois orçamentos"),
+            Err(erro) => format!("{erro:#}"),
+        };
+        assert_eq!(
+            os_dois,
             format!(
                 "a varredura externa da denylist passou do limite de 5 entradas (listando {})",
                 sem_controle(&e)

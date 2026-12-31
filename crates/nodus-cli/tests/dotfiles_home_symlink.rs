@@ -3218,10 +3218,10 @@ fn dir_set_e_link_all_falham_fechado_acima_do_limite_de_entradas_externas() {
 }
 
 /// P-29, Sessão 176: orçamento de entradas da descida sob caminho negado. Com
-/// `.claude/d/d/d/d/d` (nível 7) contendo exatamente 100.000 arquivos, `dir set` passa e grava o
-/// config; com o 100.001º, `dir set` falha fechado com o limite e mantém o config anterior, e
-/// `link --all` falha sem stdout nem ligar o `.bashrc`. O HOME é symlink (cenario), então a
-/// fiação com real ≠ cru também é exercitada.
+/// `.claude/d/d/d/d/d` (pasta no nível 6, entradas no nível 7) contendo exatamente 100.000
+/// arquivos, `dir set` passa e grava o config; com o 100.001º, `dir set` falha fechado com o
+/// limite e mantém o config anterior, e `link --all` falha sem stdout nem ligar o `.bashrc`. O
+/// HOME é symlink (cenario), então a fiação com real ≠ cru também é exercitada.
 #[test]
 fn dir_set_e_link_all_falham_fechado_acima_do_limite_de_entradas_sob_caminho_negado() {
     let c = cenario("orcamento-negado");
