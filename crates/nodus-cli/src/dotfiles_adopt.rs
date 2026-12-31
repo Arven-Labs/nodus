@@ -61,8 +61,13 @@ pub fn adopt(
         .unwrap_or(0);
     let plan = plan_adopt(request.home, request.dir, request.path, &observed, mode)
         .with_context(|| format!("dotfile {:?}", request.path))?;
-    crate::dotfiles::check_not_history(request.home, request.path, request.history_path)
-        .with_context(|| format!("dotfile {:?}", request.path))?;
+    crate::dotfiles::check_not_history(
+        request.home,
+        request.dir,
+        request.path,
+        request.history_path,
+    )
+    .with_context(|| format!("dotfile {:?}", request.path))?;
     let dir_text = request
         .dir
         .to_str()
@@ -431,6 +436,74 @@ mod fluxo_tests {
         fs::hard_link(&c.history, &alvo_path).unwrap();
         recusa_adotar_o_historico(&c, alvo, &antes);
         assert_eq!(fs::read(&c.history).unwrap(), antes);
+    }
+
+    #[test]
+    fn adotar_com_destino_na_pasta_fonte_igual_ao_historico_e_recusado_sem_plano() {
+        let mut c = cenario();
+        let alvo = "history.jsonl";
+        c.dir = c._tmp.path().join("state/nodus");
+        c.history = c.dir.join(alvo);
+        fs::write(c.home.join(alvo), b"x\n").unwrap();
+        let comando = ["nodusctl", "dotfiles", "adopt", "--", ".profile"].map(String::from);
+        let entrada = entry_from_adopt(".profile", "/tmp/dot", &comando, 1_700_000_000);
+        crate::history::append(&c.history, &entrada).unwrap();
+        let antes = fs::read(&c.history).unwrap();
+        let (resultado, saida) = roda(&c, alvo, true, "s\n");
+        let dito = match resultado {
+            Ok(outcome) => format!("{outcome:?}"),
+            Err(erro) => format!("{erro:#}"),
+        };
+        assert_eq!(dito, recusa_do_proprio_historico(alvo));
+        assert_eq!(fs::read(&c.history).unwrap(), antes);
+        assert_eq!(fs::read(c.home.join(alvo)).unwrap(), b"x\n");
+        assert!(saida.trim().is_empty(), "{saida}");
+    }
+
+    #[test]
+    fn adotar_com_destino_na_pasta_fonte_igual_ao_historico_ainda_inexistente_e_recusado() {
+        let mut c = cenario();
+        let alvo = "history.jsonl";
+        c.dir = c._tmp.path().join("state/nodus");
+        fs::create_dir_all(&c.dir).unwrap();
+        c.history = c.dir.join(alvo);
+        fs::write(c.home.join(alvo), b"x\n").unwrap();
+        let (resultado, saida) = roda(&c, alvo, true, "s\n");
+        let dito = match resultado {
+            Ok(outcome) => format!("{outcome:?}"),
+            Err(erro) => format!("{erro:#}"),
+        };
+        assert_eq!(dito, recusa_do_proprio_historico(alvo));
+        assert!(!c.history.exists());
+        assert_eq!(fs::read(c.home.join(alvo)).unwrap(), b"x\n");
+        assert!(saida.trim().is_empty(), "{saida}");
+    }
+
+    #[test]
+    fn adotar_com_destino_hardlink_do_historico_e_recusado() {
+        let c = cenario();
+        let alvo = ".profile";
+        let comando = ["nodusctl", "dotfiles", "adopt", "--", ".profile"].map(String::from);
+        let entrada = entry_from_adopt(".profile", "/tmp/dot", &comando, 1_700_000_000);
+        crate::history::append(&c.history, &entrada).unwrap();
+        let antes = fs::read(&c.history).unwrap();
+        fs::write(c.home.join(alvo), b"x\n").unwrap();
+        fs::hard_link(&c.history, c.dir.join(alvo)).unwrap();
+        let (resultado, saida) = roda(&c, alvo, true, "s\n");
+        let dito = match resultado {
+            Ok(outcome) => format!("{outcome:?}"),
+            Err(erro) => format!("{erro:#}"),
+        };
+        assert_eq!(dito, recusa_do_proprio_historico(alvo));
+        assert_eq!(fs::read(&c.history).unwrap(), antes);
+        assert_eq!(fs::read(c.home.join(alvo)).unwrap(), b"x\n");
+        assert!(
+            fs::symlink_metadata(c.dir.join(alvo))
+                .unwrap()
+                .file_type()
+                .is_file()
+        );
+        assert!(saida.trim().is_empty(), "{saida}");
     }
 
     #[test]

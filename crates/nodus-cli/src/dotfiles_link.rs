@@ -98,7 +98,7 @@ fn prepare(home: &Path, dir: &Path, path: &str, history_path: &Path) -> Result<P
     let context = || format!("dotfile {path:?}");
     validate_path(path).with_context(context)?;
     // Antes das outras recusas: a de destino existente manda apagar o arquivo à mão.
-    check_not_history(home, path, history_path).with_context(context)?;
+    check_not_history(home, dir, path, history_path).with_context(context)?;
     check_parents(dir, path).with_context(context)?;
     let missing_dirs = missing_home_dirs(home, path).with_context(context)?;
     let source = observe(dir, path)?;
@@ -487,6 +487,54 @@ mod tests {
     }
 
     #[test]
+    fn ligar_fonte_hardlink_do_historico_e_recusada_sem_plano_nem_escrita() {
+        let mut c = cenario();
+        c.history = c.tmp.path().join("state/nodus/history.jsonl");
+        let comando = ["nodusctl", "dotfiles", "link", "--", ".profile"].map(String::from);
+        let entrada = entry_from_link(".profile", "/tmp/dot", &comando, 1_700_000_000);
+        crate::history::append(&c.history, &entrada).unwrap();
+        let antes = fs::read(&c.history).unwrap();
+        fs::remove_file(c.dir.join(".bashrc")).unwrap();
+        fs::hard_link(&c.history, c.dir.join(".bashrc")).unwrap();
+        let (resultado, saida) = roda(&c, ".bashrc", true, "s\n");
+        let dito = match resultado {
+            Ok(outcome) => format!("{outcome:?}"),
+            Err(erro) => format!("{erro:#}"),
+        };
+        assert_eq!(dito, recusa_do_proprio_historico(".bashrc"));
+        assert_eq!(fs::read(&c.history).unwrap(), antes);
+        assert!(
+            fs::symlink_metadata(c.dir.join(".bashrc"))
+                .unwrap()
+                .file_type()
+                .is_file()
+        );
+        assert!(!c.home.join(".bashrc").exists());
+        assert!(saida.trim().is_empty(), "{saida}");
+    }
+
+    #[test]
+    fn ligar_fonte_no_proprio_caminho_do_historico_e_recusada() {
+        let mut c = cenario();
+        let alvo = "history.jsonl";
+        c.dir = c.tmp.path().join("state/nodus");
+        c.history = c.dir.join(alvo);
+        let comando = ["nodusctl", "dotfiles", "link", "--", ".profile"].map(String::from);
+        let entrada = entry_from_link(".profile", "/tmp/dot", &comando, 1_700_000_000);
+        crate::history::append(&c.history, &entrada).unwrap();
+        let antes = fs::read(&c.history).unwrap();
+        let (resultado, saida) = roda(&c, alvo, true, "s\n");
+        let dito = match resultado {
+            Ok(outcome) => format!("{outcome:?}"),
+            Err(erro) => format!("{erro:#}"),
+        };
+        assert_eq!(dito, recusa_do_proprio_historico(alvo));
+        assert_eq!(fs::read(&c.history).unwrap(), antes);
+        assert!(!c.home.join(alvo).exists());
+        assert!(saida.trim().is_empty(), "{saida}");
+    }
+
+    #[test]
     fn destino_que_e_symlink_em_laco_continua_dizendo_que_ja_existe() {
         let mut c = cenario();
         c.history = c.home.join(".local/state/nodus/history.jsonl");
@@ -601,6 +649,26 @@ mod tests {
             "criou algo no HOME"
         );
         assert!(!c.history.exists());
+    }
+
+    /// O teto só na pasta-fonte falha fechado antes do plano, mesmo com o alvo do HOME existente
+    /// (que resolve em uma chamada): sem resolver a origem não dá para afirmar que ela não é o
+    /// histórico.
+    #[test]
+    fn ligar_com_origem_na_pasta_fonte_profunda_demais_falha_fechado_sem_plano_nem_escrita() {
+        let c = cenario();
+        let alvo = caminho_profundo_demais();
+        let alvo_home = c.home.join(&alvo);
+        fs::create_dir_all(alvo_home.parent().unwrap()).unwrap();
+        fs::write(&alvo_home, b"x\n").unwrap();
+        let origem = c.dir.join(&alvo);
+        let (resultado, saida) = roda(&c, &alvo, true, "s\n");
+        let dito = format!("{:#}", resultado.unwrap_err());
+        assert!(dito.contains(&frase_do_teto(&origem)), "{dito}");
+        assert!(dito.contains("dotfile"), "{dito}");
+        assert!(saida.trim().is_empty(), "{saida}");
+        assert!(!origem.exists());
+        assert_eq!(fs::read(&alvo_home).unwrap(), b"x\n");
     }
 
     /// O teto do histórico também falha fechado antes do plano, mesmo com alvo simples: sem
@@ -1202,6 +1270,33 @@ mod tests_lote {
         let historico = crate::history::read(&c.history).unwrap();
         let pedidos: Vec<_> = historico.iter().map(|e| e.requested[0].as_str()).collect();
         assert_eq!(pedidos, [".profile", ".bashrc"]);
+        assert!(fs::read(&c.history).unwrap().len() > antes.len());
+    }
+
+    #[test]
+    fn o_lote_pula_fonte_hardlink_do_historico_com_o_motivo_e_liga_o_resto() {
+        let mut c = cenario();
+        c.history = c._tmp.path().join("state/nodus/history.jsonl");
+        let comando = ["nodusctl", "dotfiles", "link", "--", ".profile"].map(String::from);
+        let entrada = entry_from_link(".profile", "/tmp/dot", &comando, 1_700_000_000);
+        crate::history::append(&c.history, &entrada).unwrap();
+        let antes = fs::read(&c.history).unwrap();
+        fs::remove_file(c.dir.join(".bashrc")).unwrap();
+        fs::hard_link(&c.history, c.dir.join(".bashrc")).unwrap();
+        c.paths = [".bashrc", ".gitconfig"].map(String::from).to_vec();
+        let (resultado, saida) = roda(&c, true, "s\n");
+        let pulado = format!(
+            "  .bashrc: pulado: {}\n",
+            recusa_do_proprio_historico(".bashrc")
+        );
+        assert!(saida.contains(&pulado), "{saida}");
+        assert_eq!(resultado.unwrap(), BatchOutcome::Linked(1));
+        assert!(!eh_link(&c, ".bashrc"));
+        assert!(eh_link(&c, ".gitconfig"));
+        assert!(fs::symlink_metadata(c.home.join(".bashrc")).is_err());
+        let historico = crate::history::read(&c.history).unwrap();
+        let pedidos: Vec<_> = historico.iter().map(|e| e.requested[0].as_str()).collect();
+        assert_eq!(pedidos, [".profile", ".gitconfig"]);
         assert!(fs::read(&c.history).unwrap().len() > antes.len());
     }
 

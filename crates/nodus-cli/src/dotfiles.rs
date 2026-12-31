@@ -211,12 +211,15 @@ fn resolve_secret_dir_com_teto(
 }
 
 /// Recusa `adopt`/`link` sobre o arquivo de histórico (P-26): adotado, ele viraria um symlink, que
-/// o `history` não segue; ligado, a checagem anterior à pergunta o cria no lugar do link. Compara os
-/// dois caminhos resolvidos, porque o `home` dos dotfiles é o real e o do histórico vem do texto cru
-/// de `HOME` ou `XDG_STATE_HOME`.
+/// o `history` não segue; ligado, a checagem anterior à pergunta o cria no lugar do link. Confere
+/// os dois lados resolvidos: o caminho no HOME (`home/<caminho>`, destino do `link` ou arquivo a
+/// adotar) e o caminho na pasta-fonte (`dir/<caminho>`, origem do `link` ou destino da cópia do
+/// `adopt`), comparados com o histórico resolvido, porque o `home` dos dotfiles é o real e o do
+/// histórico vem do texto cru de `HOME` ou `XDG_STATE_HOME`.
 ///
-/// O teto de resolução (`LimiteDeResolucao`) do alvo **ou do histórico** falha fechado aqui: sem
-/// resolver os dois não dá para afirmar que não são o mesmo arquivo. Era o limite da Sessão 154 (um
+/// O teto de resolução (`LimiteDeResolucao`) do alvo, da origem na pasta-fonte **ou do histórico**
+/// falha fechado aqui: sem resolver esses caminhos não dá para afirmar que não são o mesmo arquivo.
+/// Era o limite da Sessão 154 (um
 /// caminho >64 níveis que igualava o histórico passava, criava o arquivo do histórico antes da
 /// confirmação e depois falhava com `EEXIST`; a Sessão 173 fechou o alvo e o histórico, inclusive o
 /// alias/symlink pendurado que só estoura o teto de um lado). Erros de permissão e laço do alvo
@@ -229,25 +232,33 @@ fn resolve_secret_dir_com_teto(
 ///
 /// Cobre hardlink e qualquer mesmo inode que `metadata` devolva para os dois caminhos (bind mount
 /// e caixa em FS que ignora maiúsculas não foram medidos). Erro ao ler `metadata` devolve `false`
-/// (fail-open, mantida a política anterior de permissão/laço do alvo). Não vê `..` depois de
-/// pasta ausente no `XDG_STATE_HOME`, pasta acima do histórico (um arquivo com o nome dela), nem
-/// pasta-fonte cujo arquivo de origem é o histórico. Só protege o histórico do ambiente atual.
-pub(crate) fn check_not_history(home: &Path, path: &str, history_path: &Path) -> Result<()> {
-    let target = match resolve_secret_dir(&home.join(path)) {
-        Ok(target) => target,
-        Err(erro) if e_limite_de_resolucao(&erro) => return Err(erro),
-        Err(_) => None,
+/// (fail-open, mantida a política anterior de permissão/laço do alvo e da origem). Não vê `..`
+/// depois de pasta ausente no `XDG_STATE_HOME` nem pasta acima do histórico (um arquivo com o nome
+/// dela). Só protege o histórico do ambiente atual.
+pub(crate) fn check_not_history(
+    home: &Path,
+    dir: &Path,
+    path: &str,
+    history_path: &Path,
+) -> Result<()> {
+    let resolver = |caminho: &Path| match resolve_secret_dir(caminho) {
+        Ok(resolvido) => Ok(resolvido),
+        Err(erro) if e_limite_de_resolucao(&erro) => Err(erro),
+        Err(_) => Ok(None),
     };
-    let history = match resolve_secret_dir(history_path) {
-        Ok(history) => history,
-        Err(erro) if e_limite_de_resolucao(&erro) => return Err(erro),
-        Err(_) => None,
+    let conferir = |candidato: &Option<PathBuf>, history: &Option<PathBuf>| -> Result<()> {
+        if let (Some(candidato), Some(history)) = (candidato, history)
+            && (candidato == history || mesmo_arquivo(candidato, history))
+        {
+            bail!("o nodus grava o próprio histórico neste arquivo, então não o adota nem liga");
+        }
+        Ok(())
     };
-    if let (Some(target), Some(history)) = (target, history)
-        && (target == history || mesmo_arquivo(&target, &history))
-    {
-        bail!("o nodus grava o próprio histórico neste arquivo, então não o adota nem liga");
-    }
+    let alvo = resolver(&home.join(path))?;
+    let history = resolver(history_path)?;
+    conferir(&alvo, &history)?;
+    let origem = resolver(&dir.join(path))?;
+    conferir(&origem, &history)?;
     Ok(())
 }
 
