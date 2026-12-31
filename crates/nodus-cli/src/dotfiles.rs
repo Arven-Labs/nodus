@@ -319,7 +319,7 @@ impl Orcamento {
 /// caminho tem o prefixo `/` e `starts_with` diria "dentro" para tudo; aí toda entrada conta no
 /// orçamento (inclusive a raiz), senão um `HOME=/` varreria `/` sem teto.
 fn diretorio_externo(real: &Path, home_real: &Path) -> bool {
-    home_real == Path::new("/") || !real.starts_with(home_real)
+    !real.starts_with(home_real)
 }
 
 /// Os nomes fixos de `denied_dirs` e, para os que existem, o destino resolvido (`canonicalize`,
