@@ -647,7 +647,7 @@ fn visitar_entradas(
     let depth = pendente.profundidade;
     let sob_denegado = pendente.denegado;
     let externo = diretorio_externo(&pendente.real, home.real);
-    let cobrar_negado = sob_denegado && depth > MAX_VARIANT_DEPTH;
+    let cobrar_negado = sob_denegado && depth < MAX_VARIANT_DEPTH;
     let entries = match std::fs::read_dir(dir) {
         Ok(entries) => entries,
         Err(e)
