@@ -524,6 +524,9 @@ fn visitar_entradas(
     let depth = pendente.profundidade;
     let sob_denegado = pendente.denegado;
     let externo = diretorio_externo(&pendente.real, home.real);
+    if externo {
+        paths.orcamento.restante = paths.orcamento.limite;
+    }
     let entries = match std::fs::read_dir(dir) {
         Ok(entries) => entries,
         Err(e)
