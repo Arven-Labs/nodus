@@ -1816,4 +1816,41 @@ mod tests {
         let erro = report(tmp.path(), &[tmp.path()], &[".ssh/id_ed25519".to_string()]).unwrap_err();
         assert!(format!("{erro:#}").contains(".ssh/id_ed25519"), "{erro:#}");
     }
+
+    /// P-29, Sessão 171: a varredura externa tem orçamento de entradas. O destino externo é
+    /// alcançado por um symlink de pasta no HOME (`.share -> <externo>`). Usa o `denied_paths`
+    /// real (sem parâmetro de limite) para provar o valor padrão: exatamente 100_000 entradas
+    /// externas passam; a 100_001ª recusa com o limite e o diretório lógico.
+    #[test]
+    fn denied_paths_recusa_acima_do_limite_de_entradas_externas() {
+        let tmp = TmpDir::novo();
+        let home = tmp.path().join("home");
+        let externo = tmp.path().join("externo");
+        fs::create_dir_all(&home).unwrap();
+        fs::create_dir_all(&externo).unwrap();
+        symlink(&externo, home.join(".share")).unwrap();
+        for i in 0..100_000 {
+            fs::File::create(externo.join(format!("f{i:06}"))).unwrap();
+        }
+        let no_limite = denied_paths(&home, &home);
+        assert!(
+            no_limite.is_ok(),
+            "exatamente 100000 entradas externas deviam ser aceitas: {:?}",
+            no_limite.err().map(|e| format!("{e:#}"))
+        );
+        fs::File::create(externo.join("f100000")).unwrap();
+        let acima = denied_paths(&home, &home);
+        let texto = match acima {
+            Ok(_) => String::new(),
+            Err(erro) => format!("{erro:#}"),
+        };
+        let dir = sem_controle(&home.join(".share"));
+        let esperado = format!(
+            "a varredura externa da denylist passou do limite de 100000 entradas (listando {dir})"
+        );
+        assert!(
+            texto.contains(&esperado),
+            "esperava a recusa pelo limite; veio: {texto:?}"
+        );
+    }
 }
