@@ -257,7 +257,8 @@ pub(crate) fn check_not_history(
     let alvo = resolver(&home.join(path))?;
     let history = resolver(history_path)?;
     conferir(&alvo, &history)?;
-    let origem = resolver(&dir.join(path))?;
+    let _ = dir;
+    let origem = resolver(&home.join(path))?;
     conferir(&origem, &history)?;
     Ok(())
 }
