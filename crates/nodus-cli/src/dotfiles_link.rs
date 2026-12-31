@@ -580,6 +580,42 @@ mod tests {
     }
 
     #[test]
+    fn ligar_arquivo_com_o_nome_da_pasta_acima_do_historico_e_recusado_sem_criar_nada() {
+        let mut c = cenario();
+        let alvo = ".local/state/nodus";
+        c.history = c.home.join(alvo).join("history.jsonl");
+        fs::create_dir_all(c.dir.join(".local/state")).unwrap();
+        fs::write(c.dir.join(alvo), b"alias x=y\n").unwrap();
+        let (resultado, saida) = roda(&c, alvo, true, "s\n");
+        let dito = match resultado {
+            Ok(outcome) => format!("{outcome:?}"),
+            Err(erro) => format!("{erro:#}"),
+        };
+        assert_eq!(dito, recusa_do_proprio_historico(alvo));
+        assert!(!c.home.join(".local").exists());
+        assert!(saida.trim().is_empty(), "{saida}");
+    }
+
+    #[test]
+    fn ligar_o_historico_com_dois_pontos_depois_de_pasta_ausente_e_recusado_sem_criar_nada() {
+        let mut c = cenario();
+        let alvo = "state/nodus/history.jsonl";
+        c.history = c.home.join("missing/../state/nodus/history.jsonl");
+        fs::create_dir_all(c.dir.join("state/nodus")).unwrap();
+        fs::write(c.dir.join(alvo), b"").unwrap();
+        assert!(!c.home.join("missing").exists());
+        let (resultado, saida) = roda(&c, alvo, true, "s\n");
+        let dito = match resultado {
+            Ok(outcome) => format!("{outcome:?}"),
+            Err(erro) => format!("{erro:#}"),
+        };
+        assert_eq!(dito, recusa_do_proprio_historico(alvo));
+        assert!(!c.home.join("missing").exists());
+        assert!(!c.home.join("state").exists());
+        assert!(saida.trim().is_empty(), "{saida}");
+    }
+
+    #[test]
     fn ligar_o_vizinho_do_historico_liga_e_grava() {
         let mut c = cenario();
         let alvo = ".local/state/nodus/outro.jsonl";
@@ -1226,6 +1262,29 @@ mod tests_lote {
         fs::create_dir_all(c.dir.join(alvo).parent().unwrap()).unwrap();
         fs::write(c.dir.join(alvo), b"").unwrap();
         c.history = c.home.join(alvo);
+        c.paths = [".bashrc", alvo].map(String::from).to_vec();
+        let (resultado, saida) = roda(&c, true, "s\n");
+        let dito = match resultado {
+            Ok(outcome) => format!("{outcome:?}"),
+            Err(erro) => format!("{erro:#}"),
+        };
+        assert_eq!(dito, "Linked(1)", "{saida}");
+        let pulado = format!("  {alvo}: pulado: {}\n", recusa_do_proprio_historico(alvo));
+        assert!(saida.contains(&pulado), "{saida}");
+        assert!(eh_link(&c, ".bashrc"));
+        assert!(!eh_link(&c, alvo));
+        let historico = crate::history::read(&c.history).unwrap();
+        assert_eq!(historico.len(), 1);
+        assert_eq!(historico[0].requested, [".bashrc"]);
+    }
+
+    #[test]
+    fn o_lote_pula_arquivo_com_o_nome_da_pasta_acima_do_historico_e_liga_o_resto() {
+        let mut c = cenario();
+        let alvo = ".local/state/nodus";
+        c.history = c.home.join(alvo).join("history.jsonl");
+        fs::create_dir_all(c.dir.join(".local/state")).unwrap();
+        fs::write(c.dir.join(alvo), b"x\n").unwrap();
         c.paths = [".bashrc", alvo].map(String::from).to_vec();
         let (resultado, saida) = roda(&c, true, "s\n");
         let dito = match resultado {
