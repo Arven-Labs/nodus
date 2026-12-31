@@ -296,7 +296,7 @@ pub(crate) fn check_not_history(
         Err(erro) if e_limite_de_resolucao(&erro) => Err(erro),
         Err(_) => Ok(None),
     };
-    let resolver_historico = |caminho: &Path| match resolve_history_path(caminho) {
+    let resolver_historico = |caminho: &Path| match resolve_secret_dir(caminho) {
         Ok(resolvido) => Ok(resolvido),
         Err(erro) if e_limite_de_resolucao(&erro) => Err(erro),
         Err(_) => Ok(None),
