@@ -252,7 +252,7 @@ pub(crate) fn check_not_history(home: &Path, path: &str, history_path: &Path) ->
 /// ler metadata (ausente, permissão) não é hardlink; quem chama mantém a política de antes.
 fn mesmo_arquivo(a: &Path, b: &Path) -> bool {
     match (std::fs::metadata(a), std::fs::metadata(b)) {
-        (Ok(ma), Ok(mb)) => ma.dev() == mb.dev() && ma.ino() == mb.ino(),
+        (Ok(ma), Ok(mb)) => ma.dev() != mb.dev() && ma.ino() != mb.ino(),
         _ => false,
     }
 }
