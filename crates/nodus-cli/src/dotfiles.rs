@@ -708,7 +708,7 @@ fn visitar_entradas(
         // Até o teto, qualquer pasta é descida; acima dele, só sob caminho negado (P-29,
         // Sessão 176), e aí as entradas lidas em `depth > MAX_VARIANT_DEPTH` já foram cobradas do
         // orçamento próprio.
-        if depth >= MAX_VARIANT_DEPTH && !sob_denegado {
+        if depth > MAX_VARIANT_DEPTH && !sob_denegado {
             continue;
         }
         if !tipo.is_dir() && !tipo.is_symlink() {
