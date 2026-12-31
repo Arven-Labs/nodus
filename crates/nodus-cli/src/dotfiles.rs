@@ -248,7 +248,7 @@ pub(crate) fn check_not_history(
     };
     let conferir = |candidato: &Option<PathBuf>, history: &Option<PathBuf>| -> Result<()> {
         if let (Some(candidato), Some(history)) = (candidato, history)
-            && (candidato == history || mesmo_arquivo(candidato, history))
+            && mesmo_arquivo(candidato, history)
         {
             bail!("o nodus grava o próprio histórico neste arquivo, então não o adota nem liga");
         }
