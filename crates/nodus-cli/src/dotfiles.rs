@@ -227,11 +227,7 @@ fn resolve_secret_dir_com_teto(
 /// com o nome dela), nem pasta-fonte cujo arquivo de origem é o histórico. Só protege o histórico do
 /// ambiente atual.
 pub(crate) fn check_not_history(home: &Path, path: &str, history_path: &Path) -> Result<()> {
-    let target = match resolve_secret_dir(&home.join(path)) {
-        Ok(target) => target,
-        Err(erro) if e_limite_de_resolucao(&erro) => return Err(erro),
-        Err(_) => None,
-    };
+    let target = resolve_secret_dir(&home.join(path)).unwrap_or_default();
     let history = match resolve_secret_dir(history_path) {
         Ok(history) => history,
         Err(erro) if e_limite_de_resolucao(&erro) => return Err(erro),
