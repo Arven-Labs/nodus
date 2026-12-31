@@ -106,6 +106,26 @@ const CONTAINS_HINT: &str = "Aponte `dotfiles_dir` para uma pasta que não o con
 /// acima dele a resolução falha fechada em vez de crescer a pilha sem limite.
 const MAX_RESOLVE_DEPTH: usize = 64;
 
+/// O teto de `MAX_RESOLVE_DEPTH` como erro próprio (P-29, Sessão 173): o `check_not_history`
+/// distingue este caso de permissão/laço para falhar fechado — sem resolver o alvo não dá para
+/// afirmar que ele não cai no histórico. O `Display` mantém o texto que os comandos já mostravam.
+#[derive(Debug)]
+struct LimiteDeResolucao {
+    original: PathBuf,
+}
+
+impl std::fmt::Display for LimiteDeResolucao {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "resolvendo {}: limite de {MAX_RESOLVE_DEPTH} níveis (cadeia de symlinks ou caminho profundo demais)",
+            sem_controle(&self.original)
+        )
+    }
+}
+
+impl std::error::Error for LimiteDeResolucao {}
+
 /// Resolve um caminho mesmo quando o destino ainda não existe (P-29): segue symlinks componente a
 /// componente, como o kernel faria, e devolve o caminho onde ele cairia. Usado nas pastas de segredo
 /// e em `check_not_history`. `None` quando um componente existente não é pasta (nada pode existir
@@ -124,10 +144,9 @@ fn resolve_secret_dir_com_teto(
     restante: usize,
 ) -> Result<Option<PathBuf>> {
     if restante == 0 {
-        bail!(
-            "resolvendo {}: limite de {MAX_RESOLVE_DEPTH} níveis (cadeia de symlinks ou caminho profundo demais)",
-            sem_controle(original)
-        );
+        return Err(anyhow::Error::new(LimiteDeResolucao {
+            original: original.to_path_buf(),
+        }));
     }
     match std::fs::canonicalize(path) {
         Ok(real) => return Ok(Some(real)),
@@ -185,24 +204,36 @@ fn resolve_secret_dir_com_teto(
 /// dois caminhos resolvidos, porque o `home` dos dotfiles é o real e o do histórico vem do texto cru
 /// de `HOME` ou `XDG_STATE_HOME`.
 ///
-/// Caminho que não resolve (permissão, laço de symlink, teto de profundidade) passa aqui. No
-/// histórico, quem recusa é o `history::check_before`, com o erro dele; um erro aqui viraria
-/// "pulado" no `link --all`. No destino, quem recusa são as checagens seguintes do `link`, com o
-/// texto de sempre.
+/// O teto de resolução do alvo (`LimiteDeResolucao`) falha fechado aqui: sem resolver `home/path`
+/// não dá para afirmar que ele não cai no histórico (um caminho >64 níveis que igualava o histórico
+/// passava, criava o arquivo do histórico antes da confirmação e depois falhava com `EEXIST`; P-29,
+/// Sessão 173). Erros de permissão e laço do alvo continuam passando: quem os recusa são as
+/// checagens seguintes do `link`/`adopt`, com o texto de sempre. Do histórico, o erro de resolução
+/// continua passando aqui (quem recusa é o `history::check_before`, antes de qualquer escrita; um
+/// erro aqui viraria "pulado" no `link --all`).
 ///
 /// Não vê hardlink, bind mount, nome que só difere em maiúsculas num sistema de arquivos que as
 /// ignora, `..` depois de pasta ausente no `XDG_STATE_HOME`, pasta acima do histórico (um arquivo
 /// com o nome dela), nem pasta-fonte cujo arquivo de origem é o histórico. Só protege o histórico do
 /// ambiente atual.
 pub(crate) fn check_not_history(home: &Path, path: &str, history_path: &Path) -> Result<()> {
-    if let (Ok(Some(target)), Ok(Some(history))) = (
-        resolve_secret_dir(&home.join(path)),
-        resolve_secret_dir(history_path),
-    ) && target == history
+    let target = match resolve_secret_dir(&home.join(path)) {
+        Ok(target) => target,
+        Err(erro) if e_limite_de_resolucao(&erro) => return Err(erro),
+        Err(_) => None,
+    };
+    if let (Some(target), Ok(Some(history))) = (target, resolve_secret_dir(history_path))
+        && target == history
     {
         bail!("o nodus grava o próprio histórico neste arquivo, então não o adota nem liga");
     }
     Ok(())
+}
+
+/// O erro é o teto de `resolve_secret_dir`? Olha a cadeia inteira do `anyhow` (contexto incluso).
+fn e_limite_de_resolucao(erro: &anyhow::Error) -> bool {
+    erro.chain()
+        .any(|causa| causa.downcast_ref::<LimiteDeResolucao>().is_some())
 }
 
 /// Teto de profundidade de `denied_paths` (P-29): o nível 1 é o filho direto do HOME; um
