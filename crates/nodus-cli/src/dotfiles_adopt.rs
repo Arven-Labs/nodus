@@ -461,6 +461,52 @@ mod fluxo_tests {
     }
 
     #[test]
+    fn adotar_com_destino_na_pasta_fonte_igual_ao_historico_ainda_inexistente_e_recusado() {
+        let mut c = cenario();
+        let alvo = "history.jsonl";
+        c.dir = c._tmp.path().join("state/nodus");
+        fs::create_dir_all(&c.dir).unwrap();
+        c.history = c.dir.join(alvo);
+        fs::write(c.home.join(alvo), b"x\n").unwrap();
+        let (resultado, saida) = roda(&c, alvo, true, "s\n");
+        let dito = match resultado {
+            Ok(outcome) => format!("{outcome:?}"),
+            Err(erro) => format!("{erro:#}"),
+        };
+        assert_eq!(dito, recusa_do_proprio_historico(alvo));
+        assert!(!c.history.exists());
+        assert_eq!(fs::read(c.home.join(alvo)).unwrap(), b"x\n");
+        assert!(saida.trim().is_empty(), "{saida}");
+    }
+
+    #[test]
+    fn adotar_com_destino_hardlink_do_historico_e_recusado() {
+        let mut c = cenario();
+        let alvo = ".profile";
+        let comando = ["nodusctl", "dotfiles", "adopt", "--", ".profile"].map(String::from);
+        let entrada = entry_from_adopt(".profile", "/tmp/dot", &comando, 1_700_000_000);
+        crate::history::append(&c.history, &entrada).unwrap();
+        let antes = fs::read(&c.history).unwrap();
+        fs::write(c.home.join(alvo), b"x\n").unwrap();
+        fs::hard_link(&c.history, c.dir.join(alvo)).unwrap();
+        let (resultado, saida) = roda(&c, alvo, true, "s\n");
+        let dito = match resultado {
+            Ok(outcome) => format!("{outcome:?}"),
+            Err(erro) => format!("{erro:#}"),
+        };
+        assert_eq!(dito, recusa_do_proprio_historico(alvo));
+        assert_eq!(fs::read(&c.history).unwrap(), antes);
+        assert_eq!(fs::read(c.home.join(alvo)).unwrap(), b"x\n");
+        assert!(
+            fs::symlink_metadata(c.dir.join(alvo))
+                .unwrap()
+                .file_type()
+                .is_file()
+        );
+        assert!(saida.trim().is_empty(), "{saida}");
+    }
+
+    #[test]
     fn adotar_com_historico_no_teto_de_resolucao_falha_fechado_sem_plano_nem_escrita() {
         let mut c = cenario();
         let mut partes: Vec<String> = (0..70).map(|i| format!("d{i:02}")).collect();

@@ -232,9 +232,9 @@ fn resolve_secret_dir_com_teto(
 ///
 /// Cobre hardlink e qualquer mesmo inode que `metadata` devolva para os dois caminhos (bind mount
 /// e caixa em FS que ignora maiúsculas não foram medidos). Erro ao ler `metadata` devolve `false`
-/// (fail-open, mantida a política anterior de permissão/laço do alvo). Não vê `..` depois de
-/// pasta ausente no `XDG_STATE_HOME` nem pasta acima do histórico (um arquivo com o nome dela).
-/// Só protege o histórico do ambiente atual.
+/// (fail-open, mantida a política anterior de permissão/laço do alvo e da origem). Não vê `..`
+/// depois de pasta ausente no `XDG_STATE_HOME` nem pasta acima do histórico (um arquivo com o nome
+/// dela). Só protege o histórico do ambiente atual.
 pub(crate) fn check_not_history(
     home: &Path,
     dir: &Path,
@@ -246,19 +246,19 @@ pub(crate) fn check_not_history(
         Err(erro) if e_limite_de_resolucao(&erro) => Err(erro),
         Err(_) => Ok(None),
     };
+    let conferir = |candidato: &Option<PathBuf>, history: &Option<PathBuf>| -> Result<()> {
+        if let (Some(candidato), Some(history)) = (candidato, history)
+            && (candidato == history || mesmo_arquivo(candidato, history))
+        {
+            bail!("o nodus grava o próprio histórico neste arquivo, então não o adota nem liga");
+        }
+        Ok(())
+    };
     let alvo = resolver(&home.join(path))?;
     let history = resolver(history_path)?;
-    if let (Some(alvo), Some(history)) = (&alvo, &history)
-        && (alvo == history || mesmo_arquivo(alvo, history))
-    {
-        bail!("o nodus grava o próprio histórico neste arquivo, então não o adota nem liga");
-    }
+    conferir(&alvo, &history)?;
     let origem = resolver(&dir.join(path))?;
-    if let (Some(origem), Some(history)) = (&origem, &history)
-        && (origem == history || mesmo_arquivo(origem, history))
-    {
-        bail!("o nodus grava o próprio histórico neste arquivo, então não o adota nem liga");
-    }
+    conferir(&origem, &history)?;
     Ok(())
 }
 

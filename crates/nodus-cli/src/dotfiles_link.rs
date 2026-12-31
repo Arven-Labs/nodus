@@ -654,6 +654,23 @@ mod tests {
     /// O teto do histórico também falha fechado antes do plano, mesmo com alvo simples: sem
     /// resolver o histórico não dá para afirmar que o alvo não é ele (alias/symlink pendurado).
     #[test]
+    fn ligar_com_origem_na_pasta_fonte_profunda_demais_falha_fechado_sem_plano_nem_escrita() {
+        let mut c = cenario();
+        let alvo = caminho_profundo_demais();
+        let alvo_home = c.home.join(&alvo);
+        fs::create_dir_all(alvo_home.parent().unwrap()).unwrap();
+        fs::write(&alvo_home, b"x\n").unwrap();
+        let origem = c.dir.join(&alvo);
+        let (resultado, saida) = roda(&c, &alvo, true, "s\n");
+        let dito = format!("{:#}", resultado.unwrap_err());
+        assert!(dito.contains(&frase_do_teto(&origem)), "{dito}");
+        assert!(dito.contains("dotfile"), "{dito}");
+        assert!(saida.trim().is_empty(), "{saida}");
+        assert!(!origem.exists());
+        assert_eq!(fs::read(&alvo_home).unwrap(), b"x\n");
+    }
+
+    #[test]
     fn ligar_com_historico_profundo_demais_falha_fechado_sem_plano_nem_escrita() {
         let mut c = cenario();
         c.history = c.home.join(caminho_profundo_demais());
