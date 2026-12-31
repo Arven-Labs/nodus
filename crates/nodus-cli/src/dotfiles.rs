@@ -678,7 +678,7 @@ fn visitar_entradas(
         if externo {
             paths.orcamento.gastar(dir)?;
         }
-        if cobrar_negado {
+        if !cobrar_negado {
             paths.orcamento_negado.gastar(dir)?;
         }
         entradas.push((entry.file_name(), entry));
