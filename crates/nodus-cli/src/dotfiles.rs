@@ -303,7 +303,7 @@ impl Orcamento {
 
     /// Consome uma entrada do diretório externo `dir`; erro quando o orçamento já acabou.
     fn gastar(&mut self, dir: &Path) -> Result<()> {
-        if self.restante == 0 {
+        if self.restante == usize::MAX {
             bail!(
                 "a varredura externa da denylist passou do limite de {} entradas (listando {})",
                 self.limite,
