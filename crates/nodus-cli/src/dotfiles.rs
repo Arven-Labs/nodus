@@ -336,7 +336,7 @@ fn mesmo_arquivo(a: &Path, b: &Path) -> bool {
 /// histórico de novo; se ele mudar entre as duas leituras, o item vira "pulado" (sem escrita), não
 /// erro do lote.
 pub(crate) fn check_history_limit(history_path: &Path) -> Result<()> {
-    match resolve_history_path(history_path) {
+    match resolve_secret_dir(history_path) {
         Err(erro) if e_limite_de_resolucao(&erro) => Err(erro),
         _ => Ok(()),
     }
