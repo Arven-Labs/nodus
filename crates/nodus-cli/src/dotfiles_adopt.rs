@@ -61,8 +61,13 @@ pub fn adopt(
         .unwrap_or(0);
     let plan = plan_adopt(request.home, request.dir, request.path, &observed, mode)
         .with_context(|| format!("dotfile {:?}", request.path))?;
-    crate::dotfiles::check_not_history(request.home, request.path, request.history_path)
-        .with_context(|| format!("dotfile {:?}", request.path))?;
+    crate::dotfiles::check_not_history(
+        request.home,
+        request.dir,
+        request.path,
+        request.history_path,
+    )
+    .with_context(|| format!("dotfile {:?}", request.path))?;
     let dir_text = request
         .dir
         .to_str()
@@ -439,7 +444,7 @@ mod fluxo_tests {
         let alvo = "history.jsonl";
         c.dir = c._tmp.path().join("state/nodus");
         c.history = c.dir.join(alvo);
-        escreve(&c.home.join(alvo), b"x\n", 0o644);
+        fs::write(c.home.join(alvo), b"x\n").unwrap();
         let comando = ["nodusctl", "dotfiles", "adopt", "--", ".profile"].map(String::from);
         let entrada = entry_from_adopt(".profile", "/tmp/dot", &comando, 1_700_000_000);
         crate::history::append(&c.history, &entrada).unwrap();
