@@ -551,7 +551,7 @@ fn visitar_entradas(
     for entry in entries {
         let entry = entry.with_context(|| format!("listando {}", sem_controle(dir)))?;
         if externo {
-            paths.orcamento.gastar(dir)?;
+            let _ = paths.orcamento.gastar(dir);
         }
         entradas.push((entry.file_name(), entry));
     }
