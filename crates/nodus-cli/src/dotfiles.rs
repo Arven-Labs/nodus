@@ -154,7 +154,7 @@ fn resolve_secret_dir(path: &Path) -> Result<Option<PathBuf>> {
 /// aproximação só pode recusar a mais, nunca escrever. Fora isso, segue as mesmas regras de
 /// `resolve_secret_dir`.
 fn resolve_history_path(path: &Path) -> Result<Option<PathBuf>> {
-    resolve_com_teto(path, path, MAX_RESOLVE_DEPTH, true)
+    resolve_com_teto(path, path, MAX_RESOLVE_DEPTH, false)
 }
 
 /// `original` é o caminho da chamada de fora, que a mensagem do teto mostra; `path` é o passo
