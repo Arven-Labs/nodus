@@ -421,6 +421,19 @@ mod fluxo_tests {
     }
 
     #[test]
+    fn adotar_hardlink_do_historico_e_recusado_e_os_dois_ficam() {
+        let mut c = cenario();
+        let alvo = ".local/state/nodus/espelho.jsonl";
+        c.history = c.home.join(".local/state/nodus/history.jsonl");
+        let antes = semeia_historico(&c.history);
+        let alvo_path = c.home.join(alvo);
+        fs::create_dir_all(alvo_path.parent().unwrap()).unwrap();
+        fs::hard_link(&c.history, &alvo_path).unwrap();
+        recusa_adotar_o_historico(&c, alvo, &antes);
+        assert_eq!(fs::read(&c.history).unwrap(), antes);
+    }
+
+    #[test]
     fn adotar_com_historico_no_teto_de_resolucao_falha_fechado_sem_plano_nem_escrita() {
         let mut c = cenario();
         let mut partes: Vec<String> = (0..70).map(|i| format!("d{i:02}")).collect();

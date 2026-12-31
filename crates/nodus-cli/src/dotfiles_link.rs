@@ -434,6 +434,59 @@ mod tests {
     }
 
     #[test]
+    fn ligar_destino_com_hardlink_do_historico_diz_o_motivo_e_nao_manda_apagar() {
+        let mut c = cenario();
+        let alvo = ".local/state/nodus/espelho.jsonl";
+        fs::create_dir_all(c.dir.join(alvo).parent().unwrap()).unwrap();
+        fs::write(c.dir.join(alvo), b"x\n").unwrap();
+        c.history = c.home.join(".local/state/nodus/history.jsonl");
+        let comando = ["nodusctl", "dotfiles", "link", "--", ".profile"].map(String::from);
+        let entrada = entry_from_link(".profile", "/tmp/dot", &comando, 1_700_000_000);
+        crate::history::append(&c.history, &entrada).unwrap();
+        let antes = fs::read(&c.history).unwrap();
+        let alvo_path = c.home.join(alvo);
+        fs::hard_link(&c.history, &alvo_path).unwrap();
+        let (resultado, saida) = roda(&c, alvo, true, "s\n");
+        let dito = match resultado {
+            Ok(outcome) => format!("{outcome:?}"),
+            Err(erro) => format!("{erro:#}"),
+        };
+        assert_eq!(dito, recusa_do_proprio_historico(alvo));
+        assert_eq!(fs::read(&c.history).unwrap(), antes);
+        assert_eq!(fs::read(&alvo_path).unwrap(), antes);
+        assert!(!saida.contains("apague"), "{saida}");
+        assert!(!saida.contains("Executar?"), "{saida}");
+    }
+
+    #[test]
+    fn ligar_destino_symlink_para_hardlink_do_historico_diz_o_motivo_e_nao_manda_apagar() {
+        let mut c = cenario();
+        let espelho = ".local/state/nodus/espelho.jsonl";
+        let alvo = ".local/state/nodus/atalho.jsonl";
+        fs::create_dir_all(c.dir.join(alvo).parent().unwrap()).unwrap();
+        fs::write(c.dir.join(alvo), b"x\n").unwrap();
+        c.history = c.home.join(".local/state/nodus/history.jsonl");
+        let comando = ["nodusctl", "dotfiles", "link", "--", ".profile"].map(String::from);
+        let entrada = entry_from_link(".profile", "/tmp/dot", &comando, 1_700_000_000);
+        crate::history::append(&c.history, &entrada).unwrap();
+        let antes = fs::read(&c.history).unwrap();
+        let espelho_path = c.home.join(espelho);
+        fs::hard_link(&c.history, &espelho_path).unwrap();
+        symlink(&espelho_path, c.home.join(alvo)).unwrap();
+        let (resultado, saida) = roda(&c, alvo, true, "s\n");
+        let dito = match resultado {
+            Ok(outcome) => format!("{outcome:?}"),
+            Err(erro) => format!("{erro:#}"),
+        };
+        assert_eq!(dito, recusa_do_proprio_historico(alvo));
+        assert_eq!(fs::read(&c.history).unwrap(), antes);
+        assert_eq!(fs::read(&espelho_path).unwrap(), antes);
+        assert_eq!(fs::read_link(c.home.join(alvo)).unwrap(), espelho_path);
+        assert!(!saida.contains("apague"), "{saida}");
+        assert!(!saida.contains("Executar?"), "{saida}");
+    }
+
+    #[test]
     fn destino_que_e_symlink_em_laco_continua_dizendo_que_ja_existe() {
         let mut c = cenario();
         c.history = c.home.join(".local/state/nodus/history.jsonl");
@@ -1119,6 +1172,37 @@ mod tests_lote {
         let historico = crate::history::read(&c.history).unwrap();
         assert_eq!(historico.len(), 1);
         assert_eq!(historico[0].requested, [".bashrc"]);
+    }
+
+    #[test]
+    fn o_lote_pula_o_hardlink_do_historico_com_o_motivo_e_liga_o_resto() {
+        let mut c = cenario();
+        let alvo = ".local/state/nodus/espelho.jsonl";
+        fs::create_dir_all(c.dir.join(alvo).parent().unwrap()).unwrap();
+        fs::write(c.dir.join(alvo), b"x\n").unwrap();
+        c.history = c.home.join(".local/state/nodus/history.jsonl");
+        let comando = ["nodusctl", "dotfiles", "link", "--", ".profile"].map(String::from);
+        let entrada = entry_from_link(".profile", "/tmp/dot", &comando, 1_700_000_000);
+        crate::history::append(&c.history, &entrada).unwrap();
+        let antes = fs::read(&c.history).unwrap();
+        let alvo_path = c.home.join(alvo);
+        fs::hard_link(&c.history, &alvo_path).unwrap();
+        c.paths = [".bashrc", alvo].map(String::from).to_vec();
+        let (resultado, saida) = roda(&c, true, "s\n");
+        let pulado = format!("  {alvo}: pulado: {}\n", recusa_do_proprio_historico(alvo));
+        assert!(saida.contains(&pulado), "{saida}");
+        assert_eq!(resultado.unwrap(), BatchOutcome::Linked(1));
+        assert!(eh_link(&c, ".bashrc"));
+        assert!(
+            fs::symlink_metadata(&alvo_path)
+                .unwrap()
+                .file_type()
+                .is_file()
+        );
+        let historico = crate::history::read(&c.history).unwrap();
+        let pedidos: Vec<_> = historico.iter().map(|e| e.requested[0].as_str()).collect();
+        assert_eq!(pedidos, [".profile", ".bashrc"]);
+        assert!(fs::read(&c.history).unwrap().len() > antes.len());
     }
 
     // --- o histórico é conferido antes da pergunta (P-26) ---
