@@ -269,6 +269,7 @@ pub fn link_all(
     output: &mut impl Write,
 ) -> Result<BatchOutcome> {
     let dir_text = dir_as_text(request.dir)?;
+    crate::dotfiles::check_history_limit(request.history_path)?;
     let mut ready = Vec::new();
     let mut skipped = Vec::new();
     for path in request.paths {
@@ -499,6 +500,13 @@ mod tests {
         partes.join("/")
     }
 
+    fn frase_do_teto(caminho: &std::path::Path) -> String {
+        format!(
+            "resolvendo {}: limite de 64 níveis (cadeia de symlinks ou caminho profundo demais)",
+            caminho.display()
+        )
+    }
+
     /// Antes o erro de teto era engolido: o plano saía, o histórico era criado e o `link`
     /// morria com `EEXIST`; agora recusa antes de mostrar o plano e não cria nada.
     #[test]
@@ -510,12 +518,10 @@ mod tests {
         fs::write(&origem, b"").unwrap();
         c.history = c.home.join(&alvo);
         let (resultado, saida) = roda(&c, &alvo, true, "s\n");
-        let dito = match resultado {
-            Ok(outcome) => format!("{outcome:?}"),
-            Err(erro) => format!("{erro:#}"),
-        };
-        assert!(dito.contains("limite de 64 níveis"), "{dito}");
-        assert!(!saida.contains("Executar?"), "{saida}");
+        let dito = format!("{:#}", resultado.unwrap_err());
+        assert!(dito.contains(&frase_do_teto(&c.home.join(&alvo))), "{dito}");
+        assert!(dito.contains("dotfile"), "{dito}");
+        assert!(saida.trim().is_empty(), "{saida}");
         assert!(
             fs::read_dir(&c.home).unwrap().next().is_none(),
             "criou algo no HOME"
@@ -534,16 +540,31 @@ mod tests {
         fs::write(&origem, b"").unwrap();
         c.history = c.tmp.path().join("state/nodus/history.jsonl");
         let (resultado, saida) = roda(&c, &alvo, true, "s\n");
-        let dito = match resultado {
-            Ok(outcome) => format!("{outcome:?}"),
-            Err(erro) => format!("{erro:#}"),
-        };
-        assert!(dito.contains("limite de 64 níveis"), "{dito}");
-        assert!(!saida.contains("Executar?"), "{saida}");
+        let dito = format!("{:#}", resultado.unwrap_err());
+        assert!(dito.contains(&frase_do_teto(&c.home.join(&alvo))), "{dito}");
+        assert!(saida.trim().is_empty(), "{saida}");
         assert!(
             fs::read_dir(&c.home).unwrap().next().is_none(),
             "criou algo no HOME"
         );
+        assert!(!c.history.exists());
+    }
+
+    /// O teto do histórico também falha fechado antes do plano, mesmo com alvo simples: sem
+    /// resolver o histórico não dá para afirmar que o alvo não é ele (alias/symlink pendurado).
+    #[test]
+    fn ligar_com_historico_profundo_demais_falha_fechado_sem_plano_nem_escrita() {
+        let mut c = cenario();
+        c.history = c.home.join(caminho_profundo_demais());
+        let (resultado, saida) = roda(&c, ".bashrc", true, "s\n");
+        let dito = format!("{:#}", resultado.unwrap_err());
+        assert!(dito.contains(&frase_do_teto(&c.history)), "{dito}");
+        assert!(saida.trim().is_empty(), "{saida}");
+        assert!(
+            fs::read_dir(&c.home).unwrap().next().is_none(),
+            "criou algo no HOME"
+        );
+        assert!(!c.history.exists());
     }
 
     // --- o histórico é conferido antes da pergunta (P-26) ---
@@ -1049,6 +1070,32 @@ mod tests_lote {
         confere_recusa(&dito, "dotfiles link --all", "Nada foi alterado.");
         assert!(!saida.contains("pulado"), "{saida}");
         assert!(fs::read_dir(&c.home).unwrap().next().is_none());
+    }
+
+    /// O teto do histórico recusa o lote inteiro antes do plano, sem virar "pulado" em todos nem
+    /// criar a pasta profunda do histórico.
+    #[test]
+    fn historico_no_teto_de_resolucao_recusa_o_lote_com_erro_e_nao_pula_os_itens() {
+        let mut c = cenario();
+        let mut partes: Vec<String> = (0..70).map(|i| format!("d{i:02}")).collect();
+        partes.push("history.jsonl".to_string());
+        c.history = c.home.join(partes.join("/"));
+        let (resultado, saida) = roda(&c, true, "s\n");
+        let dito = format!("{:#}", resultado.unwrap_err());
+        assert!(
+            dito.contains(&format!(
+                "resolvendo {}: limite de 64 níveis (cadeia de symlinks ou caminho profundo demais)",
+                c.history.display()
+            )),
+            "{dito}"
+        );
+        assert!(saida.trim().is_empty(), "{saida}");
+        assert!(!saida.contains("pulado"), "{saida}");
+        assert!(
+            fs::read_dir(&c.home).unwrap().next().is_none(),
+            "criou algo no HOME"
+        );
+        assert!(!c.history.exists());
     }
 
     #[test]
