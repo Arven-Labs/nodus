@@ -1056,12 +1056,12 @@ mod tests {
     fn resolve_history_path_sobe_dois_pontos_depois_de_pasta_ausente_e_resolve_sob_arquivo() {
         let tmp = TmpDir::novo();
         let home = tmp.path().join("home");
-        fs::create_dir_all(home.join(".local/state/nodus")).unwrap();
+        fs::create_dir_all(home.join("state/nodus")).unwrap();
         let home = std::fs::canonicalize(&home).unwrap();
         let sob_ausente = home.join("missing/../state/nodus/history.jsonl");
         assert_eq!(
             resolve_history_path(&sob_ausente).unwrap(),
-            Some(home.join(".local/state/nodus/history.jsonl"))
+            Some(home.join("state/nodus/history.jsonl"))
         );
         assert_eq!(resolve_secret_dir(&sob_ausente).unwrap(), None);
         fs::write(home.join("arquivo"), b"x\n").unwrap();
