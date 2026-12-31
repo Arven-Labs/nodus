@@ -204,12 +204,7 @@ fn resolve_com_teto(
                     .with_context(|| format!("resolvendo {}", sem_controle(&parent_real)));
             }
         }
-        return Ok(Some(
-            parent_real
-                .parent()
-                .unwrap_or(parent_real.as_path())
-                .to_path_buf(),
-        ));
+        return Ok(Some(parent_real));
     }
     let Some(name) = path.file_name() else {
         return Ok(None);
