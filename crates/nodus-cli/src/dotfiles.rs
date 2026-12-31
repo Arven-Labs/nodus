@@ -221,7 +221,7 @@ fn resolve_com_teto(
         return Ok(None);
     };
     match std::fs::symlink_metadata(&parent_real) {
-        Ok(meta) if !meta.is_dir() && !historico => return Ok(None),
+        Ok(meta) if !meta.is_dir() => return Ok(None),
         Ok(_) => {}
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
         Err(e) if historico && e.kind() == std::io::ErrorKind::NotADirectory => {}
