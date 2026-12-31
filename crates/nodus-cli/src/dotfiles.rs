@@ -1905,6 +1905,13 @@ mod tests {
         );
     }
 
+    fn recusa_do_orcamento(home: &Path, limite: usize) -> String {
+        match denied_paths_com_limite(home, home, limite) {
+            Ok(_) => panic!("esperava a recusa pelo orçamento externo"),
+            Err(erro) => format!("{erro:#}"),
+        }
+    }
+
     #[test]
     fn entradas_do_home_nao_consomem_orcamento_externo() {
         let tmp = TmpDir::novo();
@@ -1923,10 +1930,7 @@ mod tests {
         assert!(paths.variantes.is_empty() && paths.descendentes.is_empty());
 
         fs::write(externo.join("a"), "x").unwrap();
-        let erro = format!(
-            "{:#}",
-            denied_paths_com_limite(&home, &home, 0).unwrap_err()
-        );
+        let erro = recusa_do_orcamento(&home, 0);
         let dir = sem_controle(&home.join(".share"));
         assert_eq!(
             erro,
@@ -1950,10 +1954,7 @@ mod tests {
         symlink(&externo, home.join(".local/share")).unwrap();
         // `.local/share` (2 entradas: `a` e `sub`) + `.local/share/sub` (2: `b` e `c`) = 4.
         assert!(denied_paths_com_limite(&home, &home, 4).is_ok());
-        let erro = format!(
-            "{:#}",
-            denied_paths_com_limite(&home, &home, 3).unwrap_err()
-        );
+        let erro = recusa_do_orcamento(&home, 3);
         let dir_sub = sem_controle(&home.join(".local/share/sub"));
         assert_eq!(
             erro,
@@ -1961,10 +1962,7 @@ mod tests {
                 "a varredura externa da denylist passou do limite de 3 entradas (listando {dir_sub})"
             )
         );
-        let erro = format!(
-            "{:#}",
-            denied_paths_com_limite(&home, &home, 1).unwrap_err()
-        );
+        let erro = recusa_do_orcamento(&home, 1);
         let dir = sem_controle(&home.join(".local/share"));
         assert_eq!(
             erro,
@@ -1984,10 +1982,7 @@ mod tests {
         fs::create_dir_all(&externo).unwrap();
         fs::write(externo.join("a"), "x").unwrap();
         symlink(&externo, home.join(".share\u{1b}[31m")).unwrap();
-        let erro = format!(
-            "{:#}",
-            denied_paths_com_limite(&home, &home, 0).unwrap_err()
-        );
+        let erro = recusa_do_orcamento(&home, 0);
         let dir = sem_controle(&home.join(".share\u{1b}[31m"));
         assert!(
             erro.contains(&format!("(listando {dir})"))
