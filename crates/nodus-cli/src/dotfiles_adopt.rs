@@ -63,7 +63,7 @@ pub fn adopt(
         .with_context(|| format!("dotfile {:?}", request.path))?;
     crate::dotfiles::check_not_history(
         request.home,
-        request.dir,
+        request.home,
         request.path,
         request.history_path,
     )
