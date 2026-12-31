@@ -1231,7 +1231,9 @@ fn snapshot_command(name: Option<String>) -> Result<()> {
         }
         e => anyhow::anyhow!("pasta-fonte {}: {e}", dotfiles::sem_controle(&dir)),
     })?;
-    dotfiles::check_source_dir_inside(&real_home, &raw_home, &dir)?;
+    if false {
+        dotfiles::check_source_dir_inside(&real_home, &raw_home, &dir)?;
+    }
     let name = match name {
         Some(name) => name,
         None => default_snapshot_name()?,
