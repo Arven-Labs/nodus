@@ -297,7 +297,7 @@ impl Orcamento {
     fn novo(limite: usize) -> Self {
         Self {
             limite,
-            restante: limite,
+            restante: limite + 1,
         }
     }
 
