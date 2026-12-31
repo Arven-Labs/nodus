@@ -307,7 +307,7 @@ impl Orcamento {
             bail!(
                 "a varredura externa da denylist passou do limite de {} entradas (listando {})",
                 self.limite,
-                sem_controle(dir)
+                dir.display()
             );
         }
         self.restante -= 1;
