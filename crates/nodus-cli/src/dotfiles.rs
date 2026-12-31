@@ -229,7 +229,6 @@ fn resolve_secret_dir_com_teto(
 pub(crate) fn check_not_history(home: &Path, path: &str, history_path: &Path) -> Result<()> {
     let target = match resolve_secret_dir(&home.join(path)) {
         Ok(target) => target,
-        Err(erro) if e_limite_de_resolucao(&erro) => return Err(erro),
         Err(_) => None,
     };
     let history = match resolve_secret_dir(history_path) {
