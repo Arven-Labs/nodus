@@ -3283,3 +3283,101 @@ fn dir_set_e_link_all_falham_fechado_acima_do_limite_de_entradas_sob_caminho_neg
     );
     let _ = std::fs::remove_dir_all(&profundo);
 }
+
+/// P-29, Sessão 177: orçamento de entradas da descida sob caminho negado (Sessão 176) nos outros
+/// quatro comandos que passam pelo `check_secret_dirs`. Com `.claude/d/d/d/d/d` (pasta no nível 6,
+/// entradas no nível 7) contendo 100.001 arquivos, `adopt`, `link`, `snapshot` e `history undo`
+/// falham fechado com o limite, com saída padrão vazia e sem efeito (arquivo do HOME, pasta-fonte,
+/// snapshots, symlink e histórico ficam intactos). Acumula os quatro casos para que uma mutação
+/// que desliga o orçamento mostre todos de uma vez. O HOME é symlink (cenario), então a fiação
+/// com real ≠ cru também é exercitada.
+#[test]
+fn adopt_link_snapshot_e_undo_falham_fechado_acima_do_limite_de_entradas_sob_caminho_negado() {
+    let c = cenario("orcamento-negado-comandos");
+    let fonte = c.raiz.join("dotfiles");
+    std::fs::create_dir_all(&fonte).unwrap();
+    std::fs::write(fonte.join(".bashrc"), "# na fonte\n").unwrap();
+    escrever_config(
+        &c,
+        &format!(
+            "version = 1\ndotfiles_dir = {:?}\n",
+            fonte.to_str().unwrap()
+        ),
+    );
+    let profundo = c.real.join(".claude/d/d/d/d/d");
+    std::fs::create_dir_all(&profundo).unwrap();
+    for i in 0..100_001 {
+        std::fs::File::create(profundo.join(format!("f{i:06}"))).unwrap();
+    }
+    let esperado = format!(
+        "a varredura sob caminho negado da denylist passou do limite de 100000 entradas (listando {})",
+        profundo.display()
+    );
+    let historico = c.raiz.join("state/nodus/history.jsonl");
+    let mut errados = Vec::new();
+
+    // adopt: o arquivo do HOME continua comum, nada vai para a fonte nem para o histórico.
+    let adotar = c.real.join(".profile");
+    std::fs::write(&adotar, "# no HOME\n").unwrap();
+    let r = rodar(&c, &c.home, &["dotfiles", "adopt", ".profile"]);
+    if !(!r.sucesso
+        && r.stderr.contains(&esperado)
+        && r.stdout.is_empty()
+        && std::fs::symlink_metadata(&adotar).is_ok_and(|meta| meta.is_file())
+        && !fonte.join(".profile").exists()
+        && !historico.exists())
+    {
+        errados.push(format!(
+            "adopt: sucesso={} stdout={} stderr={}",
+            r.sucesso, r.stdout, r.stderr
+        ));
+    }
+
+    // link: nada é criado no HOME.
+    let r = rodar(&c, &c.home, &["dotfiles", "link", ".bashrc"]);
+    if !(!r.sucesso
+        && r.stderr.contains(&esperado)
+        && r.stdout.is_empty()
+        && std::fs::symlink_metadata(c.real.join(".bashrc")).is_err()
+        && !historico.exists())
+    {
+        errados.push(format!(
+            "link: sucesso={} stdout={} stderr={}",
+            r.sucesso, r.stdout, r.stderr
+        ));
+    }
+
+    // snapshot: nada é gravado em `.nodus` na pasta-fonte.
+    let r = rodar(&c, &c.home, &["snapshot", "--name", "teste"]);
+    if !(!r.sucesso
+        && r.stderr.contains(&esperado)
+        && r.stdout.is_empty()
+        && !fonte.join(".nodus").exists())
+    {
+        errados.push(format!(
+            "snapshot: sucesso={} stdout={} stderr={}",
+            r.sucesso, r.stdout, r.stderr
+        ));
+    }
+
+    // history undo: o symlink e o histórico ficam intactos.
+    symlink(fonte.join(".bashrc"), c.real.join(".bashrc")).unwrap();
+    escrever_historico_dotfile(&c, "link", &fonte);
+    let antes = std::fs::read(&historico).unwrap();
+    let r = rodar(&c, &c.home, &["history", "undo", "1"]);
+    if !(!r.sucesso
+        && r.stderr.contains(&esperado)
+        && r.stdout.is_empty()
+        && std::fs::read_link(c.real.join(".bashrc"))
+            .is_ok_and(|alvo| alvo == fonte.join(".bashrc"))
+        && std::fs::read(&historico).unwrap() == antes)
+    {
+        errados.push(format!(
+            "history undo: sucesso={} stdout={} stderr={}",
+            r.sucesso, r.stdout, r.stderr
+        ));
+    }
+
+    assert!(errados.is_empty(), "{errados:#?}");
+    let _ = std::fs::remove_dir_all(&profundo);
+}
