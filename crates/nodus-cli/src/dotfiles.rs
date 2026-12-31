@@ -523,7 +523,7 @@ fn visitar_entradas(
     let dir = pendente.logico.as_path();
     let depth = pendente.profundidade;
     let sob_denegado = pendente.denegado;
-    let externo = diretorio_externo(&pendente.real, home.real);
+    let externo = diretorio_externo(&pendente.real, home.real) && pendente.profundidade == 2;
     let entries = match std::fs::read_dir(dir) {
         Ok(entries) => entries,
         Err(e)
