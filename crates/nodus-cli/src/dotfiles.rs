@@ -143,7 +143,7 @@ impl std::error::Error for LimiteDeResolucao {}
 /// (nada pode existir ali, como sob um `~/.config` arquivo comum) ou há `..` depois de pasta
 /// ausente. Erro de resolução (permissão, loop de symlink, teto de profundidade) sobe.
 fn resolve_secret_dir(path: &Path) -> Result<Option<PathBuf>> {
-    resolve_com_teto(path, path, MAX_RESOLVE_DEPTH, false)
+    resolve_com_teto(path, path, MAX_RESOLVE_DEPTH, true)
 }
 
 /// Resolve o caminho do histórico para o `check_not_history` (P-29), aproximando o que o
