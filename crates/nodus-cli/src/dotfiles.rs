@@ -126,7 +126,7 @@ impl std::fmt::Display for LimiteDeResolucao {
 
 impl std::fmt::Debug for LimiteDeResolucao {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        std::fmt::Display::fmt(self, f)
+        f.write_str("LimiteDeResolucao")
     }
 }
 
