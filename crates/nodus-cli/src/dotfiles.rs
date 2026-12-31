@@ -119,7 +119,7 @@ impl std::fmt::Display for LimiteDeResolucao {
         write!(
             f,
             "resolvendo {}: limite de {MAX_RESOLVE_DEPTH} níveis (cadeia de symlinks ou caminho profundo demais)",
-            sem_controle(&self.original)
+            self.original.display()
         )
     }
 }
