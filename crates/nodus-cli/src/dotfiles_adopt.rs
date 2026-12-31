@@ -536,8 +536,54 @@ mod fluxo_tests {
     }
 
     #[test]
+    fn adotar_arquivo_com_o_nome_da_pasta_acima_do_historico_e_recusado_sem_plano() {
+        let mut c = cenario();
+        let alvo = ".local/state/nodus";
+        c.history = c.home.join(alvo).join("history.jsonl");
+        fs::create_dir_all(c.home.join(".local/state")).unwrap();
+        fs::write(c.home.join(alvo), b"x\n").unwrap();
+        let (resultado, saida) = roda(&c, alvo, true, "s\n");
+        let dito = match resultado {
+            Ok(outcome) => format!("{outcome:?}"),
+            Err(erro) => format!("{erro:#}"),
+        };
+        assert_eq!(dito, recusa_do_proprio_historico(alvo));
+        let meta = fs::symlink_metadata(c.home.join(alvo)).unwrap();
+        assert!(meta.file_type().is_file());
+        assert_eq!(fs::read(c.home.join(alvo)).unwrap(), b"x\n");
+        assert!(!c.dir.join(alvo).exists());
+        assert!(saida.trim().is_empty(), "{saida}");
+    }
+
+    #[test]
+    fn adotar_o_historico_com_dois_pontos_depois_de_pasta_ausente_e_recusado_sem_plano_nem_escrita()
+    {
+        let mut c = cenario();
+        let alvo = ".local/state/nodus/history.jsonl";
+        c.history = c.home.join(".local/missing/../state/nodus/history.jsonl");
+        assert!(!c.home.join(".local/missing").exists());
+        let antes = semeia_historico(&c.home.join(alvo));
+        let (resultado, saida) = roda(&c, alvo, true, "s\n");
+        let dito = match resultado {
+            Ok(outcome) => format!("{outcome:?}"),
+            Err(erro) => format!("{erro:#}"),
+        };
+        assert_eq!(dito, recusa_do_proprio_historico(alvo));
+        let meta = fs::symlink_metadata(c.home.join(alvo)).unwrap();
+        assert!(meta.file_type().is_file());
+        assert_eq!(fs::read(c.home.join(alvo)).unwrap(), antes);
+        assert!(!c.dir.join(alvo).exists());
+        assert!(!c.home.join(".local/missing").exists());
+        assert!(saida.trim().is_empty(), "{saida}");
+    }
+
+    #[test]
     fn vizinho_e_homonimo_do_historico_sao_adotados() {
-        for alvo in [".local/state/nodus/outro.jsonl", ".config/history.jsonl"] {
+        for alvo in [
+            ".local/state/nodus/outro.jsonl",
+            ".config/history.jsonl",
+            ".local/state/nod",
+        ] {
             let mut c = cenario();
             c.history = c.home.join(".local/state/nodus/history.jsonl");
             semeia_historico(&c.history);

@@ -11,7 +11,7 @@ use nodus_core::dotfiles::{
 use nodus_core::snapshot::{DotfileEntry, dotfile_state};
 use std::collections::{BinaryHeap, HashMap};
 use std::os::unix::fs::MetadataExt;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 
 /// Troca caractere de controle por `?` antes de pôr um caminho em texto de terminal (P-29):
 /// nomes lidos do HOME/disco (variantes da denylist, caminho do link, destino resolvido), o
@@ -139,20 +139,33 @@ impl std::error::Error for LimiteDeResolucao {}
 
 /// Resolve um caminho mesmo quando o destino ainda não existe (P-29): segue symlinks componente a
 /// componente, como o kernel faria, e devolve o caminho onde ele cairia. Usado nas pastas de segredo
-/// e em `check_not_history`. `None` quando um componente existente não é pasta (nada pode existir
-/// ali, como sob um `~/.config` arquivo comum) ou há `..` depois de pasta ausente. Erro de
-/// resolução (permissão, loop de symlink, teto de profundidade) sobe.
+/// e no alvo/origem de `check_not_history`. `None` quando um componente existente não é pasta
+/// (nada pode existir ali, como sob um `~/.config` arquivo comum) ou há `..` depois de pasta
+/// ausente. Erro de resolução (permissão, loop de symlink, teto de profundidade) sobe.
 fn resolve_secret_dir(path: &Path) -> Result<Option<PathBuf>> {
-    resolve_secret_dir_com_teto(path, path, MAX_RESOLVE_DEPTH)
+    resolve_com_teto(path, path, MAX_RESOLVE_DEPTH, false)
+}
+
+/// Resolve o caminho do histórico para o `check_not_history` (P-29), aproximando o que o
+/// `create_dir_all` de `history::open_for_append` criará: `..` depois de pasta ausente sobe para o
+/// pai (a pasta ausente vira pasta criada antes) e uma pasta que é arquivo comum não é "ausente" —
+/// devolve o caminho que ficaria sob o arquivo, para o `check_not_history` recusar o arquivo que
+/// tem o nome de uma pasta acima do histórico. Em `..` depois de arquivo ou de symlink pendurado a
+/// aproximação só pode recusar a mais, nunca escrever. Fora isso, segue as mesmas regras de
+/// `resolve_secret_dir`.
+fn resolve_history_path(path: &Path) -> Result<Option<PathBuf>> {
+    resolve_com_teto(path, path, MAX_RESOLVE_DEPTH, true)
 }
 
 /// `original` é o caminho da chamada de fora, que a mensagem do teto mostra; `path` é o passo
-/// atual da resolução. Só `resolve_secret_dir` e a própria recursão chamam esta função, então
-/// `restante` começa sempre em `MAX_RESOLVE_DEPTH`.
-fn resolve_secret_dir_com_teto(
+/// atual da resolução; `historico` liga o modo de `resolve_history_path`. Só as duas funções
+/// acima e a própria recursão chamam esta função, então `restante` começa sempre em
+/// `MAX_RESOLVE_DEPTH`.
+fn resolve_com_teto(
     original: &Path,
     path: &Path,
     restante: usize,
+    historico: bool,
 ) -> Result<Option<PathBuf>> {
     if restante == 0 {
         return Err(anyhow::Error::new(LimiteDeResolucao {
@@ -168,19 +181,50 @@ fn resolve_secret_dir_com_teto(
             ) => {}
         Err(e) => return Err(e).with_context(|| format!("resolvendo {}", sem_controle(path))),
     }
+    let termina_em_pai = matches!(path.components().next_back(), Some(Component::ParentDir));
+    if termina_em_pai && !historico {
+        return Ok(None);
+    }
+    if termina_em_pai {
+        // Modo histórico: `pai/..` é o pai do caminho resolvido de `pai` (ausente vira pasta
+        // criada; pasta que é arquivo comum não é atravessada).
+        let Some(parent) = path.parent() else {
+            return Ok(None);
+        };
+        let Some(parent_real) = resolve_com_teto(original, parent, restante - 1, historico)? else {
+            return Ok(None);
+        };
+        match std::fs::symlink_metadata(&parent_real) {
+            Ok(meta) if !meta.is_dir() => return Ok(None),
+            Ok(_) => {}
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) if historico && e.kind() == std::io::ErrorKind::NotADirectory => {}
+            Err(e) => {
+                return Err(e)
+                    .with_context(|| format!("resolvendo {}", sem_controle(&parent_real)));
+            }
+        }
+        return Ok(Some(
+            parent_real
+                .parent()
+                .unwrap_or(parent_real.as_path())
+                .to_path_buf(),
+        ));
+    }
     let Some(name) = path.file_name() else {
         return Ok(None);
     };
     let Some(parent) = path.parent() else {
         return Ok(None);
     };
-    let Some(parent_real) = resolve_secret_dir_com_teto(original, parent, restante - 1)? else {
+    let Some(parent_real) = resolve_com_teto(original, parent, restante - 1, historico)? else {
         return Ok(None);
     };
     match std::fs::symlink_metadata(&parent_real) {
-        Ok(meta) if !meta.is_dir() => return Ok(None),
+        Ok(meta) if !meta.is_dir() && !historico => return Ok(None),
         Ok(_) => {}
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+        Err(e) if historico && e.kind() == std::io::ErrorKind::NotADirectory => {}
         Err(e) => {
             return Err(e).with_context(|| format!("resolvendo {}", sem_controle(&parent_real)));
         }
@@ -195,7 +239,7 @@ fn resolve_secret_dir_com_teto(
             } else {
                 parent_real.join(target)
             };
-            resolve_secret_dir_com_teto(original, &target, restante - 1)
+            resolve_com_teto(original, &target, restante - 1, historico)
         }
         Ok(_) => Ok(Some(candidate)),
         Err(e)
@@ -231,10 +275,16 @@ fn resolve_secret_dir_com_teto(
 /// (`check_history_limit`), para o erro não virar "pulado" em todos.
 ///
 /// Cobre hardlink e qualquer mesmo inode que `metadata` devolva para os dois caminhos (bind mount
-/// e caixa em FS que ignora maiúsculas não foram medidos). Erro ao ler `metadata` devolve `false`
-/// (fail-open, mantida a política anterior de permissão/laço do alvo e da origem). Não vê `..`
-/// depois de pasta ausente no `XDG_STATE_HOME` nem pasta acima do histórico (um arquivo com o nome
-/// dela). Só protege o histórico do ambiente atual.
+/// e caixa em FS que ignora maiúsculas não foram medidos). Cobre também o arquivo que tem o nome
+/// de uma pasta acima do histórico: um candidato que não é pasta e é ancestral do histórico
+/// resolvido é recusado (`history.starts_with(candidato)`), mesmo quando um arquivo ocupa o lugar
+/// da pasta no caminho do histórico; um candidato que já é pasta segue para as recusas seguintes
+/// (`observe`/`plan_*`). O histórico é resolvido por `resolve_history_path`, que aproxima o
+/// `create_dir_all` de `history::open_for_append`: `..` depois de pasta ausente no
+/// `XDG_STATE_HOME` sobe para o pai. Um descendente do histórico (ex.: `history.jsonl/x`) não é
+/// recusado aqui: `check_before`, `ensure_dirs` e `observe` barram antes de qualquer escrita.
+/// Erro ao ler `metadata` devolve `false` (fail-open, mantida a política anterior de
+/// permissão/laço do alvo e da origem). Só protege o histórico do ambiente atual.
 pub(crate) fn check_not_history(
     home: &Path,
     dir: &Path,
@@ -246,16 +296,23 @@ pub(crate) fn check_not_history(
         Err(erro) if e_limite_de_resolucao(&erro) => Err(erro),
         Err(_) => Ok(None),
     };
+    let resolver_historico = |caminho: &Path| match resolve_history_path(caminho) {
+        Ok(resolvido) => Ok(resolvido),
+        Err(erro) if e_limite_de_resolucao(&erro) => Err(erro),
+        Err(_) => Ok(None),
+    };
     let conferir = |candidato: &Option<PathBuf>, history: &Option<PathBuf>| -> Result<()> {
         if let (Some(candidato), Some(history)) = (candidato, history)
-            && (candidato == history || mesmo_arquivo(candidato, history))
+            && (candidato == history
+                || mesmo_arquivo(candidato, history)
+                || (!candidato.is_dir() && history.starts_with(candidato.as_path())))
         {
             bail!("o nodus grava o próprio histórico neste arquivo, então não o adota nem liga");
         }
         Ok(())
     };
     let alvo = resolver(&home.join(path))?;
-    let history = resolver(history_path)?;
+    let history = resolver_historico(history_path)?;
     conferir(&alvo, &history)?;
     let origem = resolver(&dir.join(path))?;
     conferir(&origem, &history)?;
@@ -279,7 +336,7 @@ fn mesmo_arquivo(a: &Path, b: &Path) -> bool {
 /// histórico de novo; se ele mudar entre as duas leituras, o item vira "pulado" (sem escrita), não
 /// erro do lote.
 pub(crate) fn check_history_limit(history_path: &Path) -> Result<()> {
-    match resolve_secret_dir(history_path) {
+    match resolve_history_path(history_path) {
         Err(erro) if e_limite_de_resolucao(&erro) => Err(erro),
         _ => Ok(()),
     }
@@ -998,6 +1055,40 @@ mod tests {
             "resolvendo /home/u/a?[31m: limite de 64 níveis (cadeia de symlinks ou caminho profundo demais)"
         );
         assert!(!format!("{erro:#?}").contains('\u{1b}'), "{erro:#?}");
+    }
+
+    #[test]
+    fn resolve_history_path_sobe_dois_pontos_depois_de_pasta_ausente_e_resolve_sob_arquivo() {
+        let tmp = TmpDir::novo();
+        let home = tmp.path().join("home");
+        fs::create_dir_all(home.join("state/nodus")).unwrap();
+        let home = std::fs::canonicalize(&home).unwrap();
+        let sob_ausente = home.join("missing/../state/nodus/history.jsonl");
+        assert_eq!(
+            resolve_history_path(&sob_ausente).unwrap(),
+            Some(home.join("state/nodus/history.jsonl"))
+        );
+        assert_eq!(resolve_secret_dir(&sob_ausente).unwrap(), None);
+        fs::write(home.join("arquivo"), b"x\n").unwrap();
+        let sob_arquivo = home.join("arquivo/nodus/history.jsonl");
+        assert_eq!(
+            resolve_history_path(&sob_arquivo).unwrap(),
+            Some(sob_arquivo.clone())
+        );
+        assert_eq!(resolve_secret_dir(&sob_arquivo).unwrap(), None);
+        let sob_arquivo_mais_acima = home.join("arquivo/sub/history.jsonl");
+        assert_eq!(
+            resolve_history_path(&sob_arquivo_mais_acima).unwrap(),
+            Some(sob_arquivo_mais_acima.clone())
+        );
+        assert_eq!(
+            resolve_history_path(&home.join("arquivo/..")).unwrap(),
+            None
+        );
+        assert_eq!(
+            resolve_history_path(&home.join("arquivo/sub/..")).unwrap(),
+            Some(home.join("arquivo"))
+        );
     }
 
     #[test]
