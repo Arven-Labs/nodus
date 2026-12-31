@@ -298,7 +298,6 @@ pub(crate) fn check_not_history(
     };
     let resolver_historico = |caminho: &Path| match resolve_history_path(caminho) {
         Ok(resolvido) => Ok(resolvido),
-        Err(erro) if e_limite_de_resolucao(&erro) => Err(erro),
         Err(_) => Ok(None),
     };
     let conferir = |candidato: &Option<PathBuf>, history: &Option<PathBuf>| -> Result<()> {
