@@ -651,11 +651,12 @@ mod tests {
         assert!(!c.history.exists());
     }
 
-    /// O teto do histórico também falha fechado antes do plano, mesmo com alvo simples: sem
-    /// resolver o histórico não dá para afirmar que o alvo não é ele (alias/symlink pendurado).
+    /// O teto só na pasta-fonte falha fechado antes do plano, mesmo com o alvo do HOME existente
+    /// (que resolve em uma chamada): sem resolver a origem não dá para afirmar que ela não é o
+    /// histórico.
     #[test]
     fn ligar_com_origem_na_pasta_fonte_profunda_demais_falha_fechado_sem_plano_nem_escrita() {
-        let mut c = cenario();
+        let c = cenario();
         let alvo = caminho_profundo_demais();
         let alvo_home = c.home.join(&alvo);
         fs::create_dir_all(alvo_home.parent().unwrap()).unwrap();
@@ -670,6 +671,8 @@ mod tests {
         assert_eq!(fs::read(&alvo_home).unwrap(), b"x\n");
     }
 
+    /// O teto do histórico também falha fechado antes do plano, mesmo com alvo simples: sem
+    /// resolver o histórico não dá para afirmar que o alvo não é ele (alias/symlink pendurado).
     #[test]
     fn ligar_com_historico_profundo_demais_falha_fechado_sem_plano_nem_escrita() {
         let mut c = cenario();

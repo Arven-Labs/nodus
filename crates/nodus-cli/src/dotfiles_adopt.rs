@@ -481,7 +481,7 @@ mod fluxo_tests {
 
     #[test]
     fn adotar_com_destino_hardlink_do_historico_e_recusado() {
-        let mut c = cenario();
+        let c = cenario();
         let alvo = ".profile";
         let comando = ["nodusctl", "dotfiles", "adopt", "--", ".profile"].map(String::from);
         let entrada = entry_from_adopt(".profile", "/tmp/dot", &comando, 1_700_000_000);
