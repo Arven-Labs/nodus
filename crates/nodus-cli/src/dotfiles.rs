@@ -182,7 +182,7 @@ fn resolve_com_teto(
         Err(e) => return Err(e).with_context(|| format!("resolvendo {}", sem_controle(path))),
     }
     let termina_em_pai = matches!(path.components().next_back(), Some(Component::ParentDir));
-    if termina_em_pai && !historico {
+    if termina_em_pai {
         return Ok(None);
     }
     if termina_em_pai {
