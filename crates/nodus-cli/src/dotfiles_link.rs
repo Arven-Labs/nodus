@@ -269,7 +269,7 @@ pub fn link_all(
     output: &mut impl Write,
 ) -> Result<BatchOutcome> {
     let dir_text = dir_as_text(request.dir)?;
-    crate::dotfiles::check_history_limit(request.history_path)?;
+    crate::dotfiles::check_history_limit(request.dir)?;
     let mut ready = Vec::new();
     let mut skipped = Vec::new();
     for path in request.paths {
