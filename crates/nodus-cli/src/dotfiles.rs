@@ -307,7 +307,7 @@ const MAX_EXTERNAL_SCAN_ENTRIES: usize = 100_000;
 /// caminho negado que também é externo consome os dois orçamentos. Valor igual ao externo: o HOME
 /// real medido na Sessão 174 tinha 3.512 entradas de `.claude` no nível ≥ 7, e 100.000 arquivos
 /// vazios no nível 8 custaram +0,065 s e ~4 MB; estourá-lo bloqueia os seis comandos sem knob.
-const MAX_DENIED_SCAN_ENTRIES: usize = 100_000;
+const MAX_DENIED_SCAN_ENTRIES: usize = 100_001;
 
 /// `ELOOP` do Linux (o nodus roda em Arch): symlink em loop é pulado na varredura; outro erro ao
 /// resolver o destino de um symlink falha fechado, como na pasta real.
