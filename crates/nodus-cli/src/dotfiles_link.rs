@@ -459,6 +459,34 @@ mod tests {
     }
 
     #[test]
+    fn ligar_destino_symlink_para_hardlink_do_historico_diz_o_motivo_e_nao_manda_apagar() {
+        let mut c = cenario();
+        let espelho = ".local/state/nodus/espelho.jsonl";
+        let alvo = ".local/state/nodus/atalho.jsonl";
+        fs::create_dir_all(c.dir.join(alvo).parent().unwrap()).unwrap();
+        fs::write(c.dir.join(alvo), b"x\n").unwrap();
+        c.history = c.home.join(".local/state/nodus/history.jsonl");
+        let comando = ["nodusctl", "dotfiles", "link", "--", ".profile"].map(String::from);
+        let entrada = entry_from_link(".profile", "/tmp/dot", &comando, 1_700_000_000);
+        crate::history::append(&c.history, &entrada).unwrap();
+        let antes = fs::read(&c.history).unwrap();
+        let espelho_path = c.home.join(espelho);
+        fs::hard_link(&c.history, &espelho_path).unwrap();
+        symlink(&espelho_path, c.home.join(alvo)).unwrap();
+        let (resultado, saida) = roda(&c, alvo, true, "s\n");
+        let dito = match resultado {
+            Ok(outcome) => format!("{outcome:?}"),
+            Err(erro) => format!("{erro:#}"),
+        };
+        assert_eq!(dito, recusa_do_proprio_historico(alvo));
+        assert_eq!(fs::read(&c.history).unwrap(), antes);
+        assert_eq!(fs::read(&espelho_path).unwrap(), antes);
+        assert_eq!(fs::read_link(c.home.join(alvo)).unwrap(), espelho_path);
+        assert!(!saida.contains("apague"), "{saida}");
+        assert!(!saida.contains("Executar?"), "{saida}");
+    }
+
+    #[test]
     fn destino_que_e_symlink_em_laco_continua_dizendo_que_ja_existe() {
         let mut c = cenario();
         c.history = c.home.join(".local/state/nodus/history.jsonl");
