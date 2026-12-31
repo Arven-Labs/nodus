@@ -3162,3 +3162,57 @@ fn undo_aceita_dir_sob_ancestral_do_home_cru_e_para_no_terminal() {
         .collect();
     assert!(errados.is_empty(), "{errados:#?}");
 }
+
+/// P-29, Sessão 171: orçamento de entradas da varredura externa. Com `.share` no HOME apontando
+/// para uma pasta fora do HOME com 100.001 entradas, `dir set` falha fechado sem gravar o config e
+/// `link --all` falha fechado sem transformar o erro em "pulado" nem ligar o `.bashrc`. O HOME
+/// é symlink (cenario), então a fiação com real ≠ cru também é exercitada.
+#[test]
+fn dir_set_e_link_all_falham_fechado_acima_do_limite_de_entradas_externas() {
+    let c = cenario("orcamento-externo");
+    let fonte = c.raiz.join("dotfiles");
+    std::fs::create_dir_all(&fonte).unwrap();
+    std::fs::write(fonte.join(".bashrc"), "# na fonte\n").unwrap();
+    let externo = c.raiz.join("externo");
+    std::fs::create_dir_all(&externo).unwrap();
+    for i in 0..100_001 {
+        std::fs::File::create(externo.join(format!("f{i:06}"))).unwrap();
+    }
+    symlink(&externo, c.real.join(".share")).unwrap();
+    let dir = c.real.join(".share");
+    let esperado = format!(
+        "a varredura externa da denylist passou do limite de 100000 entradas (listando {})",
+        dir.display()
+    );
+    let r = rodar(
+        &c,
+        &c.home,
+        &["dotfiles", "dir", "set", fonte.to_str().unwrap()],
+    );
+    assert!(
+        !r.sucesso && r.stderr.contains(&esperado) && !config_foi_escrito(&c),
+        "dir set: sucesso={} stderr={} config={}",
+        r.sucesso,
+        r.stderr,
+        config_foi_escrito(&c)
+    );
+    escrever_config(
+        &c,
+        &format!(
+            "version = 1\ndotfiles_dir = {:?}\n",
+            fonte.to_str().unwrap()
+        ),
+    );
+    let r = rodar(&c, &c.home, &["dotfiles", "link", "--all"]);
+    assert!(
+        !r.sucesso
+            && r.stderr.contains(&esperado)
+            && r.stdout.is_empty()
+            && std::fs::symlink_metadata(c.real.join(".bashrc")).is_err(),
+        "link --all: sucesso={} stdout={} stderr={}",
+        r.sucesso,
+        r.stdout,
+        r.stderr
+    );
+    let _ = std::fs::remove_dir_all(&externo);
+}
