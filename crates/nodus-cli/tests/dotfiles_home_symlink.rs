@@ -3162,3 +3162,36 @@ fn undo_aceita_dir_sob_ancestral_do_home_cru_e_para_no_terminal() {
         .collect();
     assert!(errados.is_empty(), "{errados:#?}");
 }
+
+/// P-29, Sessão 171: orçamento de entradas da varredura externa. Com `.share` no HOME apontando
+/// para uma pasta fora do HOME com 100.001 entradas, `dir set` falha fechado, mostra o limite e o
+/// diretório lógico, e não grava o config.
+#[test]
+fn dir_set_falha_fechado_acima_do_limite_de_entradas_externas() {
+    let c = cenario("orcamento-externo");
+    let fonte = c.raiz.join("dotfiles");
+    std::fs::create_dir_all(&fonte).unwrap();
+    let externo = c.raiz.join("externo");
+    std::fs::create_dir_all(&externo).unwrap();
+    for i in 0..100_001 {
+        std::fs::File::create(externo.join(format!("f{i:06}"))).unwrap();
+    }
+    symlink(&externo, c.real.join(".share")).unwrap();
+    let r = rodar(
+        &c,
+        &c.home,
+        &["dotfiles", "dir", "set", fonte.to_str().unwrap()],
+    );
+    let dir = c.real.join(".share");
+    let esperado = format!(
+        "a varredura externa da denylist passou do limite de 100000 entradas (listando {})",
+        dir.display()
+    );
+    assert!(
+        !r.sucesso && r.stderr.contains(&esperado) && !config_foi_escrito(&c),
+        "sucesso={} stderr={} config={}",
+        r.sucesso,
+        r.stderr,
+        config_foi_escrito(&c)
+    );
+}

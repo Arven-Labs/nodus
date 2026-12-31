@@ -206,6 +206,15 @@ pub(crate) fn check_not_history(home: &Path, path: &str, history_path: &Path) ->
 /// nível do teto não é descida, então entradas no nível seguinte ficam de fora.
 const MAX_VARIANT_DEPTH: usize = 6;
 
+/// Orçamento padrão de entradas da varredura externa (P-29, Sessão 171): cada entrada lida de um
+/// `read_dir` de diretório cujo destino real está fora do HOME canônico consome uma unidade,
+/// compartilhada entre todos os destinos externos e níveis. Excedido, a varredura falha fechado
+/// com o limite e o diretório lógico listado; as entradas do próprio HOME não entram no
+/// orçamento. Valor escolhido para caber num teste que exercita o padrão real (100.000 entradas
+/// externas, ~0,3 s para criar no tmpfs da VM em 2026-12-30) e ainda dar margem a uma árvore
+/// externa comum; o HOME medido na VM em 2026-12-30 tinha ~194 mil entradas até o nível 6.
+const MAX_EXTERNAL_SCAN_ENTRIES: usize = 100_000;
+
 /// `ELOOP` do Linux (o nodus roda em Arch): symlink em loop é pulado na varredura; outro erro ao
 /// resolver o destino de um symlink falha fechado, como na pasta real.
 const ELOOP: i32 = 40;
@@ -265,6 +274,38 @@ struct DeniedPaths {
     /// Symlinks descendentes de um caminho negado: só o destino resolvido importa (o texto já
     /// está coberto pela raiz negada).
     descendentes: Vec<PathBuf>,
+    /// Orçamento de entradas da varredura externa, corrido entre todos os diretórios e níveis.
+    orcamento: Orcamento,
+}
+
+/// Orçamento de entradas da varredura externa (P-29): `restante` chega a zero na última entrada
+/// aceita (o limite é inclusive) e a entrada seguinte falha fechado com `limite` e o diretório
+/// lógico que estava sendo listado. `limite` guardado para a mensagem e para os testes de borda.
+struct Orcamento {
+    limite: usize,
+    restante: usize,
+}
+
+impl Orcamento {
+    fn novo(limite: usize) -> Self {
+        Self {
+            limite,
+            restante: limite,
+        }
+    }
+
+    /// Consome uma entrada do diretório externo `dir`; erro quando o orçamento já acabou.
+    fn gastar(&mut self, dir: &Path) -> Result<()> {
+        if self.restante == 0 {
+            bail!(
+                "a varredura externa da denylist passou do limite de {} entradas (listando {})",
+                self.limite,
+                sem_controle(dir)
+            );
+        }
+        self.restante -= 1;
+        Ok(())
+    }
 }
 
 /// Os nomes fixos de `denied_dirs` e, para os que existem, o destino resolvido (`canonicalize`,
@@ -346,8 +387,11 @@ impl Fixos {
 /// pasta symlinkada para fora); seguir um symlink comum para fora varre o destino só à procura de
 /// variantes e raízes fixas, sem coletar seus symlinks como descendentes. HOME ausente ou que não
 /// é pasta (o `snapshot` com HOME inexistente) não tem caminhos extras; outro erro ao listar ou
-/// resolver qualquer nível, inclusive no destino externo, falha fechado (sem orçamento de
-/// entradas, P-29). Um symlink quebrado ou em loop é pulado na descida, mas se está sob caminho
+/// resolver qualquer nível, inclusive no destino externo, falha fechado. Cada entrada lida de um
+/// diretório cujo destino real está fora do HOME consome o orçamento externo
+/// (`MAX_EXTERNAL_SCAN_ENTRIES`, compartilhado entre diretórios e níveis); estourá-lo também
+/// falha fechado, dizendo o limite e o diretório lógico listado. Entradas do próprio HOME não
+/// consomem o orçamento. Um symlink quebrado ou em loop é pulado na descida, mas se está sob caminho
 /// negado entra em `descendentes` e a resolução em `check_secret_dirs` pode falhar fechado (loop)
 /// ou recusar "contém" (quebrado com cauda na pasta-fonte). `visitados`
 /// guarda a menor profundidade em que cada pasta real já foi varrida em cada estado (fora ou sob
@@ -372,9 +416,16 @@ impl Fixos {
 /// prefixo do cru que passa por symlink e resolve para o alvo) é reconhecido por `HomeForms`
 /// (texto cru ou prefixos canonicalizados), em vez de descer na árvore sob `/home`.
 fn denied_paths(home: &Path, raw_home: &Path) -> Result<DeniedPaths> {
+    denied_paths_com_limite(home, raw_home, MAX_EXTERNAL_SCAN_ENTRIES)
+}
+
+/// `denied_paths` com o orçamento externo explícito: a produção passa o padrão; os testes de
+/// borda passam limites pequenos para não criar dezenas de milhares de entradas.
+fn denied_paths_com_limite(home: &Path, raw_home: &Path, limite: usize) -> Result<DeniedPaths> {
     let mut paths = DeniedPaths {
         variantes: Vec::new(),
         descendentes: Vec::new(),
+        orcamento: Orcamento::novo(limite),
     };
     let fixos = fixos_de(home);
     let home_real = std::fs::canonicalize(home).unwrap_or_else(|_| home.to_path_buf());
@@ -425,45 +476,39 @@ fn collect_denied(
     visitados: &mut HashMap<(PathBuf, bool), usize>,
     paths: &mut DeniedPaths,
 ) -> Result<()> {
+    let raiz = Pendente {
+        profundidade: depth,
+        logico: dir.to_path_buf(),
+        denegado: sob_denegado,
+        real: home.real.to_path_buf(),
+    };
     let mut pendentes = BinaryHeap::new();
-    visitar_entradas(dir, depth, sob_denegado, fixos, home, paths, &mut pendentes)?;
+    visitar_entradas(&raiz, fixos, home, paths, &mut pendentes)?;
     while let Some(pendente) = pendentes.pop() {
-        let Pendente {
-            profundidade,
-            logico,
-            denegado,
-            real,
-        } = pendente;
-        let chave = (real, denegado);
+        let chave = (pendente.real.clone(), pendente.denegado);
         if visitados
             .get(&chave)
-            .is_some_and(|&anterior| anterior <= profundidade)
+            .is_some_and(|&anterior| anterior <= pendente.profundidade)
         {
             continue;
         }
-        visitados.insert(chave, profundidade);
-        visitar_entradas(
-            &logico,
-            profundidade,
-            denegado,
-            fixos,
-            home,
-            paths,
-            &mut pendentes,
-        )?;
+        visitados.insert(chave, pendente.profundidade);
+        visitar_entradas(&pendente, fixos, home, paths, &mut pendentes)?;
     }
     Ok(())
 }
 
 fn visitar_entradas(
-    dir: &Path,
-    depth: usize,
-    sob_denegado: bool,
+    pendente: &Pendente,
     fixos: &Fixos,
     home: &HomeForms<'_>,
     paths: &mut DeniedPaths,
     pendentes: &mut BinaryHeap<Pendente>,
 ) -> Result<()> {
+    let dir = pendente.logico.as_path();
+    let depth = pendente.profundidade;
+    let sob_denegado = pendente.denegado;
+    let externo = !pendente.real.starts_with(home.real);
     let entries = match std::fs::read_dir(dir) {
         Ok(entries) => entries,
         Err(e)
@@ -485,13 +530,16 @@ fn visitar_entradas(
     };
     // Ordena por nome para que os erros ao processar cada entrada (`file_type`/`canonicalize`, que
     // nomeiam o caminho) saiam em ordem de nome; erro do iterador do `read_dir` continua na ordem
-    // da leitura.
-    let mut entradas = entries
-        .map(|entry| {
-            let entry = entry.with_context(|| format!("listando {}", sem_controle(dir)))?;
-            Ok::<_, anyhow::Error>((entry.file_name(), entry))
-        })
-        .collect::<Result<Vec<_>>>()?;
+    // da leitura. O orçamento externo é cobrado enquanto lê cada entrada, antes de guardar no
+    // `Vec`, para limitar também a memória de um diretório externo gigante.
+    let mut entradas = Vec::new();
+    for entry in entries {
+        let entry = entry.with_context(|| format!("listando {}", sem_controle(dir)))?;
+        if externo {
+            paths.orcamento.gastar(dir)?;
+        }
+        entradas.push((entry.file_name(), entry));
+    }
     entradas.sort_by(|(a, _), (b, _)| a.cmp(b));
     for (name, entry) in entradas {
         // Os padrões são ASCII: `to_string_lossy` casa nomes fora de UTF-8 e `entry.path()`
@@ -1112,6 +1160,7 @@ mod tests {
         let mut paths = DeniedPaths {
             variantes: Vec::new(),
             descendentes: Vec::new(),
+            orcamento: Orcamento::novo(MAX_EXTERNAL_SCAN_ENTRIES),
         };
         collect_denied(
             &home,
@@ -1146,6 +1195,7 @@ mod tests {
         let mut paths = DeniedPaths {
             variantes: Vec::new(),
             descendentes: Vec::new(),
+            orcamento: Orcamento::novo(MAX_EXTERNAL_SCAN_ENTRIES),
         };
         collect_denied(
             &home.join(".cfg"),
@@ -1184,6 +1234,7 @@ mod tests {
         let mut paths = DeniedPaths {
             variantes: Vec::new(),
             descendentes: Vec::new(),
+            orcamento: Orcamento::novo(MAX_EXTERNAL_SCAN_ENTRIES),
         };
         collect_denied(
             &home,
@@ -1851,6 +1902,97 @@ mod tests {
         assert!(
             texto.contains(&esperado),
             "esperava a recusa pelo limite; veio: {texto:?}"
+        );
+    }
+
+    #[test]
+    fn entradas_do_home_nao_consomem_orcamento_externo() {
+        let tmp = TmpDir::novo();
+        let base = std::fs::canonicalize(tmp.path()).unwrap();
+        let home = base.join("home");
+        let externo = base.join("externo");
+        fs::create_dir_all(home.join("sub")).unwrap();
+        for i in 0..10 {
+            fs::write(home.join(format!(".f{i}")), "x").unwrap();
+        }
+        fs::write(home.join("sub/a"), "x").unwrap();
+        fs::create_dir_all(&externo).unwrap();
+        symlink(&externo, home.join(".share")).unwrap();
+        // HOME com entradas e diretório externo vazio passam com orçamento zero.
+        let paths = denied_paths_com_limite(&home, &home, 0).unwrap();
+        assert!(paths.variantes.is_empty() && paths.descendentes.is_empty());
+
+        fs::write(externo.join("a"), "x").unwrap();
+        let erro = format!(
+            "{:#}",
+            denied_paths_com_limite(&home, &home, 0).unwrap_err()
+        );
+        let dir = sem_controle(&home.join(".share"));
+        assert_eq!(
+            erro,
+            format!(
+                "a varredura externa da denylist passou do limite de 0 entradas (listando {dir})"
+            )
+        );
+    }
+
+    #[test]
+    fn orcamento_externo_acumula_entre_diretorios_e_niveis() {
+        let tmp = TmpDir::novo();
+        let base = std::fs::canonicalize(tmp.path()).unwrap();
+        let home = base.join("home");
+        let externo = base.join("externo");
+        fs::create_dir_all(home.join(".local")).unwrap();
+        fs::create_dir_all(externo.join("sub")).unwrap();
+        fs::write(externo.join("a"), "x").unwrap();
+        fs::write(externo.join("sub/b"), "x").unwrap();
+        fs::write(externo.join("sub/c"), "x").unwrap();
+        symlink(&externo, home.join(".local/share")).unwrap();
+        // `.local/share` (2 entradas: `a` e `sub`) + `.local/share/sub` (2: `b` e `c`) = 4.
+        assert!(denied_paths_com_limite(&home, &home, 4).is_ok());
+        let erro = format!(
+            "{:#}",
+            denied_paths_com_limite(&home, &home, 3).unwrap_err()
+        );
+        let dir_sub = sem_controle(&home.join(".local/share/sub"));
+        assert_eq!(
+            erro,
+            format!(
+                "a varredura externa da denylist passou do limite de 3 entradas (listando {dir_sub})"
+            )
+        );
+        let erro = format!(
+            "{:#}",
+            denied_paths_com_limite(&home, &home, 1).unwrap_err()
+        );
+        let dir = sem_controle(&home.join(".local/share"));
+        assert_eq!(
+            erro,
+            format!(
+                "a varredura externa da denylist passou do limite de 1 entradas (listando {dir})"
+            )
+        );
+    }
+
+    #[test]
+    fn erro_do_orcamento_externo_escapa_controle_no_diretorio() {
+        let tmp = TmpDir::novo();
+        let base = std::fs::canonicalize(tmp.path()).unwrap();
+        let home = base.join("home");
+        let externo = base.join("externo");
+        fs::create_dir_all(&home).unwrap();
+        fs::create_dir_all(&externo).unwrap();
+        fs::write(externo.join("a"), "x").unwrap();
+        symlink(&externo, home.join(".share\u{1b}[31m")).unwrap();
+        let erro = format!(
+            "{:#}",
+            denied_paths_com_limite(&home, &home, 0).unwrap_err()
+        );
+        let dir = sem_controle(&home.join(".share\u{1b}[31m"));
+        assert!(
+            erro.contains(&format!("(listando {dir})"))
+                && !erro.chars().any(|ch| ch.is_control() && ch != '\n'),
+            "{erro:?}"
         );
     }
 }
