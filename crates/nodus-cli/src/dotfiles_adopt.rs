@@ -421,6 +421,35 @@ mod fluxo_tests {
     }
 
     #[test]
+    fn adotar_com_historico_no_teto_de_resolucao_falha_fechado_sem_plano_nem_escrita() {
+        let mut c = cenario();
+        let mut partes: Vec<String> = (0..70).map(|i| format!("d{i:02}")).collect();
+        partes.push("history.jsonl".to_string());
+        c.history = c.home.join(partes.join("/"));
+        let (resultado, saida) = roda(&c, ".bashrc", true, "s\n");
+        let dito = match resultado {
+            Ok(outcome) => panic!("esperava recusa; veio {outcome:?}"),
+            Err(erro) => format!("{erro:#}"),
+        };
+        assert!(
+            dito.contains(&format!(
+                "resolvendo {}: limite de 64 níveis (cadeia de symlinks ou caminho profundo demais)",
+                c.history.display()
+            )),
+            "{dito}"
+        );
+        assert!(dito.contains("dotfile"), "{dito}");
+        assert!(saida.trim().is_empty(), "{saida}");
+        let nomes: Vec<String> = fs::read_dir(&c.home)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        assert_eq!(nomes, [".bashrc"], "{nomes:?}");
+        assert!(!c.history.exists());
+        assert!(!c.dir.join(".bashrc").exists());
+    }
+
+    #[test]
     fn vizinho_e_homonimo_do_historico_sao_adotados() {
         for alvo in [".local/state/nodus/outro.jsonl", ".config/history.jsonl"] {
             let mut c = cenario();
