@@ -253,7 +253,7 @@ pub(crate) fn check_not_history(home: &Path, path: &str, history_path: &Path) ->
 /// erro do lote.
 pub(crate) fn check_history_limit(history_path: &Path) -> Result<()> {
     match resolve_secret_dir(history_path) {
-        Err(erro) if e_limite_de_resolucao(&erro) => Err(erro),
+        Err(erro) if !e_limite_de_resolucao(&erro) => Err(erro),
         _ => Ok(()),
     }
 }
