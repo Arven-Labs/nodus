@@ -434,6 +434,30 @@ mod fluxo_tests {
     }
 
     #[test]
+    fn adotar_symlink_para_hardlink_do_historico_e_recusado_e_os_dois_ficam() {
+        let mut c = cenario();
+        let espelho = ".local/state/nodus/espelho.jsonl";
+        let alvo = ".local/state/nodus/atalho.jsonl";
+        c.history = c.home.join(".local/state/nodus/history.jsonl");
+        let antes = semeia_historico(&c.history);
+        let espelho_path = c.home.join(espelho);
+        fs::create_dir_all(espelho_path.parent().unwrap()).unwrap();
+        fs::hard_link(&c.history, &espelho_path).unwrap();
+        std::os::unix::fs::symlink(&espelho_path, c.home.join(alvo)).unwrap();
+        let (resultado, saida) = roda(&c, alvo, true, "s\n");
+        let dito = match resultado {
+            Ok(outcome) => format!("{outcome:?}"),
+            Err(erro) => format!("{erro:#}"),
+        };
+        assert_eq!(dito, recusa_do_proprio_historico(alvo));
+        assert_eq!(fs::read(&c.history).unwrap(), antes);
+        assert_eq!(fs::read(&espelho_path).unwrap(), antes);
+        assert_eq!(fs::read_link(c.home.join(alvo)).unwrap(), espelho_path);
+        assert!(!saida.contains("Executar?"), "{saida}");
+        assert!(!c.dir.join(alvo).exists());
+    }
+
+    #[test]
     fn adotar_com_historico_no_teto_de_resolucao_falha_fechado_sem_plano_nem_escrita() {
         let mut c = cenario();
         let mut partes: Vec<String> = (0..70).map(|i| format!("d{i:02}")).collect();

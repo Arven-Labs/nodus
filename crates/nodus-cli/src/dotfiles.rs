@@ -223,11 +223,11 @@ fn resolve_secret_dir_com_teto(
 /// histórico é conferido uma vez pelo `link --all` antes de preparar os itens
 /// (`check_history_limit`), para o erro não virar "pulado" em todos.
 ///
-/// Hardlink é reconhecido comparando `dev` e `ino` dos dois caminhos existentes (`mesmo_arquivo`).
-/// Não vê bind mount, nome que só difere em maiúsculas num sistema de arquivos que as ignora,
-/// `..` depois de pasta ausente no `XDG_STATE_HOME`, pasta acima do histórico (um arquivo com o
-/// nome dela), nem pasta-fonte cujo arquivo de origem é o histórico. Só protege o histórico do
-/// ambiente atual.
+/// Cobre hardlink e qualquer mesmo inode que `metadata` devolva para os dois caminhos (bind mount
+/// e caixa em FS que ignora maiúsculas não foram medidos). Erro ao ler `metadata` devolve `false`
+/// (fail-open, mantida a política anterior de permissão/laço do alvo). Não vê `..` depois de
+/// pasta ausente no `XDG_STATE_HOME`, pasta acima do histórico (um arquivo com o nome dela), nem
+/// pasta-fonte cujo arquivo de origem é o histórico. Só protege o histórico do ambiente atual.
 pub(crate) fn check_not_history(home: &Path, path: &str, history_path: &Path) -> Result<()> {
     let target = match resolve_secret_dir(&home.join(path)) {
         Ok(target) => target,
