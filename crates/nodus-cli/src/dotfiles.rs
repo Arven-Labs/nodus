@@ -495,7 +495,7 @@ fn collect_denied(
         profundidade: depth,
         logico: dir.to_path_buf(),
         denegado: sob_denegado,
-        real: std::fs::canonicalize(dir).unwrap_or_else(|_| home.real.to_path_buf()),
+        real: home.real.to_path_buf(),
     };
     let mut pendentes = BinaryHeap::new();
     visitar_entradas(&raiz, fixos, home, paths, &mut pendentes)?;
