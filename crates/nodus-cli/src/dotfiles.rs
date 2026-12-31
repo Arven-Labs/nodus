@@ -2127,6 +2127,36 @@ mod tests {
     }
 
     #[test]
+    fn visitar_entradas_com_home_raiz_cobra_como_externo() {
+        let tmp = TmpDir::novo();
+        let base = std::fs::canonicalize(tmp.path()).unwrap();
+        let dir = base.join("dir");
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join("a"), "x").unwrap();
+        let fixos = fixos_de(&dir);
+        let home = HomeForms::novo(Path::new("/"), Path::new("/"));
+        let pendente = Pendente {
+            profundidade: 1,
+            logico: dir.clone(),
+            denegado: false,
+            real: PathBuf::from("/"),
+        };
+        let mut paths = DeniedPaths {
+            variantes: Vec::new(),
+            descendentes: Vec::new(),
+            orcamento: Orcamento::novo(0),
+        };
+        let mut pendentes = BinaryHeap::new();
+        let erro =
+            visitar_entradas(&pendente, &fixos, &home, &mut paths, &mut pendentes).unwrap_err();
+        let esperado = format!(
+            "a varredura externa da denylist passou do limite de 0 entradas (listando {})",
+            sem_controle(&dir)
+        );
+        assert_eq!(format!("{erro:#}"), esperado);
+    }
+
+    #[test]
     fn collect_denied_com_raiz_externa_cobra_entradas_da_raiz() {
         let tmp = TmpDir::novo();
         let base = std::fs::canonicalize(tmp.path()).unwrap();
