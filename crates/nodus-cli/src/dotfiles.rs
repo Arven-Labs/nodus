@@ -1799,7 +1799,7 @@ mod tests {
     }
 
     #[test]
-    fn denied_paths_encontra_symlink_descendente_ate_o_teto_exato() {
+    fn denied_paths_encontra_symlink_descendente_ate_o_teto_e_alem_sob_caminho_negado() {
         let tmp = TmpDir::novo();
         let home = tmp.path().join("home");
         let fonte = tmp.path().join("dotfiles");
@@ -1822,9 +1822,28 @@ mod tests {
         assert_eq!(
             paths.descendentes,
             vec![
+                home.join(".config/gh/d/d/d/d/alem"),
                 home.join(".config/gh/d/d/d/no_teto"),
+                home.join(".ssh/d/d/d/d/d/alem"),
                 home.join(".ssh/d/d/d/d/no_teto"),
             ]
+        );
+    }
+
+    #[test]
+    fn denied_paths_encontra_symlink_descendente_alem_do_teto_em_variante() {
+        let tmp = TmpDir::novo();
+        let home = tmp.path().join("home");
+        let fonte = tmp.path().join("dotfiles");
+        fs::create_dir_all(&fonte).unwrap();
+        let alem = home.join(".claude-extra/d/d/d/d/d");
+        fs::create_dir_all(&alem).unwrap();
+        symlink(fonte.join("x"), alem.join("alem")).unwrap();
+        let paths = denied_paths(&home, &home).unwrap();
+        assert_eq!(paths.variantes, vec![home.join(".claude-extra")]);
+        assert_eq!(
+            paths.descendentes,
+            vec![home.join(".claude-extra/d/d/d/d/d/alem")]
         );
     }
 
