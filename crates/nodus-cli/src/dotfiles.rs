@@ -431,7 +431,7 @@ impl Fixos {
 /// prefixo do cru que passa por symlink e resolve para o alvo) é reconhecido por `HomeForms`
 /// (texto cru ou prefixos canonicalizados), em vez de descer na árvore sob `/home`.
 fn denied_paths(home: &Path, raw_home: &Path) -> Result<DeniedPaths> {
-    denied_paths_com_limite(home, raw_home, MAX_EXTERNAL_SCAN_ENTRIES)
+    denied_paths_com_limite(home, raw_home, MAX_EXTERNAL_SCAN_ENTRIES * 1000)
 }
 
 /// `denied_paths` com o orçamento externo explícito: a produção passa o padrão; os testes de
