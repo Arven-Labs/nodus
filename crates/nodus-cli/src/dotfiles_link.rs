@@ -597,6 +597,42 @@ mod tests {
     }
 
     #[test]
+    fn ligar_destino_que_e_pasta_acima_do_historico_diz_que_ja_existe() {
+        let mut c = cenario();
+        let alvo = ".local/state";
+        c.history = c.home.join(".local/state/nodus/history.jsonl");
+        fs::create_dir_all(c.home.join(alvo)).unwrap();
+        fs::create_dir_all(c.dir.join(".local")).unwrap();
+        fs::write(c.dir.join(alvo), b"alias x=y\n").unwrap();
+        let (resultado, _) = roda(&c, alvo, true, "s\n");
+        let erro = match resultado {
+            Ok(outcome) => format!("{outcome:?}"),
+            Err(erro) => format!("{erro:#}"),
+        };
+        assert!(erro.contains("o destino já existe no HOME"), "{erro}");
+        assert!(!erro.contains("grava o próprio histórico"), "{erro}");
+    }
+
+    #[test]
+    fn ligar_fonte_que_e_arquivo_com_o_nome_de_pasta_acima_do_historico_e_recusada() {
+        let mut c = cenario();
+        let alvo = "nodus";
+        let base = c.home.join(".local/state");
+        fs::create_dir_all(&base).unwrap();
+        c.dir = std::fs::canonicalize(&base).unwrap();
+        c.history = c.dir.join("nodus/history.jsonl");
+        fs::write(c.dir.join(alvo), b"x\n").unwrap();
+        let (resultado, saida) = roda(&c, alvo, true, "s\n");
+        let dito = match resultado {
+            Ok(outcome) => format!("{outcome:?}"),
+            Err(erro) => format!("{erro:#}"),
+        };
+        assert_eq!(dito, recusa_do_proprio_historico(alvo));
+        assert!(!c.home.join(alvo).exists());
+        assert!(saida.trim().is_empty(), "{saida}");
+    }
+
+    #[test]
     fn ligar_o_historico_com_dois_pontos_depois_de_pasta_ausente_e_recusado_sem_criar_nada() {
         let mut c = cenario();
         let alvo = "state/nodus/history.jsonl";
@@ -1299,6 +1335,29 @@ mod tests_lote {
         let historico = crate::history::read(&c.history).unwrap();
         assert_eq!(historico.len(), 1);
         assert_eq!(historico[0].requested, [".bashrc"]);
+    }
+
+    #[test]
+    fn historico_com_dois_pontos_depois_de_pasta_ausente_no_teto_recusa_o_lote_com_erro() {
+        let mut c = cenario();
+        let mut partes: Vec<String> = (0..61).map(|i| format!("d{i:02}")).collect();
+        partes.push("history.jsonl".to_string());
+        c.history = c.home.join("missing/../").join(partes.join("/"));
+        let (resultado, saida) = roda(&c, true, "s\n");
+        let dito = match resultado {
+            Ok(outcome) => format!("{outcome:?}"),
+            Err(erro) => format!("{erro:#}"),
+        };
+        assert!(
+            dito.contains(&format!(
+                "resolvendo {}: limite de 64 níveis (cadeia de symlinks ou caminho profundo demais)",
+                c.history.display()
+            )),
+            "{dito}"
+        );
+        assert!(saida.trim().is_empty(), "{saida}");
+        assert!(!saida.contains("pulado"), "{saida}");
+        assert!(!c.home.join("missing").exists());
     }
 
     #[test]

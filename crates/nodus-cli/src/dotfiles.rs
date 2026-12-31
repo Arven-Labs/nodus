@@ -146,11 +146,13 @@ fn resolve_secret_dir(path: &Path) -> Result<Option<PathBuf>> {
     resolve_com_teto(path, path, MAX_RESOLVE_DEPTH, false)
 }
 
-/// Resolve o caminho do histórico para o `check_not_history` (P-29), como o `create_dir_all` de
-/// `history::open_for_append` o criará: `..` depois de pasta ausente sobe para o pai (a pasta
-/// ausente vira pasta criada antes) e uma pasta que é arquivo comum não é "ausente" — devolve o
-/// caminho que ficaria sob o arquivo, para o `check_not_history` recusar o arquivo que tem o nome
-/// de uma pasta acima do histórico. Fora isso, segue as mesmas regras de `resolve_secret_dir`.
+/// Resolve o caminho do histórico para o `check_not_history` (P-29), aproximando o que o
+/// `create_dir_all` de `history::open_for_append` criará: `..` depois de pasta ausente sobe para o
+/// pai (a pasta ausente vira pasta criada antes) e uma pasta que é arquivo comum não é "ausente" —
+/// devolve o caminho que ficaria sob o arquivo, para o `check_not_history` recusar o arquivo que
+/// tem o nome de uma pasta acima do histórico. Em `..` depois de arquivo ou de symlink pendurado a
+/// aproximação só pode recusar a mais, nunca escrever. Fora isso, segue as mesmas regras de
+/// `resolve_secret_dir`.
 fn resolve_history_path(path: &Path) -> Result<Option<PathBuf>> {
     resolve_com_teto(path, path, MAX_RESOLVE_DEPTH, true)
 }
@@ -184,6 +186,8 @@ fn resolve_com_teto(
         return Ok(None);
     }
     if termina_em_pai {
+        // Modo histórico: `pai/..` é o pai do caminho resolvido de `pai` (ausente vira pasta
+        // criada; pasta que é arquivo comum não é atravessada).
         let Some(parent) = path.parent() else {
             return Ok(None);
         };
@@ -275,11 +279,12 @@ fn resolve_com_teto(
 /// de uma pasta acima do histórico: um candidato que não é pasta e é ancestral do histórico
 /// resolvido é recusado (`history.starts_with(candidato)`), mesmo quando um arquivo ocupa o lugar
 /// da pasta no caminho do histórico; um candidato que já é pasta segue para as recusas seguintes
-/// (`observe`/`plan_*`). O histórico é resolvido como o `create_dir_all` do
-/// `history::open_for_append` o criará: `..` depois de pasta ausente no `XDG_STATE_HOME` sobe
-/// para o pai (`resolve_history_path`). Erro ao ler `metadata` devolve `false` (fail-open,
-/// mantida a política anterior de permissão/laço do alvo e da origem). Só protege o histórico do
-/// ambiente atual.
+/// (`observe`/`plan_*`). O histórico é resolvido por `resolve_history_path`, que aproxima o
+/// `create_dir_all` de `history::open_for_append`: `..` depois de pasta ausente no
+/// `XDG_STATE_HOME` sobe para o pai. Um descendente do histórico (ex.: `history.jsonl/x`) não é
+/// recusado aqui: `check_before`, `ensure_dirs` e `observe` barram antes de qualquer escrita.
+/// Erro ao ler `metadata` devolve `false` (fail-open, mantida a política anterior de
+/// permissão/laço do alvo e da origem). Só protege o histórico do ambiente atual.
 pub(crate) fn check_not_history(
     home: &Path,
     dir: &Path,
@@ -1075,6 +1080,14 @@ mod tests {
         assert_eq!(
             resolve_history_path(&sob_arquivo_mais_acima).unwrap(),
             Some(sob_arquivo_mais_acima.clone())
+        );
+        assert_eq!(
+            resolve_history_path(&home.join("arquivo/..")).unwrap(),
+            None
+        );
+        assert_eq!(
+            resolve_history_path(&home.join("arquivo/sub/..")).unwrap(),
+            Some(home.join("arquivo"))
         );
     }
 
