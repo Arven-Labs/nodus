@@ -232,11 +232,7 @@ pub(crate) fn check_not_history(home: &Path, path: &str, history_path: &Path) ->
         Err(erro) if e_limite_de_resolucao(&erro) => return Err(erro),
         Err(_) => None,
     };
-    let history = match resolve_secret_dir(history_path) {
-        Ok(history) => history,
-        Err(erro) if e_limite_de_resolucao(&erro) => return Err(erro),
-        Err(_) => None,
-    };
+    let history = resolve_secret_dir(history_path).unwrap_or_default();
     if let (Some(target), Some(history)) = (target, history)
         && target == history
     {
