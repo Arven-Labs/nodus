@@ -3216,3 +3216,70 @@ fn dir_set_e_link_all_falham_fechado_acima_do_limite_de_entradas_externas() {
     );
     let _ = std::fs::remove_dir_all(&externo);
 }
+
+/// P-29, Sessão 176: orçamento de entradas da descida sob caminho negado. Com
+/// `.claude/d/d/d/d/d` (pasta no nível 6, entradas no nível 7) contendo exatamente 100.000
+/// arquivos, `dir set` passa e grava o config; com o 100.001º, `dir set` falha fechado com o
+/// limite e mantém o config anterior, e `link --all` falha sem stdout nem ligar o `.bashrc`. O
+/// HOME é symlink (cenario), então a fiação com real ≠ cru também é exercitada.
+#[test]
+fn dir_set_e_link_all_falham_fechado_acima_do_limite_de_entradas_sob_caminho_negado() {
+    let c = cenario("orcamento-negado");
+    let fonte = c.raiz.join("dotfiles");
+    std::fs::create_dir_all(&fonte).unwrap();
+    std::fs::write(fonte.join(".bashrc"), "# na fonte\n").unwrap();
+    let outra = c.raiz.join("outra-fonte");
+    std::fs::create_dir_all(&outra).unwrap();
+    let profundo = c.real.join(".claude/d/d/d/d/d");
+    std::fs::create_dir_all(&profundo).unwrap();
+    for i in 0..100_000 {
+        std::fs::File::create(profundo.join(format!("f{i:06}"))).unwrap();
+    }
+    let r = rodar(
+        &c,
+        &c.home,
+        &["dotfiles", "dir", "set", fonte.to_str().unwrap()],
+    );
+    assert!(
+        r.sucesso && config_foi_escrito(&c),
+        "dir set com 100000 entradas: sucesso={} stderr={} config={}",
+        r.sucesso,
+        r.stderr,
+        config_foi_escrito(&c)
+    );
+    let config_do_limite =
+        std::fs::read_to_string(c.config_home.join("nodus/config.toml")).unwrap();
+    std::fs::File::create(profundo.join("f100000")).unwrap();
+    let esperado = format!(
+        "a varredura sob caminho negado da denylist passou do limite de 100000 entradas (listando {})",
+        profundo.display()
+    );
+    let r = rodar(
+        &c,
+        &c.home,
+        &["dotfiles", "dir", "set", outra.to_str().unwrap()],
+    );
+    assert!(
+        !r.sucesso
+            && r.stderr.contains(&esperado)
+            && std::fs::read_to_string(c.config_home.join("nodus/config.toml")).unwrap()
+                == config_do_limite,
+        "dir set acima: sucesso={} stderr={} config_mudou={}",
+        r.sucesso,
+        r.stderr,
+        std::fs::read_to_string(c.config_home.join("nodus/config.toml")).unwrap()
+            != config_do_limite
+    );
+    let r = rodar(&c, &c.home, &["dotfiles", "link", "--all"]);
+    assert!(
+        !r.sucesso
+            && r.stderr.contains(&esperado)
+            && r.stdout.is_empty()
+            && std::fs::symlink_metadata(c.real.join(".bashrc")).is_err(),
+        "link --all: sucesso={} stdout={} stderr={}",
+        r.sucesso,
+        r.stdout,
+        r.stderr
+    );
+    let _ = std::fs::remove_dir_all(&profundo);
+}

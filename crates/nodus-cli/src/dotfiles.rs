@@ -72,10 +72,14 @@ pub fn canonical_home(home: Option<&str>) -> Result<PathBuf> {
 /// para fora do HOME e da pasta-fonte, porque qualquer pasta pode ser ancestral de um `*_history`
 /// (`~/.local/share -> /mnt/share` com `fish/fish_history/key` apontando para a fonte); e os
 /// symlinks descendentes de qualquer caminho negado (ex.: `~/.ssh/id_rsa -> <pasta-fonte>/chave`),
-/// que ficam no mesmo teto de níveis. Cada entrada lida de diretório externo (destino real fora
-/// do HOME) consome o orçamento externo `MAX_EXTERNAL_SCAN_ENTRIES`, compartilhado entre
-/// diretórios e níveis; estourá-lo falha fechado com o limite e o diretório lógico listado
-/// (entradas do próprio HOME não consomem; com HOME canônico `/`, todas consomem). Symlink sob
+/// que sob caminho negado descem além de `MAX_VARIANT_DEPTH` (entradas no nível ≥ 7 a partir do
+/// HOME; fora de caminho negado o teto continua 6). Cada entrada lida de diretório externo
+/// (destino real fora do HOME) consome o orçamento externo `MAX_EXTERNAL_SCAN_ENTRIES`, e cada
+/// entrada lida de diretório sob caminho negado em profundidade maior que `MAX_VARIANT_DEPTH`
+/// consome o orçamento próprio `MAX_DENIED_SCAN_ENTRIES` (compartilhados entre diretórios,
+/// caminhos e níveis); estourar qualquer um falha fechado com o limite e o diretório lógico
+/// listado (entradas do próprio HOME não consomem o externo; caminho negado externo consome os
+/// dois; com HOME canônico `/`, todas consomem o externo). Symlink sob
 /// caminho negado que resolve para dentro do HOME
 /// (na raiz, subpasta ou ancestral) não é descido, para não reclassificar symlinks legítimos do
 /// HOME; o symlink em si continua em `descendentes`, e o lado "dentro" não se aplica quando o
@@ -278,7 +282,9 @@ fn e_limite_de_resolucao(erro: &anyhow::Error) -> bool {
 
 /// Teto de profundidade de `denied_paths` (P-29): o nível 1 é o filho direto do HOME; um
 /// `*_history` ou um symlink descendente de segredo até esse nível entra na denylist. Pasta no
-/// nível do teto não é descida, então entradas no nível seguinte ficam de fora.
+/// nível do teto não é descida (fora de caminho negado), então entradas no nível seguinte ficam
+/// de fora; sob caminho negado a descida continua além do teto, com o orçamento próprio
+/// `MAX_DENIED_SCAN_ENTRIES` (Sessão 176).
 const MAX_VARIANT_DEPTH: usize = 6;
 
 /// Orçamento padrão de entradas da varredura externa (P-29, Sessão 171): cada entrada lida de um
@@ -292,6 +298,16 @@ const MAX_VARIANT_DEPTH: usize = 6;
 /// árvore externa sob o HOME tem caminho real sob o HOME e não consome orçamento (limite
 /// conhecido, exige privilégio de montagem). Com HOME canônico `/`, toda entrada é externa.
 const MAX_EXTERNAL_SCAN_ENTRIES: usize = 100_000;
+
+/// Orçamento padrão de entradas da descida sob caminho negado (P-29, Sessão 176): cada entrada
+/// lida de um diretório sob caminho negado em profundidade maior que `MAX_VARIANT_DEPTH` (entradas
+/// no nível ≥ 7 a partir do HOME) consome uma unidade, compartilhada entre todos os caminhos
+/// negados e níveis. Excedido, a varredura falha fechado com o limite e o diretório lógico
+/// listado. Entradas até o nível 6 não entram no orçamento (comportamento anterior preservado);
+/// caminho negado que também é externo consome os dois orçamentos. Valor igual ao externo: o HOME
+/// real medido na Sessão 174 tinha 3.512 entradas de `.claude` no nível ≥ 7, e 100.000 arquivos
+/// vazios no nível 8 custaram +0,065 s e ~4 MB; estourá-lo bloqueia os seis comandos sem knob.
+const MAX_DENIED_SCAN_ENTRIES: usize = 100_000;
 
 /// `ELOOP` do Linux (o nodus roda em Arch): symlink em loop é pulado na varredura; outro erro ao
 /// resolver o destino de um symlink falha fechado, como na pasta real.
@@ -354,32 +370,52 @@ struct DeniedPaths {
     descendentes: Vec<PathBuf>,
     /// Orçamento de entradas da varredura externa, corrido entre todos os diretórios e níveis.
     orcamento: Orcamento,
+    /// Orçamento de entradas da descida sob caminho negado além de `MAX_VARIANT_DEPTH`, corrido
+    /// entre todos os caminhos negados e níveis.
+    orcamento_negado: Orcamento,
 }
 
-/// Orçamento de entradas da varredura externa (P-29): `restante` chega a zero na última entrada
-/// aceita (o limite é inclusive) e a entrada seguinte falha fechado com `limite` e o diretório
-/// lógico que estava sendo listado. `limite` guardado para a mensagem e para os testes de borda.
+/// Qual texto o orçamento usa ao estourar (P-29): a varredura externa e a descida sob caminho
+/// negado têm mensagens distintas.
+#[derive(Clone, Copy)]
+enum TipoOrcamento {
+    Externo,
+    CaminhoNegado,
+}
+
+/// Orçamento de entradas da varredura (P-29): `restante` chega a zero na última entrada aceita (o
+/// limite é inclusive) e a entrada seguinte falha fechado com `limite` e o diretório lógico que
+/// estava sendo listado. `limite` guardado para a mensagem e para os testes de borda.
 struct Orcamento {
     limite: usize,
     restante: usize,
+    tipo: TipoOrcamento,
 }
 
 impl Orcamento {
-    fn novo(limite: usize) -> Self {
+    fn novo(limite: usize, tipo: TipoOrcamento) -> Self {
         Self {
             limite,
             restante: limite,
+            tipo,
         }
     }
 
-    /// Consome uma entrada do diretório externo `dir`; erro quando o orçamento já acabou.
+    /// Consome uma entrada do diretório `dir`; erro quando o orçamento já acabou.
     fn gastar(&mut self, dir: &Path) -> Result<()> {
         if self.restante == 0 {
-            bail!(
-                "a varredura externa da denylist passou do limite de {} entradas (listando {})",
-                self.limite,
-                sem_controle(dir)
-            );
+            match self.tipo {
+                TipoOrcamento::Externo => bail!(
+                    "a varredura externa da denylist passou do limite de {} entradas (listando {})",
+                    self.limite,
+                    sem_controle(dir)
+                ),
+                TipoOrcamento::CaminhoNegado => bail!(
+                    "a varredura sob caminho negado da denylist passou do limite de {} entradas (listando {})",
+                    self.limite,
+                    sem_controle(dir)
+                ),
+            }
         }
         self.restante -= 1;
         Ok(())
@@ -461,10 +497,15 @@ impl Fixos {
 ///   o caminho negado em si era resolvido; um descendente que aponta para a pasta-fonte (ou cujo
 ///   destino a contém) passa a ser tratado como segredo.
 ///
-/// O caminho lógico basta para resolver o destino, como nos nomes fixos. A varredura é a mesma de
-/// antes, limitada a `MAX_VARIANT_DEPTH` níveis a partir do HOME (nível 1 = filho direto, então
-/// descendentes de `.config/gh` param antes dos de `.ssh`; mais fundo fica de fora). Toda pasta que
-/// é symlink é seguida até o teto, para dentro ou para fora do HOME e da pasta-fonte, porque
+/// O caminho lógico basta para resolver o destino, como nos nomes fixos. A varredura desce até
+/// `MAX_VARIANT_DEPTH` níveis a partir do HOME (nível 1 = filho direto, então descendentes de
+/// `.config/gh` param antes dos de `.ssh`) e, **sob caminho negado**, continua além do teto
+/// (entradas no nível ≥ 7; fora de caminho negado o teto continua 6). As entradas lidas nesses
+/// níveis sob caminho negado consomem o orçamento próprio (`MAX_DENIED_SCAN_ENTRIES`), além do
+/// externo quando o destino é externo. Quando os dois orçamentos se aplicam, o externo é cobrado
+/// primeiro; se os dois estouram na mesma entrada, a mensagem externa vence. Toda pasta que é
+/// symlink é seguida até o teto (e além, sob caminho negado), para dentro ou para fora do HOME
+/// e da pasta-fonte, porque
 /// qualquer nome pode ser ancestral de um `*_history` (`~/.local/share -> /mnt/share` com
 /// `fish/fish_history`, `~/.config/fish -> /mnt/fish`): a árvore externa seguida só é negada
 /// (`denegado`) quando a pasta é uma raiz negada (`~/.ssh -> /mnt/cofre/ssh`, variante
@@ -502,16 +543,27 @@ impl Fixos {
 /// prefixo do cru que passa por symlink e resolve para o alvo) é reconhecido por `HomeForms`
 /// (texto cru ou prefixos canonicalizados), em vez de descer na árvore sob `/home`.
 fn denied_paths(home: &Path, raw_home: &Path) -> Result<DeniedPaths> {
-    denied_paths_com_limite(home, raw_home, MAX_EXTERNAL_SCAN_ENTRIES)
+    denied_paths_com_orcamentos(
+        home,
+        raw_home,
+        MAX_EXTERNAL_SCAN_ENTRIES,
+        MAX_DENIED_SCAN_ENTRIES,
+    )
 }
 
-/// `denied_paths` com o orçamento externo explícito: a produção passa o padrão; os testes de
+/// `denied_paths` com os dois orçamentos explícitos: a produção passa os padrões; os testes de
 /// borda passam limites pequenos para não criar dezenas de milhares de entradas.
-fn denied_paths_com_limite(home: &Path, raw_home: &Path, limite: usize) -> Result<DeniedPaths> {
+fn denied_paths_com_orcamentos(
+    home: &Path,
+    raw_home: &Path,
+    limite_externo: usize,
+    limite_negado: usize,
+) -> Result<DeniedPaths> {
     let mut paths = DeniedPaths {
         variantes: Vec::new(),
         descendentes: Vec::new(),
-        orcamento: Orcamento::novo(limite),
+        orcamento: Orcamento::novo(limite_externo, TipoOrcamento::Externo),
+        orcamento_negado: Orcamento::novo(limite_negado, TipoOrcamento::CaminhoNegado),
     };
     let fixos = fixos_de(home);
     let home_real = std::fs::canonicalize(home).unwrap_or_else(|_| home.to_path_buf());
@@ -595,6 +647,7 @@ fn visitar_entradas(
     let depth = pendente.profundidade;
     let sob_denegado = pendente.denegado;
     let externo = diretorio_externo(&pendente.real, home.real);
+    let cobrar_negado = sob_denegado && depth > MAX_VARIANT_DEPTH;
     let entries = match std::fs::read_dir(dir) {
         Ok(entries) => entries,
         Err(e)
@@ -616,13 +669,17 @@ fn visitar_entradas(
     };
     // Ordena por nome para que os erros ao processar cada entrada (`file_type`/`canonicalize`, que
     // nomeiam o caminho) saiam em ordem de nome; erro do iterador do `read_dir` continua na ordem
-    // da leitura. O orçamento externo é cobrado enquanto lê cada entrada, antes de guardar no
-    // `Vec`, para limitar também a memória de um diretório externo gigante.
+    // da leitura. Os orçamentos (externo e da descida sob caminho negado) são cobrados enquanto lê
+    // cada entrada, antes de guardar no `Vec`, para limitar também a memória de um diretório
+    // grande.
     let mut entradas = Vec::new();
     for entry in entries {
         let entry = entry.with_context(|| format!("listando {}", sem_controle(dir)))?;
         if externo {
             paths.orcamento.gastar(dir)?;
+        }
+        if cobrar_negado {
+            paths.orcamento_negado.gastar(dir)?;
         }
         entradas.push((entry.file_name(), entry));
     }
@@ -648,7 +705,10 @@ fn visitar_entradas(
         } else if tipo.is_symlink() && sob_denegado {
             paths.descendentes.push(caminho.clone());
         }
-        if depth >= MAX_VARIANT_DEPTH {
+        // Até o teto, qualquer pasta é descida; acima dele, só sob caminho negado (P-29,
+        // Sessão 176), e aí as entradas lidas em `depth > MAX_VARIANT_DEPTH` já foram cobradas do
+        // orçamento próprio.
+        if depth >= MAX_VARIANT_DEPTH && !sob_denegado {
             continue;
         }
         if !tipo.is_dir() && !tipo.is_symlink() {
@@ -1271,7 +1331,11 @@ mod tests {
         let mut paths = DeniedPaths {
             variantes: Vec::new(),
             descendentes: Vec::new(),
-            orcamento: Orcamento::novo(MAX_EXTERNAL_SCAN_ENTRIES),
+            orcamento: Orcamento::novo(MAX_EXTERNAL_SCAN_ENTRIES, TipoOrcamento::Externo),
+            orcamento_negado: Orcamento::novo(
+                MAX_DENIED_SCAN_ENTRIES,
+                TipoOrcamento::CaminhoNegado,
+            ),
         };
         collect_denied(
             &home,
@@ -1306,7 +1370,11 @@ mod tests {
         let mut paths = DeniedPaths {
             variantes: Vec::new(),
             descendentes: Vec::new(),
-            orcamento: Orcamento::novo(MAX_EXTERNAL_SCAN_ENTRIES),
+            orcamento: Orcamento::novo(MAX_EXTERNAL_SCAN_ENTRIES, TipoOrcamento::Externo),
+            orcamento_negado: Orcamento::novo(
+                MAX_DENIED_SCAN_ENTRIES,
+                TipoOrcamento::CaminhoNegado,
+            ),
         };
         collect_denied(
             &home.join(".cfg"),
@@ -1345,7 +1413,11 @@ mod tests {
         let mut paths = DeniedPaths {
             variantes: Vec::new(),
             descendentes: Vec::new(),
-            orcamento: Orcamento::novo(MAX_EXTERNAL_SCAN_ENTRIES),
+            orcamento: Orcamento::novo(MAX_EXTERNAL_SCAN_ENTRIES, TipoOrcamento::Externo),
+            orcamento_negado: Orcamento::novo(
+                MAX_DENIED_SCAN_ENTRIES,
+                TipoOrcamento::CaminhoNegado,
+            ),
         };
         collect_denied(
             &home,
@@ -1799,7 +1871,7 @@ mod tests {
     }
 
     #[test]
-    fn denied_paths_encontra_symlink_descendente_ate_o_teto_exato() {
+    fn denied_paths_encontra_symlink_descendente_ate_o_teto_e_alem_sob_caminho_negado() {
         let tmp = TmpDir::novo();
         let home = tmp.path().join("home");
         let fonte = tmp.path().join("dotfiles");
@@ -1822,9 +1894,28 @@ mod tests {
         assert_eq!(
             paths.descendentes,
             vec![
+                home.join(".config/gh/d/d/d/d/alem"),
                 home.join(".config/gh/d/d/d/no_teto"),
+                home.join(".ssh/d/d/d/d/d/alem"),
                 home.join(".ssh/d/d/d/d/no_teto"),
             ]
+        );
+    }
+
+    #[test]
+    fn denied_paths_encontra_symlink_descendente_alem_do_teto_em_variante() {
+        let tmp = TmpDir::novo();
+        let home = tmp.path().join("home");
+        let fonte = tmp.path().join("dotfiles");
+        fs::create_dir_all(&fonte).unwrap();
+        let alem = home.join(".claude-extra/d/d/d/d/d");
+        fs::create_dir_all(&alem).unwrap();
+        symlink(fonte.join("x"), alem.join("alem")).unwrap();
+        let paths = denied_paths(&home, &home).unwrap();
+        assert_eq!(paths.variantes, vec![home.join(".claude-extra")]);
+        assert_eq!(
+            paths.descendentes,
+            vec![home.join(".claude-extra/d/d/d/d/d/alem")]
         );
     }
 
@@ -2016,6 +2107,10 @@ mod tests {
         );
     }
 
+    fn denied_paths_com_limite(home: &Path, raw_home: &Path, limite: usize) -> Result<DeniedPaths> {
+        denied_paths_com_orcamentos(home, raw_home, limite, MAX_DENIED_SCAN_ENTRIES)
+    }
+
     fn recusa_do_orcamento(home: &Path, limite: usize) -> String {
         recusa_do_orcamento_bruto(home, home, limite)
     }
@@ -2025,6 +2120,20 @@ mod tests {
             Ok(_) => panic!("esperava a recusa pelo orçamento externo"),
             Err(erro) => format!("{erro:#}"),
         }
+    }
+
+    fn recusa_do_orcamento_negado(home: &Path, limite: usize) -> String {
+        match denied_paths_com_orcamentos(home, home, MAX_EXTERNAL_SCAN_ENTRIES, limite) {
+            Ok(_) => panic!("esperava a recusa pelo orçamento de descida"),
+            Err(erro) => format!("{erro:#}"),
+        }
+    }
+
+    fn mensagem_negada(limite: usize, dir: &Path) -> String {
+        format!(
+            "a varredura sob caminho negado da denylist passou do limite de {limite} entradas (listando {})",
+            sem_controle(dir)
+        )
     }
 
     #[test]
@@ -2240,7 +2349,8 @@ mod tests {
         let mut paths = DeniedPaths {
             variantes: Vec::new(),
             descendentes: Vec::new(),
-            orcamento: Orcamento::novo(0),
+            orcamento: Orcamento::novo(0, TipoOrcamento::Externo),
+            orcamento_negado: Orcamento::novo(0, TipoOrcamento::CaminhoNegado),
         };
         let mut pendentes = BinaryHeap::new();
         let erro =
@@ -2268,7 +2378,8 @@ mod tests {
         let mut paths = DeniedPaths {
             variantes: Vec::new(),
             descendentes: Vec::new(),
-            orcamento: Orcamento::novo(0),
+            orcamento: Orcamento::novo(0, TipoOrcamento::Externo),
+            orcamento_negado: Orcamento::novo(0, TipoOrcamento::CaminhoNegado),
         };
         let erro = collect_denied(
             &externo,
@@ -2286,6 +2397,145 @@ mod tests {
             format!(
                 "a varredura externa da denylist passou do limite de 0 entradas (listando {dir})"
             )
+        );
+    }
+
+    #[test]
+    fn entradas_de_caminho_negado_ate_o_teto_nao_consomem_orcamento_de_descida() {
+        let tmp = TmpDir::novo();
+        let base = std::fs::canonicalize(tmp.path()).unwrap();
+        let home = base.join("home");
+        let d = home.join(".ssh/a/b/c/d");
+        fs::create_dir_all(d.join("vazia")).unwrap();
+        fs::write(d.join("arquivo"), "x").unwrap();
+        // Sentinela positiva: o symlink no nível 6 sob caminho negado é coletado (a varredura
+        // chegou ao nível 6), mas não consome o orçamento de descida (só `depth > 6`).
+        symlink("fonte/x", d.join("link")).unwrap();
+        let paths =
+            denied_paths_com_orcamentos(&home, &home, MAX_EXTERNAL_SCAN_ENTRIES, 0).unwrap();
+        assert!(paths.variantes.is_empty());
+        assert_eq!(paths.descendentes, vec![d.join("link")]);
+    }
+
+    #[test]
+    fn orcamento_de_descida_sob_caminho_negado_aceita_o_limite_e_recusa_o_seguinte() {
+        let tmp = TmpDir::novo();
+        let base = std::fs::canonicalize(tmp.path()).unwrap();
+        let home = base.join("home");
+        let e = home.join(".ssh/a/b/c/d/e");
+        fs::create_dir_all(&e).unwrap();
+        fs::write(e.join("x"), "x").unwrap();
+        fs::write(e.join("y"), "x").unwrap();
+        assert!(
+            denied_paths_com_orcamentos(&home, &home, MAX_EXTERNAL_SCAN_ENTRIES, 2).is_ok(),
+            "duas entradas no nível 7 deviam caber no limite 2"
+        );
+        assert_eq!(recusa_do_orcamento_negado(&home, 1), mensagem_negada(1, &e));
+        assert_eq!(recusa_do_orcamento_negado(&home, 0), mensagem_negada(0, &e));
+    }
+
+    #[test]
+    fn orcamento_de_descida_acumula_entre_diretorios_e_niveis() {
+        let tmp = TmpDir::novo();
+        let base = std::fs::canonicalize(tmp.path()).unwrap();
+        let home = base.join("home");
+        let e = home.join(".ssh/a/b/c/d/e");
+        let sub = e.join("sub");
+        fs::create_dir_all(&sub).unwrap();
+        fs::write(sub.join("x"), "x").unwrap();
+        // `.ssh/.../e` (nível 6, listado em profundidade 7) tem 1 entrada (`sub`); `sub`
+        // (profundidade 8) tem 1 entrada (`x`); total 2.
+        assert!(denied_paths_com_orcamentos(&home, &home, MAX_EXTERNAL_SCAN_ENTRIES, 2).is_ok());
+        assert_eq!(recusa_do_orcamento_negado(&home, 0), mensagem_negada(0, &e));
+        assert_eq!(
+            recusa_do_orcamento_negado(&home, 1),
+            mensagem_negada(1, &sub)
+        );
+    }
+
+    #[test]
+    fn dois_caminhos_negados_dividem_o_orcamento_de_descida() {
+        let tmp = TmpDir::novo();
+        let base = std::fs::canonicalize(tmp.path()).unwrap();
+        let home = base.join("home");
+        let ssh = home.join(".ssh/a/b/c/d/e");
+        let variante = home.join(".claude-extra/a/b/c/d/e");
+        fs::create_dir_all(&ssh).unwrap();
+        fs::create_dir_all(&variante).unwrap();
+        fs::write(ssh.join("x"), "x").unwrap();
+        fs::write(variante.join("x"), "x").unwrap();
+        assert!(denied_paths_com_orcamentos(&home, &home, MAX_EXTERNAL_SCAN_ENTRIES, 2).is_ok());
+        // `.claude-extra/...` vem antes de `.ssh/...` na ordem lógica do mesmo nível; com limite
+        // 1, a 2ª entrada já é a de `.ssh/.../e`.
+        assert_eq!(
+            recusa_do_orcamento_negado(&home, 1),
+            mensagem_negada(1, &ssh)
+        );
+        assert_eq!(
+            recusa_do_orcamento_negado(&home, 0),
+            mensagem_negada(0, &variante)
+        );
+    }
+
+    #[test]
+    fn caminho_negado_externo_consome_os_dois_orcamentos() {
+        let tmp = TmpDir::novo();
+        let base = std::fs::canonicalize(tmp.path()).unwrap();
+        let home = base.join("home");
+        let externo = base.join("externo/ssh");
+        fs::create_dir_all(&home).unwrap();
+        fs::create_dir_all(externo.join("a/b/c/d/e")).unwrap();
+        fs::write(externo.join("a/b/c/d/e/x"), "x").unwrap();
+        symlink(&externo, home.join(".ssh")).unwrap();
+        let e = home.join(".ssh/a/b/c/d/e");
+        // Entradas externas: `a`..`e` (níveis 2..6) e `x` (nível 7) = 6; negadas: só `x` = 1.
+        assert!(denied_paths_com_orcamentos(&home, &home, 6, 1).is_ok());
+        let externo5 = match denied_paths_com_orcamentos(&home, &home, 5, 1) {
+            Ok(_) => panic!("esperava a recusa pelo orçamento externo"),
+            Err(erro) => format!("{erro:#}"),
+        };
+        assert_eq!(
+            externo5,
+            format!(
+                "a varredura externa da denylist passou do limite de 5 entradas (listando {})",
+                sem_controle(&e)
+            )
+        );
+        // Os dois estouram na mesma entrada (`x`): o externo é conferido primeiro e sua mensagem
+        // vence.
+        let os_dois = match denied_paths_com_orcamentos(&home, &home, 5, 0) {
+            Ok(_) => panic!("esperava a recusa pelos dois orçamentos"),
+            Err(erro) => format!("{erro:#}"),
+        };
+        assert_eq!(
+            os_dois,
+            format!(
+                "a varredura externa da denylist passou do limite de 5 entradas (listando {})",
+                sem_controle(&e)
+            )
+        );
+        let negado0 = match denied_paths_com_orcamentos(&home, &home, 6, 0) {
+            Ok(_) => panic!("esperava a recusa pelo orçamento de descida"),
+            Err(erro) => format!("{erro:#}"),
+        };
+        assert_eq!(negado0, mensagem_negada(0, &e));
+    }
+
+    #[test]
+    fn erro_do_orcamento_de_descida_escapa_controle_no_diretorio() {
+        let tmp = TmpDir::novo();
+        let base = std::fs::canonicalize(tmp.path()).unwrap();
+        let home = base.join("home");
+        let profundo = home.join(".ssh/a/b/c/d").join("e\u{1b}[31m");
+        fs::create_dir_all(&profundo).unwrap();
+        fs::write(profundo.join("x"), "x").unwrap();
+        let erro = recusa_do_orcamento_negado(&home, 0);
+        let dir = sem_controle(&profundo);
+        assert!(
+            erro.contains(&format!("(listando {dir})"))
+                && !erro.chars().any(|ch| ch.is_control() && ch != '\n')
+                && !erro.contains('\u{1b}'),
+            "{erro:?}"
         );
     }
 }
