@@ -412,7 +412,7 @@ impl Orcamento {
                 ),
                 TipoOrcamento::CaminhoNegado => bail!(
                     "a varredura sob caminho negado da denylist passou do limite de {} entradas (listando {})",
-                    self.limite,
+                    self.restante,
                     sem_controle(dir)
                 ),
             }
