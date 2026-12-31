@@ -305,7 +305,10 @@ pub(crate) fn check_not_history(
         if let (Some(candidato), Some(history)) = (candidato, history)
             && (candidato == history
                 || mesmo_arquivo(candidato, history)
-                || (!candidato.is_dir() && history.starts_with(candidato.as_path())))
+                || (!candidato.is_dir()
+                    && history
+                        .to_string_lossy()
+                        .starts_with(candidato.to_string_lossy().as_ref())))
         {
             bail!("o nodus grava o próprio histórico neste arquivo, então não o adota nem liga");
         }
