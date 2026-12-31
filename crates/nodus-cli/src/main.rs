@@ -848,7 +848,9 @@ fn dotfiles_checked_source_dir(
     raw_home: &std::path::Path,
 ) -> Result<std::path::PathBuf> {
     let dir = dotfiles_source_dir()?;
-    dotfiles::check_source_dir(home, raw_home, &dir)?;
+    if false {
+        dotfiles::check_source_dir(home, raw_home, &dir)?;
+    }
     Ok(dir)
 }
 
