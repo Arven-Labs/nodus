@@ -489,6 +489,63 @@ mod tests {
         assert_eq!(crate::history::read(&c.history).unwrap().len(), 1);
     }
 
+    // --- teto de resolução na checagem do próprio histórico (P-29, Sessão 173) ---
+
+    /// Caminho relativo ao HOME com mais de `MAX_RESOLVE_DEPTH` (64) componentes, para o
+    /// `resolve_secret_dir` não conseguir resolver a cauda inexistente.
+    fn caminho_profundo_demais() -> String {
+        let mut partes: Vec<String> = (0..70).map(|i| format!("d{i:02}")).collect();
+        partes.push("history.jsonl".to_string());
+        partes.join("/")
+    }
+
+    /// Antes o erro de teto era engolido: o plano saía, o histórico era criado e o `link`
+    /// morria com `EEXIST`; agora recusa antes de mostrar o plano e não cria nada.
+    #[test]
+    fn ligar_caminho_profundo_demais_igual_ao_historico_recusa_sem_criar_nada() {
+        let mut c = cenario();
+        let alvo = caminho_profundo_demais();
+        let origem = c.dir.join(&alvo);
+        fs::create_dir_all(origem.parent().unwrap()).unwrap();
+        fs::write(&origem, b"").unwrap();
+        c.history = c.home.join(&alvo);
+        let (resultado, saida) = roda(&c, &alvo, true, "s\n");
+        let dito = match resultado {
+            Ok(outcome) => format!("{outcome:?}"),
+            Err(erro) => format!("{erro:#}"),
+        };
+        assert!(dito.contains("limite de 64 níveis"), "{dito}");
+        assert!(!saida.contains("Executar?"), "{saida}");
+        assert!(
+            fs::read_dir(&c.home).unwrap().next().is_none(),
+            "criou algo no HOME"
+        );
+        assert!(!c.history.exists());
+    }
+
+    /// Sem conseguir resolver o alvo, a checagem não pode afirmar que ele não é o histórico:
+    /// falha fechado mesmo quando o histórico está noutro lugar (e não cria a pasta profunda).
+    #[test]
+    fn ligar_caminho_profundo_demais_que_nao_e_o_historico_falha_fechado() {
+        let mut c = cenario();
+        let alvo = caminho_profundo_demais();
+        let origem = c.dir.join(&alvo);
+        fs::create_dir_all(origem.parent().unwrap()).unwrap();
+        fs::write(&origem, b"").unwrap();
+        c.history = c.tmp.path().join("state/nodus/history.jsonl");
+        let (resultado, saida) = roda(&c, &alvo, true, "s\n");
+        let dito = match resultado {
+            Ok(outcome) => format!("{outcome:?}"),
+            Err(erro) => format!("{erro:#}"),
+        };
+        assert!(dito.contains("limite de 64 níveis"), "{dito}");
+        assert!(!saida.contains("Executar?"), "{saida}");
+        assert!(
+            fs::read_dir(&c.home).unwrap().next().is_none(),
+            "criou algo no HOME"
+        );
+    }
+
     // --- o histórico é conferido antes da pergunta (P-26) ---
 
     fn pior_caso_da_ligacao(c: &Cenario, path: &str) -> u64 {
