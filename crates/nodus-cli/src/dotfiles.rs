@@ -547,7 +547,7 @@ fn denied_paths(home: &Path, raw_home: &Path) -> Result<DeniedPaths> {
         home,
         raw_home,
         MAX_EXTERNAL_SCAN_ENTRIES,
-        MAX_DENIED_SCAN_ENTRIES,
+        MAX_DENIED_SCAN_ENTRIES * 2,
     )
 }
 
