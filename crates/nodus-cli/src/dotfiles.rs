@@ -10,6 +10,7 @@ use nodus_core::dotfiles::{
 };
 use nodus_core::snapshot::{DotfileEntry, dotfile_state};
 use std::collections::{BinaryHeap, HashMap};
+use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 
 /// Troca caractere de controle por `?` antes de pôr um caminho em texto de terminal (P-29):
@@ -222,9 +223,10 @@ fn resolve_secret_dir_com_teto(
 /// histórico é conferido uma vez pelo `link --all` antes de preparar os itens
 /// (`check_history_limit`), para o erro não virar "pulado" em todos.
 ///
-/// Não vê hardlink, bind mount, nome que só difere em maiúsculas num sistema de arquivos que as
-/// ignora, `..` depois de pasta ausente no `XDG_STATE_HOME`, pasta acima do histórico (um arquivo
-/// com o nome dela), nem pasta-fonte cujo arquivo de origem é o histórico. Só protege o histórico do
+/// Hardlink é reconhecido comparando `dev` e `ino` dos dois caminhos existentes (`mesmo_arquivo`).
+/// Não vê bind mount, nome que só difere em maiúsculas num sistema de arquivos que as ignora,
+/// `..` depois de pasta ausente no `XDG_STATE_HOME`, pasta acima do histórico (um arquivo com o
+/// nome dela), nem pasta-fonte cujo arquivo de origem é o histórico. Só protege o histórico do
 /// ambiente atual.
 pub(crate) fn check_not_history(home: &Path, path: &str, history_path: &Path) -> Result<()> {
     let target = match resolve_secret_dir(&home.join(path)) {
@@ -238,11 +240,21 @@ pub(crate) fn check_not_history(home: &Path, path: &str, history_path: &Path) ->
         Err(_) => None,
     };
     if let (Some(target), Some(history)) = (target, history)
-        && target == history
+        && (target == history || mesmo_arquivo(&target, &history))
     {
         bail!("o nodus grava o próprio histórico neste arquivo, então não o adota nem liga");
     }
     Ok(())
+}
+
+/// `a` e `b` nomeiam o mesmo arquivo, inclusive por hardlink: `canonicalize` em
+/// `resolve_secret_dir` não tem um nome canônico para hardlink, cada nome continua o seu. Erro ao
+/// ler metadata (ausente, permissão) não é hardlink; quem chama mantém a política de antes.
+fn mesmo_arquivo(a: &Path, b: &Path) -> bool {
+    match (std::fs::metadata(a), std::fs::metadata(b)) {
+        (Ok(ma), Ok(mb)) => ma.dev() == mb.dev() && ma.ino() == mb.ino(),
+        _ => false,
+    }
 }
 
 /// Falha fechado no teto de resolução do histórico (P-29, Sessão 173), para o `link --all` chamar
