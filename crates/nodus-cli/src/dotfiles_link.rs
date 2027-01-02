@@ -949,6 +949,58 @@ mod tests {
         assert_eq!(fs::read(c.home.join(".bashrc")).unwrap(), b"da distro\n");
     }
 
+    // --- pasta ausente na pasta-fonte (P-32) ---
+
+    const ANINHADO: &str = ".config/git/config";
+
+    #[test]
+    fn ligar_com_pasta_ausente_na_fonte_diz_que_o_arquivo_nao_existe() {
+        let errados: Vec<String> = [".config", ".config/git"]
+            .into_iter()
+            .filter_map(|ausente| {
+                let c = cenario();
+                fs::remove_dir_all(c.dir.join(ausente)).unwrap();
+                let (resultado, _) = roda(&c, ANINHADO, true, "s\n");
+                let erro = format!("{:#}", resultado.unwrap_err());
+                home_vazio(&c);
+                let esperado = format!("dotfile {ANINHADO:?}: o arquivo na pasta-fonte não existe");
+                (erro != esperado).then(|| format!("sem {ausente}: {erro}"))
+            })
+            .collect();
+        assert!(errados.is_empty(), "{errados:#?}");
+    }
+
+    #[test]
+    fn ligar_com_pasta_ilegivel_na_fonte_nao_diz_que_o_arquivo_nao_existe() {
+        let c = cenario();
+        let pasta = c.dir.join(".config");
+        fs::set_permissions(&pasta, fs::Permissions::from_mode(0o000)).unwrap();
+        let (resultado, _) = roda(&c, ANINHADO, true, "s\n");
+        fs::set_permissions(&pasta, fs::Permissions::from_mode(0o755)).unwrap();
+        let erro = format!("{:#}", resultado.unwrap_err());
+        assert!(
+            erro.contains(&format!("lendo {}", c.dir.join(".config/git").display())),
+            "{erro}"
+        );
+        assert!(!erro.contains("não existe"), "{erro}");
+        home_vazio(&c);
+    }
+
+    #[test]
+    fn ligar_com_arquivo_no_lugar_de_pasta_da_fonte_diz_que_nao_e_pasta() {
+        let c = cenario();
+        let pasta = c.dir.join(".config");
+        fs::remove_dir_all(&pasta).unwrap();
+        fs::write(&pasta, b"x").unwrap();
+        let (resultado, _) = roda(&c, ANINHADO, true, "s\n");
+        let erro = format!("{:#}", resultado.unwrap_err());
+        assert!(
+            erro.contains(&format!("{} não é uma pasta", pasta.display())),
+            "{erro}"
+        );
+        home_vazio(&c);
+    }
+
     #[test]
     fn ligar_duas_vezes_diz_que_ja_esta_ligado_e_nao_grava_de_novo() {
         let c = cenario();
@@ -1214,6 +1266,26 @@ mod tests_lote {
             assert!(saida.contains(path.as_str()), "{path}: {saida}");
         }
         assert_eq!(saida.matches("confia").count(), 1, "{saida}");
+    }
+
+    #[test]
+    fn o_lote_pula_item_com_pasta_ausente_na_fonte_e_liga_o_resto() {
+        let c = cenario();
+        fs::remove_dir_all(c.dir.join(".config")).unwrap();
+        let (resultado, saida) = roda(&c, true, "s\n");
+
+        assert_eq!(resultado.unwrap(), BatchOutcome::Linked(2));
+        assert!(eh_link(&c, ".bashrc") && eh_link(&c, ".gitconfig"));
+        let linha = saida
+            .lines()
+            .find(|l| l.contains(".config/git/config: pulado:"));
+        assert_eq!(
+            linha,
+            Some(
+                "  .config/git/config: pulado: dotfile \".config/git/config\": o arquivo na pasta-fonte não existe"
+            ),
+            "{saida}"
+        );
     }
 
     #[test]
