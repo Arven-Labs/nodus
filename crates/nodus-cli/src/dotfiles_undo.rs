@@ -634,10 +634,75 @@ mod tests {
             1,
         );
         let (resultado, saida) = roda_com(&c, &[plantada], 1, true, "s\n");
-        assert!(resultado.is_err());
+        assert_eq!(
+            format!("{:#}", resultado.unwrap_err()),
+            recusa_de_pasta_em_symlink(&c.home.join(".config"))
+        );
         assert!(!saida.contains("Executar?"), "{saida}");
         assert!(
             fs::symlink_metadata(fora.join("git/config"))
+                .unwrap()
+                .is_symlink()
+        );
+    }
+
+    fn recusa_de_pasta_em_symlink(pasta: &Path) -> String {
+        format!(
+            "dotfile \".config/git/config\": {} é um symlink; o nodus só desfaz arquivo que está em pastas comuns",
+            pasta.display()
+        )
+    }
+
+    /// Uma adoção de `.config/git/config` plantada no histórico: o HOME tem o symlink, e a
+    /// pasta-fonte fica como o teste a preparar.
+    fn adocao_aninhada(c: &Cenario) -> HistoryEntry {
+        fs::create_dir_all(c.home.join(".config/git")).unwrap();
+        symlink(
+            c.dir.join(".config/git/config"),
+            c.home.join(".config/git/config"),
+        )
+        .unwrap();
+        entry_from_adopt(
+            ".config/git/config",
+            c.dir.to_str().unwrap(),
+            &["nodusctl".to_string()],
+            1,
+        )
+    }
+
+    #[test]
+    fn recusa_se_uma_pasta_da_fonte_e_symlink() {
+        let c = adotado();
+        let plantada = adocao_aninhada(&c);
+        let fora = c._tmp.path().join("fora");
+        fs::create_dir_all(fora.join("git")).unwrap();
+        fs::write(fora.join("git/config"), b"fora\n").unwrap();
+        symlink(&fora, c.dir.join(".config")).unwrap();
+        let (resultado, saida) = roda_com(&c, &[plantada], 1, true, "s\n");
+        assert_eq!(
+            format!("{:#}", resultado.unwrap_err()),
+            recusa_de_pasta_em_symlink(&c.dir.join(".config"))
+        );
+        assert!(!saida.contains("Executar?"), "{saida}");
+        assert!(
+            fs::symlink_metadata(c.home.join(".config/git/config"))
+                .unwrap()
+                .is_symlink()
+        );
+    }
+
+    #[test]
+    fn pasta_ausente_na_fonte_diz_que_o_arquivo_nao_existe_mais() {
+        let c = adotado();
+        let plantada = adocao_aninhada(&c);
+        let (resultado, saida) = roda_com(&c, &[plantada], 1, true, "s\n");
+        assert_eq!(
+            format!("{:#}", resultado.unwrap_err()),
+            "dotfile \".config/git/config\": o arquivo na pasta-fonte não existe mais"
+        );
+        assert!(!saida.contains("Executar?"), "{saida}");
+        assert!(
+            fs::symlink_metadata(c.home.join(".config/git/config"))
                 .unwrap()
                 .is_symlink()
         );
@@ -932,7 +997,10 @@ mod tests {
             1,
         );
         let (resultado, saida) = roda_com(&c, &[plantada], 1, true, "s\n");
-        assert!(resultado.is_err());
+        assert_eq!(
+            format!("{:#}", resultado.unwrap_err()),
+            recusa_de_pasta_em_symlink(&c.home.join(".config"))
+        );
         assert!(!saida.contains("Executar?"), "{saida}");
         assert!(
             fs::symlink_metadata(fora.join("git/config"))
