@@ -114,7 +114,7 @@ fn make_plan(request: &Request, kind: DotfileKind, path: &str, dir: &Path) -> Re
                 // Pasta ausente na fonte é o mesmo que arquivo ausente, como no `link` (P-32).
                 let ausente = erro
                     .downcast_ref::<std::io::Error>()
-                    .is_some_and(|io| io.kind() == std::io::ErrorKind::NotFound);
+                    .is_some_and(|io| io.kind() != std::io::ErrorKind::BrokenPipe);
                 let erro = if ausente {
                     UndoAdoptError::SourceMissing.into()
                 } else {
