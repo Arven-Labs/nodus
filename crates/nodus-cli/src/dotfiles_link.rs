@@ -357,9 +357,9 @@ mod tests {
     //! máquina nova com o repo de dotfiles clonado.
     use super::*;
     use crate::testutil::{
-        RespondeEEstraga, TmpDir, bytes_das_linhas, confere_recusa, historico_com_espaco,
-        historico_impossivel, linhas_depois_do_enchimento, recusa_do_proprio_historico,
-        recusa_pelo_teto,
+        RespondeEEstraga, RespondeEFaz, TmpDir, bytes_das_linhas, confere_recusa,
+        historico_com_espaco, historico_impossivel, linhas_depois_do_enchimento,
+        recusa_do_proprio_historico, recusa_pelo_teto, trocar_por_symlink,
     };
     use nodus_core::history::{Action, Manager};
     use std::fs;
@@ -424,6 +424,90 @@ mod tests {
         assert!(nomes.is_empty(), "o HOME devia estar vazio: {nomes:?}");
         // O histórico pode ter sido criado vazio pela checagem (P-26).
         assert!(crate::history::read(&c.history).unwrap().is_empty());
+    }
+
+    // --- o que muda com a pergunta aberta (P-35) ---
+
+    const NESTED: &str = ".config/git/config";
+
+    /// Roda o `link` de `NESTED`, faz a `acao` na hora do `s` e devolve o texto da recusa.
+    fn recusa_depois_do_s(c: &Cenario, acao: impl FnOnce() + 'static) -> String {
+        let mut saida = Vec::new();
+        let resultado = link(
+            &pedido(c, NESTED, true),
+            &mut RespondeEFaz::novo("s\n", acao),
+            &mut saida,
+        );
+        let saida = String::from_utf8(saida).unwrap();
+        assert!(saida.contains("Executar?"), "{saida}");
+        assert!(fs::symlink_metadata(c.home.join(NESTED)).is_err());
+        assert!(crate::history::read(&c.history).unwrap().is_empty());
+        format!("{:#}", resultado.unwrap_err())
+    }
+
+    #[test]
+    fn pasta_da_fonte_que_vira_symlink_com_a_pergunta_aberta_e_recusada() {
+        for nome in [".config", ".config/git"] {
+            let c = cenario();
+            let pasta = c.dir.join(nome);
+            let (alvo, fora) = (pasta.clone(), c.tmp.path().join("fora"));
+            let erro = recusa_depois_do_s(&c, move || trocar_por_symlink(&alvo, &fora));
+            assert_eq!(
+                erro,
+                format!(
+                    "dotfile {NESTED:?}: {} é um symlink; o nodus só liga arquivo que está em pastas comuns",
+                    pasta.display()
+                )
+            );
+        }
+    }
+
+    #[test]
+    fn pasta_do_home_que_vira_symlink_com_a_pergunta_aberta_diz_que_e_do_home() {
+        let c = cenario();
+        let pasta = c.home.join(".config");
+        let fora = c.tmp.path().join("fora");
+        fs::create_dir(&fora).unwrap();
+        let (alvo, destino) = (pasta.clone(), fora.clone());
+        let erro = recusa_depois_do_s(&c, move || symlink(destino, alvo).unwrap());
+        assert_eq!(
+            erro,
+            format!(
+                "dotfile {NESTED:?}: {} é um symlink; o nodus só liga em pastas comuns do HOME",
+                pasta.display()
+            )
+        );
+        assert_eq!(fs::read_dir(&fora).unwrap().count(), 0);
+    }
+
+    #[test]
+    fn pasta_da_fonte_que_vira_arquivo_com_a_pergunta_aberta_e_recusada() {
+        let c = cenario();
+        let pasta = c.dir.join(".config/git");
+        let alvo = pasta.clone();
+        let erro = recusa_depois_do_s(&c, move || {
+            fs::remove_dir_all(&alvo).unwrap();
+            fs::write(&alvo, "x").unwrap();
+        });
+        assert_eq!(
+            erro,
+            format!("dotfile {NESTED:?}: {} não é uma pasta", pasta.display())
+        );
+    }
+
+    #[test]
+    fn fonte_apagada_ou_de_outro_tamanho_com_a_pergunta_aberta_diz_que_mudou() {
+        let preparos: [fn(&Path); 3] = [
+            |dir| fs::remove_dir_all(dir.join(".config/git")).unwrap(),
+            |dir| fs::remove_file(dir.join(NESTED)).unwrap(),
+            |dir| fs::write(dir.join(NESTED), b"[user]\nmais\n").unwrap(),
+        ];
+        for preparo in preparos {
+            let c = cenario();
+            let dir = c.dir.clone();
+            let erro = recusa_depois_do_s(&c, move || preparo(&dir));
+            assert_eq!(erro, "a fonte mudou desde o plano; nada foi ligado");
+        }
     }
 
     // --- o próprio histórico não é ligável (P-26) ---
@@ -1199,9 +1283,9 @@ mod tests_lote {
     //! liga e o que pula.
     use super::*;
     use crate::testutil::{
-        RespondeEEstraga, TmpDir, bytes_das_linhas, confere_recusa, historico_com_espaco,
-        historico_impossivel, linhas_depois_do_enchimento, recusa_do_proprio_historico,
-        recusa_pelo_teto,
+        RespondeEEstraga, RespondeEFaz, TmpDir, bytes_das_linhas, confere_recusa,
+        historico_com_espaco, historico_impossivel, linhas_depois_do_enchimento,
+        recusa_do_proprio_historico, recusa_pelo_teto, trocar_por_symlink,
     };
     use nodus_core::history::{Action, Manager};
     use std::fs;
@@ -1660,5 +1744,34 @@ mod tests_lote {
         assert!(eh_link(&c, ".bashrc"), "o primeiro item já estava ligado");
         assert!(!c.home.join(".gitconfig").exists(), "o lote devia parar");
         assert!(!c.home.join(".config").exists(), "o lote devia parar");
+    }
+
+    #[test]
+    fn pasta_da_fonte_que_vira_symlink_com_a_pergunta_aberta_para_o_lote() {
+        let c = cenario();
+        let pasta = c.dir.join(".config/git");
+        let (alvo, fora) = (pasta.clone(), c._tmp.path().join("fora"));
+        let request = BatchRequest {
+            home: &c.home,
+            dir: &c.dir,
+            paths: &c.paths,
+            interactive: true,
+            history_path: &c.history,
+            now_unix: 1_700_000_600,
+        };
+        let resultado = link_all(
+            &request,
+            &mut RespondeEFaz::novo("s\n", move || trocar_por_symlink(&alvo, &fora)),
+            &mut Vec::new(),
+        );
+
+        assert_eq!(
+            format!("{:#}", resultado.unwrap_err()),
+            format!(
+                "o lote parou em .config/git/config (ligados antes: .bashrc, .gitconfig): dotfile \".config/git/config\": {} é um symlink; o nodus só liga arquivo que está em pastas comuns",
+                pasta.display()
+            )
+        );
+        assert!(fs::symlink_metadata(c.home.join(".config/git/config")).is_err());
     }
 }

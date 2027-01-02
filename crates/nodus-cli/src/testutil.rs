@@ -132,6 +132,53 @@ impl BufRead for RespondeEEstraga {
     }
 }
 
+/// Entrada do usuário que, ao ser lida (depois do plano e das checagens), roda uma ação: o que
+/// muda no disco enquanto a pergunta está aberta.
+pub struct RespondeEFaz {
+    resposta: Cursor<Vec<u8>>,
+    acao: Option<Box<dyn FnOnce()>>,
+}
+
+impl RespondeEFaz {
+    pub fn novo(resposta: &str, acao: impl FnOnce() + 'static) -> Self {
+        Self {
+            resposta: Cursor::new(resposta.as_bytes().to_vec()),
+            acao: Some(Box::new(acao)),
+        }
+    }
+
+    fn faz(&mut self) {
+        if let Some(acao) = self.acao.take() {
+            acao();
+        }
+    }
+}
+
+impl Read for RespondeEFaz {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        self.faz();
+        self.resposta.read(buf)
+    }
+}
+
+impl BufRead for RespondeEFaz {
+    fn fill_buf(&mut self) -> std::io::Result<&[u8]> {
+        self.faz();
+        self.resposta.fill_buf()
+    }
+
+    fn consume(&mut self, amt: usize) {
+        self.resposta.consume(amt);
+    }
+}
+
+/// Troca uma pasta por um symlink para ela mesma, movida para `fora`: o conteúdo visto através do
+/// caminho é idêntico.
+pub fn trocar_por_symlink(pasta: &Path, fora: &Path) {
+    std::fs::rename(pasta, fora).unwrap();
+    std::os::unix::fs::symlink(fora, pasta).unwrap();
+}
+
 static CONTADOR: AtomicUsize = AtomicUsize::new(0);
 
 pub struct TmpDir(PathBuf);
