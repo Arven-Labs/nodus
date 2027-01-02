@@ -750,6 +750,29 @@ mod tests {
         );
     }
 
+    // Com o symlink do HOME trocado por arquivo comum, nada o segue até a fonte: a pasta ilegível
+    // chega à conferência das pastas, e só o "não encontrado" pode virar "não existe mais".
+    #[test]
+    fn pasta_ilegivel_na_fonte_com_arquivo_comum_no_home_diz_que_nao_conseguiu_ler() {
+        let c = adotado();
+        let plantada = adocao_aninhada(&c);
+        let no_home = c.home.join(".config/git/config");
+        fs::remove_file(&no_home).unwrap();
+        fs::write(&no_home, b"x").unwrap();
+        let pasta = c.dir.join(".config");
+        fs::create_dir_all(pasta.join("git")).unwrap();
+        fs::set_permissions(&pasta, fs::Permissions::from_mode(0o000)).unwrap();
+        let (resultado, _) = roda_com(&c, &[plantada], 1, true, "s\n");
+        fs::set_permissions(&pasta, fs::Permissions::from_mode(0o755)).unwrap();
+        assert_eq!(
+            format!("{:#}", resultado.unwrap_err()),
+            format!(
+                "dotfile \".config/git/config\": lendo {}: Permission denied (os error 13)",
+                pasta.join("git").display()
+            )
+        );
+    }
+
     #[test]
     fn arquivo_no_lugar_de_pasta_da_fonte_diz_que_nao_e_pasta() {
         let c = adotado();
