@@ -559,9 +559,10 @@ mod tests {
 
     #[test]
     fn pasta_ausente_no_home_diz_que_o_caminho_nao_existe_mais() {
-        // Adoção e ligação; a primeira pasta do caminho ausente, ou só a segunda.
+        // Adoção e ligação; a primeira pasta do caminho ausente, só a segunda, ou só o arquivo. A
+        // pasta-fonte também não tem as pastas, e o HOME é conferido antes dela.
         for ligacao in [false, true] {
-            for pasta in ["", ".config"] {
+            for pasta in ["", ".config", ".config/git"] {
                 let c = adotado();
                 fs::create_dir_all(c.home.join(pasta)).unwrap();
                 let (resultado, saida) = roda_com(&c, &[aninhada(&c, ligacao)], 1, true, "s\n");
@@ -573,6 +574,30 @@ mod tests {
                 assert!(!saida.contains("Executar?"), "{saida}");
             }
         }
+    }
+
+    // Pasta que deixa listar e não deixa olhar dentro: o erro vem da observação do arquivo.
+    #[test]
+    fn erro_ao_olhar_o_arquivo_do_home_nao_vira_caminho_inexistente() {
+        let c = adotado();
+        let pasta = c.home.join("notas");
+        fs::create_dir_all(&pasta).unwrap();
+        fs::set_permissions(&pasta, fs::Permissions::from_mode(0o600)).unwrap();
+        let plantada = entry_from_adopt(
+            "notas/config",
+            c.dir.to_str().unwrap(),
+            &["nodusctl".to_string()],
+            1,
+        );
+        let (resultado, _) = roda_com(&c, &[plantada], 1, true, "s\n");
+        fs::set_permissions(&pasta, fs::Permissions::from_mode(0o755)).unwrap();
+        assert_eq!(
+            format!("{:#}", resultado.unwrap_err()),
+            format!(
+                "lendo {}: Permission denied (os error 13)",
+                pasta.join("config").display()
+            )
+        );
     }
 
     // Nome longo demais, e não pasta sem permissão: a conferência das pastas de segredo lista o
