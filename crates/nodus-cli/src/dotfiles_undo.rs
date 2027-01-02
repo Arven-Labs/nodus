@@ -575,26 +575,21 @@ mod tests {
         }
     }
 
-    // Fora de `.config`, que a conferência das pastas de segredo lista (e falharia antes).
+    // Nome longo demais, e não pasta sem permissão: a conferência das pastas de segredo lista o
+    // HOME antes e falharia primeiro.
     #[test]
-    fn pasta_ilegivel_no_home_nao_diz_que_o_caminho_nao_existe() {
+    fn erro_ao_ler_pasta_do_home_nao_vira_caminho_inexistente() {
         let c = adotado();
-        let pasta = c.home.join("notas");
-        fs::create_dir_all(pasta.join("a")).unwrap();
-        fs::set_permissions(&pasta, fs::Permissions::from_mode(0o000)).unwrap();
-        let plantada = entry_from_adopt(
-            "notas/a/config",
-            c.dir.to_str().unwrap(),
-            &["nodusctl".to_string()],
-            1,
-        );
+        let longo = "a".repeat(300);
+        let path = format!("{longo}/config");
+        let plantada =
+            entry_from_adopt(&path, c.dir.to_str().unwrap(), &["nodusctl".to_string()], 1);
         let (resultado, _) = roda_com(&c, &[plantada], 1, true, "s\n");
-        fs::set_permissions(&pasta, fs::Permissions::from_mode(0o755)).unwrap();
         assert_eq!(
             format!("{:#}", resultado.unwrap_err()),
             format!(
-                "dotfile \"notas/a/config\": lendo {}: Permission denied (os error 13)",
-                pasta.join("a").display()
+                "dotfile {path:?}: lendo {}: File name too long (os error 36)",
+                c.home.join(&longo).display()
             )
         );
     }
