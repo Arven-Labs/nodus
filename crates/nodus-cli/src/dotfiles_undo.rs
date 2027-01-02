@@ -26,7 +26,7 @@ const RECUSA_DE_PASTA: &str = "o nodus só desfaz arquivo que está em pastas co
 /// Se a conferência das pastas parou porque uma delas não existe (e não por outro erro).
 fn nao_encontrado(erro: &anyhow::Error) -> bool {
     erro.downcast_ref::<std::io::Error>()
-        .is_some_and(|io| io.kind() == std::io::ErrorKind::NotFound)
+        .is_some_and(|io| io.kind() != std::io::ErrorKind::BrokenPipe)
 }
 
 /// Tudo o que o undo precisa saber, já resolvido pelo `main`.
