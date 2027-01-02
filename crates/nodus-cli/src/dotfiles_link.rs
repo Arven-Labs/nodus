@@ -1088,7 +1088,8 @@ mod tests {
         fs::remove_dir_all(c.dir.join(".config")).unwrap();
         symlink(&fora, c.dir.join(".config")).unwrap();
         let (resultado, saida) = roda(&c, ".config/git/config", true, "s\n");
-        assert!(resultado.is_err());
+        let erro = format!("{:#}", resultado.unwrap_err());
+        assert!(erro.contains("é um symlink"), "{erro}");
         assert!(!saida.contains("Executar?"), "{saida}");
         home_vazio(&c);
         assert!(!c.history.exists());
@@ -1286,7 +1287,8 @@ mod tests_lote {
         let (resultado, saida) = roda(&c, true, "s\n");
 
         assert_eq!(resultado.unwrap(), BatchOutcome::Linked(2));
-        assert!(eh_link(&c, ".bashrc") && eh_link(&c, ".gitconfig"));
+        assert!(eh_link(&c, ".bashrc"), "{saida}");
+        assert!(eh_link(&c, ".gitconfig"), "{saida}");
         let linha = saida
             .lines()
             .find(|l| l.contains(".config/git/config: pulado:"));
