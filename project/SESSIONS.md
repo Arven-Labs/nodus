@@ -2,6 +2,15 @@
 
 Mais recente no topo.
 
+### 2027-01-01 — Sessão 181, P-32: pasta ausente na pasta-fonte diz que o arquivo não existe (#1114)
+
+- **Sessão individual** (o dono escolheu a redação). **Não aproxima o produto da vez** (anchor).
+- **Mudança:** `prepare` (`crates/nodus-cli/src/dotfiles_link.rs`) troca o `NotFound` de `check_parents` por `LinkError::SourceMissing`; permissão, symlink e "não é uma pasta" seguem como antes; `adopt` e `undo` não mudam.
+- **Testes:** vermelho em `7e125fd` (run 53226333052): 2 falharam por asserção (`ligar_com_pasta_ausente_na_fonte_diz_que_o_arquivo_nao_existe`, `o_lote_pula_item_com_pasta_ausente_na_fonte_e_liga_o_resto`); 2 controles verdes de primeira. Verde em `8a12d03` (run 53226492757) e `a9c00ec` (run 53226853579).
+- **Revisão:** `adversarial-reviewer`, 1 leitura, sem crítico nem importante de código; aplicados o texto exato no teste de symlink e a asserção separada (`a9c00ec`, só teste); o achado de texto virou o P-33. Relatório no scratchpad da sessão.
+- **Mutações sobre `a9c00ec`** (#1115 e #1116, fechadas, no passo `Tests`): qualquer `io::Error` vira "não existe" → 1 teste previsto (o de pasta ilegível); qualquer erro → 3 previstos (ilegível, "não é uma pasta", symlink).
+- **Binário na VM** (release de `a9c00ec`, HOME temporário): `link --all` e `link .config/git/config` mostram a frase nova. **Não verificado:** PC do dono.
+
 ### 2027-01-01 — Sessão 180, verificação do `dotfiles link --all` na VM com HOME temporário
 
 - **Sessão individual** (o dono seguiu a recomendação da abertura). Verificação, sem código: **não aproxima o produto da vez** (anchor; `docs/produto-da-vez.md`).
