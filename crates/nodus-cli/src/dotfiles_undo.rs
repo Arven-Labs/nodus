@@ -7,10 +7,11 @@
 
 use crate::CaminhoSeguro;
 use crate::dotfiles::{check_source_dir_inside, observe};
-use crate::dotfiles_adopt::{check_parents, snapshot};
+use crate::dotfiles_adopt::{check_parents_with, snapshot};
 use anyhow::{Context, Result, bail};
 use nodus_core::dotfiles::{
-    UndoAdoptPlan, UndoLinkPlan, plan_undo_adopt, plan_undo_link, validate_dir, validate_path,
+    UndoAdoptError, UndoAdoptPlan, UndoLinkPlan, plan_undo_adopt, plan_undo_link, validate_dir,
+    validate_path,
 };
 use nodus_core::history::{HistoryEntry, entry_for_dotfile_undo};
 use nodus_core::undo::{DotfileKind, select_dotfile_entry};
@@ -18,6 +19,9 @@ use std::fs::{self, File, OpenOptions};
 use std::io::{BufRead, Read, Write};
 use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt};
 use std::path::Path;
+
+/// O texto da recusa de uma pasta em symlink, no HOME ou na pasta-fonte.
+const RECUSA_DE_PASTA: &str = "o nodus só desfaz arquivo que está em pastas comuns";
 
 /// Tudo o que o undo precisa saber, já resolvido pelo `main`.
 pub struct Request<'a> {
@@ -102,11 +106,22 @@ fn make_plan(request: &Request, kind: DotfileKind, path: &str, dir: &Path) -> Re
                 .with_context(context);
         }
     }
-    check_parents(request.home, path).with_context(context)?;
+    check_parents_with(request.home, path, RECUSA_DE_PASTA).with_context(context)?;
     let link = observe(request.home, path)?;
     match kind {
         DotfileKind::Adopt => {
-            check_parents(dir, path).with_context(context)?;
+            if let Err(erro) = check_parents_with(dir, path, RECUSA_DE_PASTA) {
+                // Pasta ausente na fonte é o mesmo que arquivo ausente, como no `link` (P-32).
+                let ausente = erro
+                    .downcast_ref::<std::io::Error>()
+                    .is_some_and(|io| io.kind() == std::io::ErrorKind::NotFound);
+                let erro = if ausente {
+                    UndoAdoptError::SourceMissing.into()
+                } else {
+                    erro
+                };
+                return Err(erro).with_context(context);
+            }
             let source = observe(dir, path)?;
             let mode = fs::symlink_metadata(dir.join(path))
                 .map(|meta| meta.mode())
