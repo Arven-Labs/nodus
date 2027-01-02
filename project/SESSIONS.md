@@ -6,9 +6,9 @@ Mais recente no topo.
 
 - **Sessão individual** (o dono escolheu a redação). **Não aproxima o produto da vez** (anchor).
 - **Mudança:** o `undo` tem texto próprio para pasta em symlink (HOME e pasta-fonte); pasta ausente na pasta-fonte, na adoção, vira "o arquivo na pasta-fonte não existe mais".
-- **Testes:** vermelho em `90be84c` (run 53316476966), 4 por asserção. Depois entraram o de pasta ilegível e o de arquivo no lugar da pasta (caracterização). A 1ª versão do de pasta ilegível caiu (run 53317099216): a recusa vem antes, ao seguir o symlink do HOME.
+- **Testes:** vermelho em `90be84c` (run 53316476966), 4 por asserção. O de pasta ausente na fonte virou um laço de 3 casos depois disso, sem rodada vermelha própria. Entraram ainda dois de pasta ilegível e o de arquivo no lugar da pasta (caracterização). Com o symlink no HOME, a recusa da pasta ilegível vem de segui-lo (run 53317099216); com um arquivo comum no lugar, chega à conferência das pastas.
 - **Revisão:** `adversarial-reviewer`, sem crítico. O erro cru do HOME virou P-36.
-- **Mutações:** #1123 (texto), #1125 (o filtro nunca casa) sobre `acdd3a9`, derrubaram os testes previstos; o teste de pasta ilegível, quebrado nessa base, não conta. #1126 (o filtro aceita qualquer `io::Error`, sobre `6f0d059`) sobreviveu, confirmada por `workflow_dispatch`: pela leitura, `observe` falha antes. #1124 não conta.
+- **Mutações:** #1123 (texto), #1125 (o filtro nunca casa) sobre `acdd3a9`, derrubaram os testes previstos; o teste de pasta ilegível, quebrado nessa base, não conta. #1126 (o filtro aceita qualquer `io::Error`, sobre `6f0d059`) sobreviveu, confirmada por `workflow_dispatch`, por falta do teste com arquivo comum no HOME (achado do `merge-gate`); refeita sobre `cf1d68e` (#1127), derrubou só ele. #1124 não conta.
 - **Não verificado:** o binário no terminal.
 
 ### 2027-01-02 — Sessão 182, P-33: o `link` deixa de dizer que só adota (#1117)
