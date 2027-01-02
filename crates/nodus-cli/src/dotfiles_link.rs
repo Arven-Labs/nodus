@@ -102,7 +102,7 @@ fn prepare(home: &Path, dir: &Path, path: &str, history_path: &Path) -> Result<P
     if let Err(erro) = check_parents_with(
         dir,
         path,
-        "o nodus só liga arquivo que está em pastas comuns",
+        "o nodus só adota arquivo que está em pastas comuns",
     ) {
         // Pasta ausente na fonte é o mesmo que arquivo ausente (P-32); o resto segue como veio.
         let ausente = erro
