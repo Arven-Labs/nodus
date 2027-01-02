@@ -114,7 +114,7 @@ fn make_plan(request: &Request, kind: DotfileKind, path: &str, dir: &Path) -> Re
     }
     let link = match check_parents_with(request.home, path, RECUSA_DE_PASTA) {
         Ok(()) => observe(request.home, path)?,
-        Err(erro) if nao_encontrado(&erro) => Observed::Missing,
+        Err(erro) if erro.is::<std::io::Error>() => Observed::Missing,
         Err(erro) => return Err(erro).with_context(context),
     };
     // Vale para os dois tipos, com a pasta ou só o arquivo apagado.
