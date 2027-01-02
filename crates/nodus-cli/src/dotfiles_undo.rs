@@ -708,18 +708,59 @@ mod tests {
 
     #[test]
     fn pasta_ausente_na_fonte_diz_que_o_arquivo_nao_existe_mais() {
+        // A pasta-fonte inteira apagada, ou só uma pasta dentro dela.
+        for apagada in ["", ".config", ".config/git"] {
+            let c = adotado();
+            let plantada = adocao_aninhada(&c);
+            if !apagada.is_empty() {
+                fs::create_dir_all(c.dir.join(".config/git")).unwrap();
+            }
+            fs::remove_dir_all(c.dir.join(apagada)).unwrap();
+            let (resultado, saida) = roda_com(&c, &[plantada], 1, true, "s\n");
+            assert_eq!(
+                format!("{:#}", resultado.unwrap_err()),
+                "dotfile \".config/git/config\": o arquivo na pasta-fonte não existe mais",
+                "apagada: {apagada:?}"
+            );
+            assert!(!saida.contains("Executar?"), "{saida}");
+            assert!(
+                fs::symlink_metadata(c.home.join(".config/git/config"))
+                    .unwrap()
+                    .is_symlink()
+            );
+        }
+    }
+
+    #[test]
+    fn pasta_ilegivel_na_fonte_nao_diz_que_o_arquivo_nao_existe() {
         let c = adotado();
         let plantada = adocao_aninhada(&c);
-        let (resultado, saida) = roda_com(&c, &[plantada], 1, true, "s\n");
+        let pasta = c.dir.join(".config");
+        fs::create_dir_all(pasta.join("git")).unwrap();
+        fs::set_permissions(&pasta, fs::Permissions::from_mode(0o000)).unwrap();
+        let (resultado, _) = roda_com(&c, &[plantada], 1, true, "s\n");
+        fs::set_permissions(&pasta, fs::Permissions::from_mode(0o755)).unwrap();
+        let erro = format!("{:#}", resultado.unwrap_err());
+        assert!(
+            erro.contains(&format!("lendo {}", pasta.join("git").display())),
+            "{erro}"
+        );
+        assert!(!erro.contains("não existe"), "{erro}");
+    }
+
+    #[test]
+    fn arquivo_no_lugar_de_pasta_da_fonte_diz_que_nao_e_pasta() {
+        let c = adotado();
+        let plantada = adocao_aninhada(&c);
+        let pasta = c.dir.join(".config");
+        fs::write(&pasta, b"x").unwrap();
+        let (resultado, _) = roda_com(&c, &[plantada], 1, true, "s\n");
         assert_eq!(
             format!("{:#}", resultado.unwrap_err()),
-            "dotfile \".config/git/config\": o arquivo na pasta-fonte não existe mais"
-        );
-        assert!(!saida.contains("Executar?"), "{saida}");
-        assert!(
-            fs::symlink_metadata(c.home.join(".config/git/config"))
-                .unwrap()
-                .is_symlink()
+            format!(
+                "dotfile \".config/git/config\": {} não é uma pasta",
+                pasta.display()
+            )
         );
     }
 

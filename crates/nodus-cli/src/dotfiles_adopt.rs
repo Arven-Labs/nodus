@@ -141,7 +141,7 @@ pub(crate) fn check_parents(home: &Path, path: &str) -> Result<()> {
     check_parents_with(home, path, "o nodus só adota arquivo em pastas comuns")
 }
 
-/// O mesmo, com a explicação da recusa de quem chama: o `link` não adota.
+/// O mesmo, com a explicação da recusa de quem chama: o `link` e o `undo` não adotam.
 pub(crate) fn check_parents_with(home: &Path, path: &str, recusa: &str) -> Result<()> {
     let mut current = home.to_path_buf();
     let parts: Vec<&str> = path.split('/').collect();
