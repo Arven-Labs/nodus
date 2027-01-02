@@ -1089,7 +1089,13 @@ mod tests {
         symlink(&fora, c.dir.join(".config")).unwrap();
         let (resultado, saida) = roda(&c, ".config/git/config", true, "s\n");
         let erro = format!("{:#}", resultado.unwrap_err());
-        assert!(erro.contains("é um symlink"), "{erro}");
+        assert_eq!(
+            erro,
+            format!(
+                "dotfile \".config/git/config\": {} é um symlink; o nodus só liga arquivo que está em pastas comuns",
+                c.dir.join(".config").display()
+            )
+        );
         assert!(!saida.contains("Executar?"), "{saida}");
         home_vazio(&c);
         assert!(!c.history.exists());

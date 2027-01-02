@@ -1062,7 +1062,10 @@ mod tests {
 
         let erro = erro_de(adopt_file(&c.home, &plan, nada(), nada2()));
 
-        assert!(erro.contains("symlink"), "{erro}");
+        assert!(
+            erro.ends_with("é um symlink; o nodus só adota arquivo em pastas comuns"),
+            "{erro}"
+        );
         assert_eq!(fs::read(fora.join("git/config")).unwrap(), b"x");
         assert!(nomes(&c.dir).is_empty());
     }
