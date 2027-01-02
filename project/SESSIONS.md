@@ -2,6 +2,15 @@
 
 Mais recente no topo.
 
+### 2027-01-02 — Sessão 184, P-36: o `undo` diz que o caminho no HOME não existe mais (#1128)
+
+- **Sessão individual** (o dono escolheu a redação). **Não aproxima o produto da vez** (anchor).
+- **Mudança:** pasta ou arquivo ausente no HOME vira uma recusa só, antes de olhar a pasta-fonte.
+- **Testes:** vermelho em `ff94f88` (run 53320032340): 3 provam o comportamento; o 4º (pasta sem permissão) caiu por defeito próprio, porque a varredura das pastas de segredo lista o HOME antes (run 53320258343 também). Trocado por nome longo demais e por pasta `0o600`, que chegam ao código novo. Os casos `.config/git` do laço e os dois de erro não têm rodada vermelha.
+- **Revisão:** `adversarial-reviewer` (em `bf0cb15`), sem crítico; os dois importantes de teste foram fechados.
+- **Mutações sobre `d90a4eb`** (#1129 a #1132, fechadas): texto, qualquer `io::Error` vira ausente (no HOME e no helper) e `observe` que engole o erro; as 4 derrubaram os testes previstos.
+- **Não verificado:** o binário no terminal.
+
 ### 2027-01-02 — Sessão 183, P-34: o `undo` deixa de dizer que só adota (#1122)
 
 - **Sessão individual** (o dono escolheu a redação). **Não aproxima o produto da vez** (anchor).
