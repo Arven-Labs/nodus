@@ -119,7 +119,7 @@ fn make_plan(request: &Request, kind: DotfileKind, path: &str, dir: &Path) -> Re
     };
     // Vale para os dois tipos, com a pasta ou só o arquivo apagado.
     if matches!(link, Observed::Missing) {
-        return Err(anyhow!("o caminho no HOME não existe mais")).with_context(context);
+        return Err(anyhow!("o caminho no HOME não existe agora")).with_context(context);
     }
     match kind {
         DotfileKind::Adopt => {
