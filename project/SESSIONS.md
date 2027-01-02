@@ -2,6 +2,15 @@
 
 Mais recente no topo.
 
+### 2027-01-02 — Sessão 182, P-33: o `link` deixa de dizer que só adota (#1117)
+
+- **Sessão individual** (o dono escolheu a redação). **Não aproxima o produto da vez** (anchor).
+- **Mudança:** a recusa de pasta em symlink na pasta-fonte tem texto próprio no `link` (`check_parents_with`); `adopt` e `undo` mantêm o deles.
+- **Testes:** vermelho em `91bb6a7` (run 53314368345): 1 falhou (`pasta_da_fonte_que_e_symlink_e_recusada`). O do `adopt` é caracterização.
+- **Revisão:** `adversarial-reviewer`, sem crítico nem importante de código; aplicado o texto exato no teste do `adopt` (`af5b5c6`, só teste). O que sobrou virou P-34 e P-35.
+- **Mutações sobre `af5b5c6`** (#1120 e #1121, fechadas, no passo `Tests`): o `link` com o verbo do `adopt` e o contrário derrubaram, cada uma, só o teste do seu lado. #1118 e #1119 caíram no `Format` e não contam.
+- **Não verificado:** o binário no terminal.
+
 ### 2027-01-01 — Sessão 181, P-32: pasta ausente na pasta-fonte diz que o arquivo não existe (#1114)
 
 - **Sessão individual** (o dono escolheu a redação). **Não aproxima o produto da vez** (anchor).
