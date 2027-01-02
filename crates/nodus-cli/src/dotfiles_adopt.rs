@@ -138,7 +138,7 @@ pub(crate) fn snapshot(path: &Path) -> Result<Snapshot> {
 /// Cada pasta entre o HOME e o arquivo precisa ser pasta comum: um pai symlink faria a troca
 /// acontecer fora do HOME (T2).
 pub(crate) fn check_parents(home: &Path, path: &str) -> Result<()> {
-    check_parents_with(home, path, "o nodus só adota arquivo em pastas comuns")
+    check_parents_with(home, path, "o nodus só liga arquivo que está em pastas comuns")
 }
 
 /// O mesmo, com a explicação da recusa de quem chama: o `link` não adota.
