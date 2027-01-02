@@ -113,7 +113,7 @@ fn make_plan(request: &Request, kind: DotfileKind, path: &str, dir: &Path) -> Re
         }
     }
     let link = match check_parents_with(request.home, path, RECUSA_DE_PASTA) {
-        Ok(()) => observe(request.home, path)?,
+        Ok(()) => observe(request.home, path).unwrap_or(Observed::Missing),
         Err(erro) if nao_encontrado(&erro) => Observed::Missing,
         Err(erro) => return Err(erro).with_context(context),
     };
