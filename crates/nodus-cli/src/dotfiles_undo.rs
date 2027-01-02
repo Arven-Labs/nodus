@@ -496,8 +496,10 @@ mod tests {
         fs::remove_file(c.home.join(".bashrc")).unwrap();
         fs::write(c.home.join(".bashrc"), b"editado no HOME\n").unwrap();
         let (resultado, saida) = roda(&c, 1, true, "s\n");
-        let erro = format!("{:#}", resultado.unwrap_err());
-        assert!(erro.contains("symlink"), "{erro}");
+        assert_eq!(
+            format!("{:#}", resultado.unwrap_err()),
+            "dotfile \".bashrc\": o caminho no HOME não é mais um symlink; o nodus não toca em arquivo comum"
+        );
         assert!(!saida.contains("Executar?"), "{saida}");
         assert_eq!(
             fs::read(c.home.join(".bashrc")).unwrap(),
@@ -525,10 +527,59 @@ mod tests {
         let c = adotado();
         fs::remove_file(c.home.join(".bashrc")).unwrap();
         let (resultado, saida) = roda(&c, 1, true, "s\n");
-        assert!(resultado.is_err());
+        assert_eq!(
+            format!("{:#}", resultado.unwrap_err()),
+            "dotfile \".bashrc\": o caminho no HOME não existe mais"
+        );
         assert!(!saida.contains("Executar?"), "{saida}");
         assert!(fs::symlink_metadata(c.home.join(".bashrc")).is_err());
         assert_eq!(historico(&c).len(), 1);
+    }
+
+    /// Uma entrada de adoção ou de ligação de `.config/git/config` plantada no histórico.
+    fn aninhada(c: &Cenario, ligacao: bool) -> HistoryEntry {
+        let dir = c.dir.to_str().unwrap();
+        let comando = ["nodusctl".to_string()];
+        if ligacao {
+            nodus_core::history::entry_from_link(".config/git/config", dir, &comando, 1)
+        } else {
+            entry_from_adopt(".config/git/config", dir, &comando, 1)
+        }
+    }
+
+    #[test]
+    fn pasta_ausente_no_home_diz_que_o_caminho_nao_existe_mais() {
+        // Adoção e ligação; a primeira pasta do caminho ausente, ou só a segunda.
+        for ligacao in [false, true] {
+            for pasta in ["", ".config"] {
+                let c = adotado();
+                fs::create_dir_all(c.home.join(pasta)).unwrap();
+                let (resultado, saida) = roda_com(&c, &[aninhada(&c, ligacao)], 1, true, "s\n");
+                assert_eq!(
+                    format!("{:#}", resultado.unwrap_err()),
+                    "dotfile \".config/git/config\": o caminho no HOME não existe mais",
+                    "ligação: {ligacao}, criada: {pasta:?}"
+                );
+                assert!(!saida.contains("Executar?"), "{saida}");
+            }
+        }
+    }
+
+    #[test]
+    fn pasta_ilegivel_no_home_nao_diz_que_o_caminho_nao_existe() {
+        let c = adotado();
+        let pasta = c.home.join(".config");
+        fs::create_dir_all(pasta.join("git")).unwrap();
+        fs::set_permissions(&pasta, fs::Permissions::from_mode(0o000)).unwrap();
+        let (resultado, _) = roda_com(&c, &[aninhada(&c, false)], 1, true, "s\n");
+        fs::set_permissions(&pasta, fs::Permissions::from_mode(0o755)).unwrap();
+        assert_eq!(
+            format!("{:#}", resultado.unwrap_err()),
+            format!(
+                "dotfile \".config/git/config\": lendo {}: Permission denied (os error 13)",
+                pasta.join("git").display()
+            )
+        );
     }
 
     #[test]
@@ -945,8 +996,10 @@ mod tests {
         fs::remove_file(c.home.join(".bashrc")).unwrap();
         fs::write(c.home.join(".bashrc"), b"editado no HOME\n").unwrap();
         let (resultado, saida) = roda(&c, 1, true, "s\n");
-        let erro = format!("{:#}", resultado.unwrap_err());
-        assert!(erro.contains("symlink"), "{erro}");
+        assert_eq!(
+            format!("{:#}", resultado.unwrap_err()),
+            "dotfile \".bashrc\": o caminho no HOME não é um symlink; o nodus só remove o que o `link` criou"
+        );
         assert!(!saida.contains("Executar?"), "{saida}");
         assert_eq!(
             fs::read(c.home.join(".bashrc")).unwrap(),
@@ -960,7 +1013,10 @@ mod tests {
         let c = ligado(".bashrc");
         fs::remove_file(c.home.join(".bashrc")).unwrap();
         let (resultado, saida) = roda(&c, 1, true, "s\n");
-        assert!(resultado.is_err());
+        assert_eq!(
+            format!("{:#}", resultado.unwrap_err()),
+            "dotfile \".bashrc\": o caminho no HOME não existe mais"
+        );
         assert!(!saida.contains("Executar?"), "{saida}");
         assert_eq!(historico(&c).len(), 1);
     }
