@@ -8,10 +8,10 @@
 use crate::CaminhoSeguro;
 use crate::dotfiles::{check_source_dir_inside, observe};
 use crate::dotfiles_adopt::{check_parents_with, snapshot};
-use anyhow::{Context, Result, bail};
+use anyhow::{Context, Result, anyhow, bail};
 use nodus_core::dotfiles::{
-    UndoAdoptError, UndoAdoptPlan, UndoLinkPlan, plan_undo_adopt, plan_undo_link, validate_dir,
-    validate_path,
+    Observed, UndoAdoptError, UndoAdoptPlan, UndoLinkPlan, plan_undo_adopt, plan_undo_link,
+    validate_dir, validate_path,
 };
 use nodus_core::history::{HistoryEntry, entry_for_dotfile_undo};
 use nodus_core::undo::{DotfileKind, select_dotfile_entry};
@@ -22,6 +22,12 @@ use std::path::Path;
 
 /// O texto da recusa de uma pasta em symlink, no HOME ou na pasta-fonte.
 const RECUSA_DE_PASTA: &str = "o nodus só desfaz arquivo que está em pastas comuns";
+
+/// Se a conferência das pastas parou porque uma delas não existe (e não por outro erro).
+fn nao_encontrado(erro: &anyhow::Error) -> bool {
+    erro.downcast_ref::<std::io::Error>()
+        .is_some_and(|io| io.kind() == std::io::ErrorKind::NotFound)
+}
 
 /// Tudo o que o undo precisa saber, já resolvido pelo `main`.
 pub struct Request<'a> {
@@ -106,16 +112,20 @@ fn make_plan(request: &Request, kind: DotfileKind, path: &str, dir: &Path) -> Re
                 .with_context(context);
         }
     }
-    check_parents_with(request.home, path, RECUSA_DE_PASTA).with_context(context)?;
-    let link = observe(request.home, path)?;
+    let link = match check_parents_with(request.home, path, RECUSA_DE_PASTA) {
+        Ok(()) => observe(request.home, path)?,
+        Err(erro) if nao_encontrado(&erro) => Observed::Missing,
+        Err(erro) => return Err(erro).with_context(context),
+    };
+    // Vale para os dois tipos, com a pasta ou só o arquivo apagado.
+    if matches!(link, Observed::Missing) {
+        return Err(anyhow!("o caminho no HOME não existe mais")).with_context(context);
+    }
     match kind {
         DotfileKind::Adopt => {
             if let Err(erro) = check_parents_with(dir, path, RECUSA_DE_PASTA) {
                 // Pasta ausente na fonte é o mesmo que arquivo ausente, como no `link` (P-32).
-                let ausente = erro
-                    .downcast_ref::<std::io::Error>()
-                    .is_some_and(|io| io.kind() == std::io::ErrorKind::NotFound);
-                let erro = if ausente {
+                let erro = if nao_encontrado(&erro) {
                     UndoAdoptError::SourceMissing.into()
                 } else {
                     erro
@@ -565,19 +575,26 @@ mod tests {
         }
     }
 
+    // Fora de `.config`, que a conferência das pastas de segredo lista (e falharia antes).
     #[test]
     fn pasta_ilegivel_no_home_nao_diz_que_o_caminho_nao_existe() {
         let c = adotado();
-        let pasta = c.home.join(".config");
-        fs::create_dir_all(pasta.join("git")).unwrap();
+        let pasta = c.home.join("notas");
+        fs::create_dir_all(pasta.join("a")).unwrap();
         fs::set_permissions(&pasta, fs::Permissions::from_mode(0o000)).unwrap();
-        let (resultado, _) = roda_com(&c, &[aninhada(&c, false)], 1, true, "s\n");
+        let plantada = entry_from_adopt(
+            "notas/a/config",
+            c.dir.to_str().unwrap(),
+            &["nodusctl".to_string()],
+            1,
+        );
+        let (resultado, _) = roda_com(&c, &[plantada], 1, true, "s\n");
         fs::set_permissions(&pasta, fs::Permissions::from_mode(0o755)).unwrap();
         assert_eq!(
             format!("{:#}", resultado.unwrap_err()),
             format!(
-                "dotfile \".config/git/config\": lendo {}: Permission denied (os error 13)",
-                pasta.join("git").display()
+                "dotfile \"notas/a/config\": lendo {}: Permission denied (os error 13)",
+                pasta.join("a").display()
             )
         );
     }
