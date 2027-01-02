@@ -2,6 +2,27 @@
 
 Mais recente no topo.
 
+### 2027-01-01 — Sessão 180, verificação do `dotfiles link --all` na VM com HOME temporário
+
+- **Sessão individual** (o dono seguiu a recomendação da abertura). Verificação, sem código: **não aproxima o produto da vez** (anchor; `docs/produto-da-vez.md`).
+- **Condições:** VM Arch (kernel `7.3.9-arch1-1`, glibc `2.44`), `nodusctl` `--release --locked` da `main` `976cfea`; cada cenário com `HOME`, `XDG_CONFIG_HOME` e `XDG_STATE_HOME` próprios numa pasta temporária, `env -i`, terminal simulado por `script`. **Não é o PC do dono.**
+- **Medido, 9 cenários, todos como o código promete:**
+
+| Cenário | Resultado |
+|---|---|
+| pasta-fonte com 3 dotfiles: `n`, sem terminal, `s`, de novo | `n` não muda nada (saída 0); sem terminal recusa (1); `s` cria 3 links e 3 linhas no histórico (0), conteúdo legível pelo link; de novo "Nada a ligar." |
+| HOME que é symlink | 3 links; o `nodusctl dotfiles` não marca "(fora do HOME)" |
+| HOME symlink e pasta-fonte = HOME real | recusa o lote: "contém ~/.ssh" (mesmo sem `~/.ssh`, checagem pelo caminho) |
+| HOME symlink e pasta-fonte dentro de `~/.ssh` | recusa o lote: "está dentro do destino de ~/.ssh" |
+| `~/.ssh` symlink, pasta-fonte dentro do destino | recusa o lote: "está dentro do destino de ~/.ssh (<destino>)" |
+| `~/.ssh` symlink para dentro da pasta-fonte (com destino e pendurado) | os dois recusam o lote: "contém ~/.ssh (<destino>)" |
+| controle: HOME symlink e `~/.ssh` symlink para fora | liga os 3 |
+| HOME symlink e pasta-fonte = `~/.ssh` | não recusa o lote: pula os 9 itens, "Nada a ligar.", saída 0 (limite já registrado no P-29 a2) |
+
+- **Achado:** P-32 (texto cru para pasta ausente na pasta-fonte).
+- **Erros meus no roteiro, antes da rodada válida:** config sem `600` e sem `version = 1`; um cenário de recusa que passava sem exigir o motivo; contagem de links sem o `~/.ssh` do preparo; 3 textos previstos de memória ou desatualizados. A rodada válida (a 4ª) rodou os 9 do zero. O roteiro ficou no scratchpad da sessão, não no repo.
+- **Não verificado:** PC do dono; terminal gráfico real; `history undo`; bind mount; GUI; erro no meio do lote.
+
 ### 2026-12-31 — Sessão 179, P-29: `check_not_history` fecha pasta acima do histórico e `..` depois de pasta ausente (#1098)
 
 - **Sessão individual** (o dono seguiu a recomendação da abertura: fechar os dois limites reproduzíveis em teste no `check_not_history`). Manutenção de segurança baixa: **não aproxima o produto da vez** (anchor; `docs/produto-da-vez.md`).
