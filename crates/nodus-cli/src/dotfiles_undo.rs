@@ -731,6 +731,7 @@ mod tests {
         }
     }
 
+    // A recusa vem de seguir o symlink do HOME, antes de as pastas da fonte serem conferidas.
     #[test]
     fn pasta_ilegivel_na_fonte_nao_diz_que_o_arquivo_nao_existe() {
         let c = adotado();
@@ -740,12 +741,13 @@ mod tests {
         fs::set_permissions(&pasta, fs::Permissions::from_mode(0o000)).unwrap();
         let (resultado, _) = roda_com(&c, &[plantada], 1, true, "s\n");
         fs::set_permissions(&pasta, fs::Permissions::from_mode(0o755)).unwrap();
-        let erro = format!("{:#}", resultado.unwrap_err());
-        assert!(
-            erro.contains(&format!("lendo {}", pasta.join("git").display())),
-            "{erro}"
+        assert_eq!(
+            format!("{:#}", resultado.unwrap_err()),
+            format!(
+                "dotfile \".config/git/config\": resolvendo {}: Permission denied (os error 13)",
+                c.home.join(".config/git/config").display()
+            )
         );
-        assert!(!erro.contains("não existe"), "{erro}");
     }
 
     #[test]
