@@ -8,10 +8,10 @@
 use crate::CaminhoSeguro;
 use crate::dotfiles::{check_source_dir_inside, observe};
 use crate::dotfiles_adopt::{check_parents_with, snapshot};
-use anyhow::{Context, Result, bail};
+use anyhow::{Context, Result, anyhow, bail};
 use nodus_core::dotfiles::{
-    UndoAdoptError, UndoAdoptPlan, UndoLinkPlan, plan_undo_adopt, plan_undo_link, validate_dir,
-    validate_path,
+    Observed, UndoAdoptError, UndoAdoptPlan, UndoLinkPlan, plan_undo_adopt, plan_undo_link,
+    validate_dir, validate_path,
 };
 use nodus_core::history::{HistoryEntry, entry_for_dotfile_undo};
 use nodus_core::undo::{DotfileKind, select_dotfile_entry};
@@ -22,6 +22,12 @@ use std::path::Path;
 
 /// O texto da recusa de uma pasta em symlink, no HOME ou na pasta-fonte.
 const RECUSA_DE_PASTA: &str = "o nodus só desfaz arquivo que está em pastas comuns";
+
+/// Se a conferência das pastas parou porque uma delas não existe (e não por outro erro).
+fn nao_encontrado(erro: &anyhow::Error) -> bool {
+    erro.downcast_ref::<std::io::Error>()
+        .is_some_and(|io| io.kind() == std::io::ErrorKind::NotFound)
+}
 
 /// Tudo o que o undo precisa saber, já resolvido pelo `main`.
 pub struct Request<'a> {
@@ -106,16 +112,20 @@ fn make_plan(request: &Request, kind: DotfileKind, path: &str, dir: &Path) -> Re
                 .with_context(context);
         }
     }
-    check_parents_with(request.home, path, RECUSA_DE_PASTA).with_context(context)?;
-    let link = observe(request.home, path)?;
+    let link = match check_parents_with(request.home, path, RECUSA_DE_PASTA) {
+        Ok(()) => observe(request.home, path)?,
+        Err(erro) if nao_encontrado(&erro) => Observed::Missing,
+        Err(erro) => return Err(erro).with_context(context),
+    };
+    // Vale para os dois tipos, com a pasta ou só o arquivo apagado.
+    if matches!(link, Observed::Missing) {
+        return Err(anyhow!("o caminho no HOME não existe mais")).with_context(context);
+    }
     match kind {
         DotfileKind::Adopt => {
             if let Err(erro) = check_parents_with(dir, path, RECUSA_DE_PASTA) {
                 // Pasta ausente na fonte é o mesmo que arquivo ausente, como no `link` (P-32).
-                let ausente = erro
-                    .downcast_ref::<std::io::Error>()
-                    .is_some_and(|io| io.kind() == std::io::ErrorKind::NotFound);
-                let erro = if ausente {
+                let erro = if nao_encontrado(&erro) {
                     UndoAdoptError::SourceMissing.into()
                 } else {
                     erro
@@ -496,8 +506,10 @@ mod tests {
         fs::remove_file(c.home.join(".bashrc")).unwrap();
         fs::write(c.home.join(".bashrc"), b"editado no HOME\n").unwrap();
         let (resultado, saida) = roda(&c, 1, true, "s\n");
-        let erro = format!("{:#}", resultado.unwrap_err());
-        assert!(erro.contains("symlink"), "{erro}");
+        assert_eq!(
+            format!("{:#}", resultado.unwrap_err()),
+            "dotfile \".bashrc\": o caminho no HOME não é mais um symlink; o nodus não toca em arquivo comum"
+        );
         assert!(!saida.contains("Executar?"), "{saida}");
         assert_eq!(
             fs::read(c.home.join(".bashrc")).unwrap(),
@@ -525,10 +537,86 @@ mod tests {
         let c = adotado();
         fs::remove_file(c.home.join(".bashrc")).unwrap();
         let (resultado, saida) = roda(&c, 1, true, "s\n");
-        assert!(resultado.is_err());
+        assert_eq!(
+            format!("{:#}", resultado.unwrap_err()),
+            "dotfile \".bashrc\": o caminho no HOME não existe mais"
+        );
         assert!(!saida.contains("Executar?"), "{saida}");
         assert!(fs::symlink_metadata(c.home.join(".bashrc")).is_err());
         assert_eq!(historico(&c).len(), 1);
+    }
+
+    /// Uma entrada de adoção ou de ligação de `.config/git/config` plantada no histórico.
+    fn aninhada(c: &Cenario, ligacao: bool) -> HistoryEntry {
+        let dir = c.dir.to_str().unwrap();
+        let comando = ["nodusctl".to_string()];
+        if ligacao {
+            nodus_core::history::entry_from_link(".config/git/config", dir, &comando, 1)
+        } else {
+            entry_from_adopt(".config/git/config", dir, &comando, 1)
+        }
+    }
+
+    #[test]
+    fn pasta_ausente_no_home_diz_que_o_caminho_nao_existe_mais() {
+        // Adoção e ligação; a primeira pasta do caminho ausente, só a segunda, ou só o arquivo. A
+        // pasta-fonte também não tem as pastas, e o HOME é conferido antes dela.
+        for ligacao in [false, true] {
+            for pasta in ["", ".config", ".config/git"] {
+                let c = adotado();
+                fs::create_dir_all(c.home.join(pasta)).unwrap();
+                let (resultado, saida) = roda_com(&c, &[aninhada(&c, ligacao)], 1, true, "s\n");
+                assert_eq!(
+                    format!("{:#}", resultado.unwrap_err()),
+                    "dotfile \".config/git/config\": o caminho no HOME não existe mais",
+                    "ligação: {ligacao}, criada: {pasta:?}"
+                );
+                assert!(!saida.contains("Executar?"), "{saida}");
+            }
+        }
+    }
+
+    // Pasta que deixa listar e não deixa olhar dentro: o erro vem da observação do arquivo.
+    #[test]
+    fn erro_ao_olhar_o_arquivo_do_home_nao_vira_caminho_inexistente() {
+        let c = adotado();
+        let pasta = c.home.join("notas");
+        fs::create_dir_all(&pasta).unwrap();
+        fs::set_permissions(&pasta, fs::Permissions::from_mode(0o600)).unwrap();
+        let plantada = entry_from_adopt(
+            "notas/config",
+            c.dir.to_str().unwrap(),
+            &["nodusctl".to_string()],
+            1,
+        );
+        let (resultado, _) = roda_com(&c, &[plantada], 1, true, "s\n");
+        fs::set_permissions(&pasta, fs::Permissions::from_mode(0o755)).unwrap();
+        assert_eq!(
+            format!("{:#}", resultado.unwrap_err()),
+            format!(
+                "lendo {}: Permission denied (os error 13)",
+                pasta.join("config").display()
+            )
+        );
+    }
+
+    // Nome longo demais, e não pasta sem permissão: a conferência das pastas de segredo lista o
+    // HOME antes e falharia primeiro.
+    #[test]
+    fn erro_ao_ler_pasta_do_home_nao_vira_caminho_inexistente() {
+        let c = adotado();
+        let longo = "a".repeat(300);
+        let path = format!("{longo}/config");
+        let plantada =
+            entry_from_adopt(&path, c.dir.to_str().unwrap(), &["nodusctl".to_string()], 1);
+        let (resultado, _) = roda_com(&c, &[plantada], 1, true, "s\n");
+        assert_eq!(
+            format!("{:#}", resultado.unwrap_err()),
+            format!(
+                "dotfile {path:?}: lendo {}: File name too long (os error 36)",
+                c.home.join(&longo).display()
+            )
+        );
     }
 
     #[test]
@@ -945,8 +1033,10 @@ mod tests {
         fs::remove_file(c.home.join(".bashrc")).unwrap();
         fs::write(c.home.join(".bashrc"), b"editado no HOME\n").unwrap();
         let (resultado, saida) = roda(&c, 1, true, "s\n");
-        let erro = format!("{:#}", resultado.unwrap_err());
-        assert!(erro.contains("symlink"), "{erro}");
+        assert_eq!(
+            format!("{:#}", resultado.unwrap_err()),
+            "dotfile \".bashrc\": o caminho no HOME não é um symlink; o nodus só remove o que o `link` criou"
+        );
         assert!(!saida.contains("Executar?"), "{saida}");
         assert_eq!(
             fs::read(c.home.join(".bashrc")).unwrap(),
@@ -960,7 +1050,10 @@ mod tests {
         let c = ligado(".bashrc");
         fs::remove_file(c.home.join(".bashrc")).unwrap();
         let (resultado, saida) = roda(&c, 1, true, "s\n");
-        assert!(resultado.is_err());
+        assert_eq!(
+            format!("{:#}", resultado.unwrap_err()),
+            "dotfile \".bashrc\": o caminho no HOME não existe mais"
+        );
         assert!(!saida.contains("Executar?"), "{saida}");
         assert_eq!(historico(&c).len(), 1);
     }
