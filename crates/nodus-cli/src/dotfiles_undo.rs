@@ -7,10 +7,11 @@
 
 use crate::CaminhoSeguro;
 use crate::dotfiles::{check_source_dir_inside, observe};
-use crate::dotfiles_adopt::{check_parents, snapshot};
+use crate::dotfiles_adopt::{check_parents_with, snapshot};
 use anyhow::{Context, Result, bail};
 use nodus_core::dotfiles::{
-    UndoAdoptPlan, UndoLinkPlan, plan_undo_adopt, plan_undo_link, validate_dir, validate_path,
+    UndoAdoptError, UndoAdoptPlan, UndoLinkPlan, plan_undo_adopt, plan_undo_link, validate_dir,
+    validate_path,
 };
 use nodus_core::history::{HistoryEntry, entry_for_dotfile_undo};
 use nodus_core::undo::{DotfileKind, select_dotfile_entry};
@@ -18,6 +19,9 @@ use std::fs::{self, File, OpenOptions};
 use std::io::{BufRead, Read, Write};
 use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt};
 use std::path::Path;
+
+/// O texto da recusa de uma pasta em symlink, no HOME ou na pasta-fonte.
+const RECUSA_DE_PASTA: &str = "o nodus só desfaz arquivo que está em pastas comuns";
 
 /// Tudo o que o undo precisa saber, já resolvido pelo `main`.
 pub struct Request<'a> {
@@ -102,11 +106,22 @@ fn make_plan(request: &Request, kind: DotfileKind, path: &str, dir: &Path) -> Re
                 .with_context(context);
         }
     }
-    check_parents(request.home, path).with_context(context)?;
+    check_parents_with(request.home, path, RECUSA_DE_PASTA).with_context(context)?;
     let link = observe(request.home, path)?;
     match kind {
         DotfileKind::Adopt => {
-            check_parents(dir, path).with_context(context)?;
+            if let Err(erro) = check_parents_with(dir, path, RECUSA_DE_PASTA) {
+                // Pasta ausente na fonte é o mesmo que arquivo ausente, como no `link` (P-32).
+                let ausente = erro
+                    .downcast_ref::<std::io::Error>()
+                    .is_some_and(|io| io.kind() == std::io::ErrorKind::NotFound);
+                let erro = if ausente {
+                    UndoAdoptError::SourceMissing.into()
+                } else {
+                    erro
+                };
+                return Err(erro).with_context(context);
+            }
             let source = observe(dir, path)?;
             let mode = fs::symlink_metadata(dir.join(path))
                 .map(|meta| meta.mode())
@@ -634,12 +649,143 @@ mod tests {
             1,
         );
         let (resultado, saida) = roda_com(&c, &[plantada], 1, true, "s\n");
-        assert!(resultado.is_err());
+        assert_eq!(
+            format!("{:#}", resultado.unwrap_err()),
+            recusa_de_pasta_em_symlink(&c.home.join(".config"))
+        );
         assert!(!saida.contains("Executar?"), "{saida}");
         assert!(
             fs::symlink_metadata(fora.join("git/config"))
                 .unwrap()
                 .is_symlink()
+        );
+    }
+
+    fn recusa_de_pasta_em_symlink(pasta: &Path) -> String {
+        format!(
+            "dotfile \".config/git/config\": {} é um symlink; o nodus só desfaz arquivo que está em pastas comuns",
+            pasta.display()
+        )
+    }
+
+    /// Uma adoção de `.config/git/config` plantada no histórico: o HOME tem o symlink, e a
+    /// pasta-fonte fica como o teste a preparar.
+    fn adocao_aninhada(c: &Cenario) -> HistoryEntry {
+        fs::create_dir_all(c.home.join(".config/git")).unwrap();
+        symlink(
+            c.dir.join(".config/git/config"),
+            c.home.join(".config/git/config"),
+        )
+        .unwrap();
+        entry_from_adopt(
+            ".config/git/config",
+            c.dir.to_str().unwrap(),
+            &["nodusctl".to_string()],
+            1,
+        )
+    }
+
+    #[test]
+    fn recusa_se_uma_pasta_da_fonte_e_symlink() {
+        let c = adotado();
+        let plantada = adocao_aninhada(&c);
+        let fora = c._tmp.path().join("fora");
+        fs::create_dir_all(fora.join("git")).unwrap();
+        fs::write(fora.join("git/config"), b"fora\n").unwrap();
+        symlink(&fora, c.dir.join(".config")).unwrap();
+        let (resultado, saida) = roda_com(&c, &[plantada], 1, true, "s\n");
+        assert_eq!(
+            format!("{:#}", resultado.unwrap_err()),
+            recusa_de_pasta_em_symlink(&c.dir.join(".config"))
+        );
+        assert!(!saida.contains("Executar?"), "{saida}");
+        assert!(
+            fs::symlink_metadata(c.home.join(".config/git/config"))
+                .unwrap()
+                .is_symlink()
+        );
+    }
+
+    #[test]
+    fn pasta_ausente_na_fonte_diz_que_o_arquivo_nao_existe_mais() {
+        // A pasta-fonte inteira apagada, ou só uma pasta dentro dela.
+        for apagada in ["", ".config", ".config/git"] {
+            let c = adotado();
+            let plantada = adocao_aninhada(&c);
+            if !apagada.is_empty() {
+                fs::create_dir_all(c.dir.join(".config/git")).unwrap();
+            }
+            fs::remove_dir_all(c.dir.join(apagada)).unwrap();
+            let (resultado, saida) = roda_com(&c, &[plantada], 1, true, "s\n");
+            assert_eq!(
+                format!("{:#}", resultado.unwrap_err()),
+                "dotfile \".config/git/config\": o arquivo na pasta-fonte não existe mais",
+                "apagada: {apagada:?}"
+            );
+            assert!(!saida.contains("Executar?"), "{saida}");
+            assert!(
+                fs::symlink_metadata(c.home.join(".config/git/config"))
+                    .unwrap()
+                    .is_symlink()
+            );
+        }
+    }
+
+    // A recusa vem de seguir o symlink do HOME, antes de as pastas da fonte serem conferidas.
+    #[test]
+    fn pasta_ilegivel_na_fonte_nao_diz_que_o_arquivo_nao_existe() {
+        let c = adotado();
+        let plantada = adocao_aninhada(&c);
+        let pasta = c.dir.join(".config");
+        fs::create_dir_all(pasta.join("git")).unwrap();
+        fs::set_permissions(&pasta, fs::Permissions::from_mode(0o000)).unwrap();
+        let (resultado, _) = roda_com(&c, &[plantada], 1, true, "s\n");
+        fs::set_permissions(&pasta, fs::Permissions::from_mode(0o755)).unwrap();
+        assert_eq!(
+            format!("{:#}", resultado.unwrap_err()),
+            format!(
+                "dotfile \".config/git/config\": resolvendo {}: Permission denied (os error 13)",
+                c.home.join(".config/git/config").display()
+            )
+        );
+    }
+
+    // Com o symlink do HOME trocado por arquivo comum, nada o segue até a fonte: a pasta ilegível
+    // chega à conferência das pastas, e só o "não encontrado" pode virar "não existe mais".
+    #[test]
+    fn pasta_ilegivel_na_fonte_com_arquivo_comum_no_home_diz_que_nao_conseguiu_ler() {
+        let c = adotado();
+        let plantada = adocao_aninhada(&c);
+        let no_home = c.home.join(".config/git/config");
+        fs::remove_file(&no_home).unwrap();
+        fs::write(&no_home, b"x").unwrap();
+        let pasta = c.dir.join(".config");
+        fs::create_dir_all(pasta.join("git")).unwrap();
+        fs::set_permissions(&pasta, fs::Permissions::from_mode(0o000)).unwrap();
+        let (resultado, _) = roda_com(&c, &[plantada], 1, true, "s\n");
+        fs::set_permissions(&pasta, fs::Permissions::from_mode(0o755)).unwrap();
+        assert_eq!(
+            format!("{:#}", resultado.unwrap_err()),
+            format!(
+                "dotfile \".config/git/config\": lendo {}: Permission denied (os error 13)",
+                pasta.join("git").display()
+            )
+        );
+    }
+
+    #[test]
+    fn arquivo_no_lugar_de_pasta_da_fonte_diz_que_nao_e_pasta() {
+        let c = adotado();
+        let plantada = adocao_aninhada(&c);
+        let pasta = c.dir.join(".config");
+        fs::write(&pasta, b"x").unwrap();
+        let (resultado, _) = roda_com(&c, &[plantada], 1, true, "s\n");
+        assert_eq!(
+            format!("{:#}", resultado.unwrap_err()),
+            format!(
+                "dotfile \".config/git/config\": {} não é uma pasta",
+                pasta.display()
+            )
         );
     }
 
@@ -932,7 +1078,10 @@ mod tests {
             1,
         );
         let (resultado, saida) = roda_com(&c, &[plantada], 1, true, "s\n");
-        assert!(resultado.is_err());
+        assert_eq!(
+            format!("{:#}", resultado.unwrap_err()),
+            recusa_de_pasta_em_symlink(&c.home.join(".config"))
+        );
         assert!(!saida.contains("Executar?"), "{saida}");
         assert!(
             fs::symlink_metadata(fora.join("git/config"))
