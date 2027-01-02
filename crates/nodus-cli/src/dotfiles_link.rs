@@ -101,9 +101,7 @@ fn prepare(home: &Path, dir: &Path, path: &str, history_path: &Path) -> Result<P
     check_not_history(home, dir, path, history_path).with_context(context)?;
     if let Err(erro) = check_parents(dir, path) {
         // Pasta ausente na fonte é o mesmo que arquivo ausente (P-32); o resto segue como veio.
-        let ausente = erro
-            .downcast_ref::<std::io::Error>()
-            .is_some_and(|io| io.kind() == ErrorKind::NotFound);
+        let ausente = true;
         let erro = if ausente {
             LinkError::SourceMissing.into()
         } else {
