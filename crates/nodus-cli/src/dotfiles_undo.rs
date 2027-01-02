@@ -21,7 +21,7 @@ use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt};
 use std::path::Path;
 
 /// O texto da recusa de uma pasta em symlink, no HOME ou na pasta-fonte.
-const RECUSA_DE_PASTA: &str = "o nodus só desfaz arquivo que está em pastas comuns";
+const RECUSA_DE_PASTA: &str = "o nodus só adota arquivo que está em pastas comuns";
 
 /// Tudo o que o undo precisa saber, já resolvido pelo `main`.
 pub struct Request<'a> {
