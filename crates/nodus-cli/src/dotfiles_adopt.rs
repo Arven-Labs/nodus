@@ -138,6 +138,11 @@ pub(crate) fn snapshot(path: &Path) -> Result<Snapshot> {
 /// Cada pasta entre o HOME e o arquivo precisa ser pasta comum: um pai symlink faria a troca
 /// acontecer fora do HOME (T2).
 pub(crate) fn check_parents(home: &Path, path: &str) -> Result<()> {
+    check_parents_with(home, path, "o nodus só adota arquivo em pastas comuns")
+}
+
+/// O mesmo, com a explicação da recusa de quem chama: o `link` não adota.
+pub(crate) fn check_parents_with(home: &Path, path: &str, recusa: &str) -> Result<()> {
     let mut current = home.to_path_buf();
     let parts: Vec<&str> = path.split('/').collect();
     for part in &parts[..parts.len() - 1] {
@@ -145,10 +150,7 @@ pub(crate) fn check_parents(home: &Path, path: &str) -> Result<()> {
         let meta = fs::symlink_metadata(&current)
             .with_context(|| format!("lendo {}", current.seguro()))?;
         if meta.file_type().is_symlink() {
-            bail!(
-                "{} é um symlink; o nodus só adota arquivo em pastas comuns",
-                current.seguro()
-            );
+            bail!("{} é um symlink; {recusa}", current.seguro());
         }
         if !meta.is_dir() {
             bail!("{} não é uma pasta", current.seguro());

@@ -7,7 +7,7 @@
 
 use crate::CaminhoSeguro;
 use crate::dotfiles::{check_not_history, observe};
-use crate::dotfiles_adopt::{check_parents, ensure_dirs};
+use crate::dotfiles_adopt::{check_parents_with, ensure_dirs};
 use anyhow::{Context, Result, bail};
 use nodus_core::dotfiles::{LinkError, LinkPlan, Observed, plan_link, validate_path};
 use nodus_core::history::{HistoryEntry, entry_from_link};
@@ -99,7 +99,11 @@ fn prepare(home: &Path, dir: &Path, path: &str, history_path: &Path) -> Result<P
     validate_path(path).with_context(context)?;
     // Antes das outras recusas: a de destino existente manda apagar o arquivo à mão.
     check_not_history(home, dir, path, history_path).with_context(context)?;
-    if let Err(erro) = check_parents(dir, path) {
+    if let Err(erro) = check_parents_with(
+        dir,
+        path,
+        "o nodus só liga arquivo que está em pastas comuns",
+    ) {
         // Pasta ausente na fonte é o mesmo que arquivo ausente (P-32); o resto segue como veio.
         let ausente = erro
             .downcast_ref::<std::io::Error>()
