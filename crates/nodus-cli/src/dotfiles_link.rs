@@ -9,7 +9,7 @@ use crate::CaminhoSeguro;
 use crate::dotfiles::{check_not_history, observe};
 use crate::dotfiles_adopt::{check_parents, ensure_dirs};
 use anyhow::{Context, Result, bail};
-use nodus_core::dotfiles::{LinkPlan, Observed, plan_link, validate_path};
+use nodus_core::dotfiles::{LinkError, LinkPlan, Observed, plan_link, validate_path};
 use nodus_core::history::{HistoryEntry, entry_from_link};
 use std::fs;
 use std::io::{BufRead, ErrorKind, Write};
@@ -99,7 +99,18 @@ fn prepare(home: &Path, dir: &Path, path: &str, history_path: &Path) -> Result<P
     validate_path(path).with_context(context)?;
     // Antes das outras recusas: a de destino existente manda apagar o arquivo à mão.
     check_not_history(home, dir, path, history_path).with_context(context)?;
-    check_parents(dir, path).with_context(context)?;
+    if let Err(erro) = check_parents(dir, path) {
+        // Pasta ausente na fonte é o mesmo que arquivo ausente (P-32); o resto segue como veio.
+        let ausente = erro
+            .downcast_ref::<std::io::Error>()
+            .is_some_and(|io| io.kind() == ErrorKind::NotFound);
+        let erro = if ausente {
+            LinkError::SourceMissing.into()
+        } else {
+            erro
+        };
+        return Err(erro).with_context(context);
+    }
     let missing_dirs = missing_home_dirs(home, path).with_context(context)?;
     let source = observe(dir, path)?;
     let dest = observe(home, path)?;
